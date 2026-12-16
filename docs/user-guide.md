@@ -1,0 +1,72 @@
+# Guía de uso
+
+Para quien usa copIAr en una reunión, una presentación o una sesión de estudio. Cómo instalarlo y ejecutarlo está en el [README](../README.md).
+
+## Antes de empezar
+
+- Un equipo con Windows 10 u 11.
+- Altavoces o audífonos: la aplicación escucha el audio del sistema.
+- Una clave de [Google AI Studio](https://aistudio.google.com/apikey).
+- Permiso para usar un asistente, según las normas de tu reunión y la ley sobre escuchar conversaciones.
+
+## Tareas
+
+### Conectar tu clave
+
+1. Abre **Conexión**.
+2. Pega tu clave en **Clave API de Gemini**.
+3. Pulsa **Probar conexión** y espera a que termine.
+4. Pulsa **Continuar**.
+
+Al terminar, ves **Todo listo.** y el estado **Conectado**.
+
+### Empezar una sesión
+
+1. Abre **Comenzar**.
+2. Elige **Perfil**, **Modo** e **Idioma de la reunión**.
+3. Pulsa **Probar audio** y reproduce algo para comprobar que se oye.
+4. Pulsa **Siguiente**.
+5. Si quieres, escribe en **Instrucciones personalizadas** y agrega archivos PDF, MD, DOCX o TXT.
+6. Pulsa **Empezar**.
+
+Al terminar, la ventana se reduce y muestra que está escuchando.
+
+### Pedir ayuda durante la sesión
+
+1. Elige **Responder**, **Resumir**, **Explicar**, **Acortar** o **Preguntas**.
+2. O escribe en **Escribe un mensaje...** y envíalo.
+3. Pulsa el botón de la cámara para incluir lo que hay en pantalla.
+
+Al terminar, la respuesta aparece en la ventana y puedes copiarla.
+
+### Crear un perfil propio
+
+1. Abre **Perfiles**.
+2. Pulsa **Nuevo perfil**.
+3. Escribe el **Nombre** y las **Instrucciones**.
+4. Pulsa **Guardar**.
+
+Al terminar, el perfil aparece en **Mis perfiles** y en **Comenzar**.
+
+### Borrar tus datos
+
+1. Abre **Configuración**.
+2. Pulsa **Borrar todos los datos**.
+3. Confirma.
+
+Al terminar, se borran la clave, los perfiles, los adjuntos y el historial. No se puede deshacer.
+
+## Problemas frecuentes
+
+| Aviso | Causa | Solución |
+|---|---|---|
+| Se agotó la cuota de Gemini. Prueba más tarde o elige otro modelo. | Llegaste al límite de tu clave. | Espera o elige otro modelo en **Conexión**. |
+| Se perdió la conexión. Vuelve a empezar la sesión. | La sesión en vivo se cortó. | Revisa tu internet y empieza otra sesión. |
+| No hay dispositivo de salida. Conecta altavoces o audífonos. | Windows no tiene salida de audio. | Conecta un dispositivo y prueba otra vez. |
+| Suena muy bajo para captarlo. Sube el volumen. | El volumen del equipo es bajo. | Súbelo y pulsa **Probar audio**. |
+| Tu clave no tiene ninguna opción que funcione con esta app. | La clave no da acceso a un modelo compatible. | Crea otra clave en Google AI Studio. |
+| Otra app ya usa algunos atajos | Dos aplicaciones usan la misma combinación. | Cambia el atajo en **Atajos**. |
+
+## Ayuda
+
+Para reportar un fallo, abre un [issue](https://github.com/williamslml/copiar-meeting-assistant/issues).

@@ -1,7 +1,7 @@
 <!-- agentic-project-standard:start -->
 ## Organización del proyecto
 
-Estándar: agentic-project-standard 0.1.3. Perfil: **Frontend (aplicación de escritorio)**. El código va en `src/`, un módulo por responsabilidad. Los módulos de sesión y de datos no dependen de las pantallas (`views`).
+Estándar: agentic-project-standard 0.1.6. Perfil: **Frontend (aplicación de escritorio)**. El código va en `src/`, un módulo por responsabilidad. Los módulos de sesión y de datos no dependen de las pantallas (`views`).
 
 ### Comandos
 

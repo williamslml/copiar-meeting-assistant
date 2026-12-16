@@ -11,6 +11,7 @@
 <img src="https://img.shields.io/badge/Windows-10%20y%2011-0078D4?style=for-the-badge" alt="Windows 10 y 11">
 <img src="https://img.shields.io/badge/Rust-estable-F74C00?style=for-the-badge" alt="Rust estable">
 <img src="https://img.shields.io/badge/Proveedor-Gemini-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Proveedor: Gemini">
+<img src="https://img.shields.io/badge/Licencia-MIT-22863A?style=for-the-badge" alt="Licencia MIT">
 </p>
 
 [Instalación](#instalación) · [Funcionamiento](#funcionamiento) · [Seguridad](#seguridad) · [Desarrollo](#desarrollo)
@@ -75,3 +76,9 @@ cargo test   # pruebas automáticas
 ```
 
 El mapa de módulos está en [architecture.md](docs/architecture.md).
+
+Para usar la aplicación paso a paso, sigue la [guía de uso](docs/user-guide.md).
+
+Para contribuir, lee [CONTRIBUTING.md](.github/CONTRIBUTING.md); para un problema de seguridad, [SECURITY.md](.github/SECURITY.md).
+
+**Licencia:** [MIT](LICENSE).
