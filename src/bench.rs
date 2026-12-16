@@ -29,7 +29,11 @@ pub struct Timeouts {
 
 impl Default for Timeouts {
     fn default() -> Self {
-        Self { setup: Duration::from_secs(10), answer: Duration::from_secs(12), chunk_pace: Duration::from_millis(100) }
+        Self {
+            setup: Duration::from_secs(10),
+            answer: Duration::from_secs(12),
+            chunk_pace: Duration::from_millis(100),
+        }
     }
 }
 
@@ -54,14 +58,32 @@ pub struct Eval {
 impl Eval {
     /// Orden de mejor a peor: que oiga, que acierte, que vea, y a igualdad, que sea más rápido.
     fn score(&self) -> (bool, u32, bool, std::cmp::Reverse<u32>) {
-        (self.hears, self.correct, self.sees, std::cmp::Reverse(self.latency_ms))
+        (
+            self.hears,
+            self.correct,
+            self.sees,
+            std::cmp::Reverse(self.latency_ms),
+        )
     }
 }
 
 /// Los modelos que sirven para la app completa (conectan, oyen y ven), del mejor al peor según las pruebas.
 pub fn usable(evals: &[Eval], available: &[String]) -> Vec<String> {
-    let mut good: Vec<&Eval> = evals.iter().filter(|e| e.version == TEST_VERSION && e.compatible && e.hears && e.sees && available.contains(&e.model)).collect();
-    good.sort_by(|a, b| b.score().cmp(&a.score()).then_with(|| a.model.cmp(&b.model)));
+    let mut good: Vec<&Eval> = evals
+        .iter()
+        .filter(|e| {
+            e.version == TEST_VERSION
+                && e.compatible
+                && e.hears
+                && e.sees
+                && available.contains(&e.model)
+        })
+        .collect();
+    good.sort_by(|a, b| {
+        b.score()
+            .cmp(&a.score())
+            .then_with(|| a.model.cmp(&b.model))
+    });
     good.into_iter().map(|e| e.model.clone()).collect()
 }
 
@@ -72,7 +94,15 @@ pub fn best(evals: &[Eval], available: &[String]) -> Option<String> {
 
 /// Modelos de la lista que todavía no tienen un resultado válido.
 pub fn pending(evals: &[Eval], available: &[String]) -> Vec<String> {
-    available.iter().filter(|m| !evals.iter().any(|e| e.version == TEST_VERSION && &e.model == *m)).cloned().collect()
+    available
+        .iter()
+        .filter(|m| {
+            !evals
+                .iter()
+                .any(|e| e.version == TEST_VERSION && &e.model == *m)
+        })
+        .cloned()
+        .collect()
 }
 
 pub fn load() -> Vec<Eval> {
@@ -94,14 +124,17 @@ pub fn is_transient(error: &str) -> bool {
 }
 
 fn normalize(text: &str) -> String {
-    text.to_lowercase().chars().map(|c| match c {
-        'á' => 'a',
-        'é' => 'e',
-        'í' => 'i',
-        'ó' => 'o',
-        'ú' | 'ü' => 'u',
-        other => other,
-    }).collect()
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' => 'a',
+            'é' => 'e',
+            'í' => 'i',
+            'ó' => 'o',
+            'ú' | 'ü' => 'u',
+            other => other,
+        })
+        .collect()
 }
 
 fn answered(reply: &str, accepted: &[&str]) -> bool {
@@ -119,12 +152,21 @@ fn red_jpeg() -> String {
 
 /// Muestras PCM del WAV (salta la cabecera hasta el bloque "data").
 fn pcm() -> &'static [u8] {
-    QUESTION_WAV.windows(4).position(|w| w == b"data").map_or(&[], |i| &QUESTION_WAV[i + 8..])
+    QUESTION_WAV
+        .windows(4)
+        .position(|w| w == b"data")
+        .map_or(&[], |i| &QUESTION_WAV[i + 8..])
 }
 
 enum Probe {
-    Text { prompt: &'static str, image: bool, accepted: &'static [&'static str] },
-    Audio { accepted: &'static [&'static str] },
+    Text {
+        prompt: &'static str,
+        image: bool,
+        accepted: &'static [&'static str],
+    },
+    Audio {
+        accepted: &'static [&'static str],
+    },
 }
 
 const PROBES: [Probe; 4] = [
@@ -134,27 +176,41 @@ const PROBES: [Probe; 4] = [
     Probe::Audio { accepted: &["42", "cuarenta y dos"] },
 ];
 
-type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn send(ws: &mut Ws, value: Value) -> Result<(), String> {
-    ws.send(Message::text(value.to_string())).await.map_err(|e| e.to_string())
+    ws.send(Message::text(value.to_string()))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Siguiente mensaje JSON del servidor antes de la hora límite.
 async fn next_json(ws: &mut Ws, deadline: tokio::time::Instant) -> Result<Value, String> {
     loop {
-        let msg = tokio::time::timeout_at(deadline, ws.next()).await.map_err(|_| "tiempo de espera agotado".to_string())?;
+        let msg = tokio::time::timeout_at(deadline, ws.next())
+            .await
+            .map_err(|_| "tiempo de espera agotado".to_string())?;
         let text = match msg {
             None => return Err("el servidor cerró la conexión".into()),
             Some(Err(e)) => return Err(e.to_string()),
             Some(Ok(Message::Text(t))) => t.to_string(),
             Some(Ok(Message::Binary(b))) => String::from_utf8_lossy(&b).to_string(),
-            Some(Ok(Message::Close(frame))) => return Err(frame.map_or_else(|| "el servidor cerró la conexión".into(), |f| f.reason.to_string())),
+            Some(Ok(Message::Close(frame))) => {
+                return Err(frame.map_or_else(
+                    || "el servidor cerró la conexión".into(),
+                    |f| f.reason.to_string(),
+                ))
+            }
             Some(Ok(_)) => continue,
         };
         if let Ok(v) = serde_json::from_str::<Value>(&text) {
             if let Some(err) = v.get("error") {
-                return Err(err.get("message").and_then(Value::as_str).unwrap_or("error del servidor").to_string());
+                return Err(err
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("error del servidor")
+                    .to_string());
             }
             return Ok(v);
         }
@@ -170,7 +226,11 @@ struct Reply {
 /// Lee hasta que el modelo cierra su turno.
 async fn collect(ws: &mut Ws, started: Instant, timeout: Duration) -> Result<Reply, String> {
     let deadline = tokio::time::Instant::now() + timeout;
-    let mut reply = Reply { said: String::new(), heard: false, first_word: None };
+    let mut reply = Reply {
+        said: String::new(),
+        heard: false,
+        first_word: None,
+    };
     loop {
         let v = match next_json(ws, deadline).await {
             Ok(v) => v,
@@ -178,15 +238,29 @@ async fn collect(ws: &mut Ws, started: Instant, timeout: Duration) -> Result<Rep
             Err(_) if !reply.said.is_empty() => return Ok(reply),
             Err(e) => return Err(e),
         };
-        let Some(sc) = v.get("serverContent") else { continue };
-        if sc.pointer("/inputTranscription/text").and_then(Value::as_str).is_some_and(|t| !t.trim().is_empty()) {
+        let Some(sc) = v.get("serverContent") else {
+            continue;
+        };
+        if sc
+            .pointer("/inputTranscription/text")
+            .and_then(Value::as_str)
+            .is_some_and(|t| !t.trim().is_empty())
+        {
             reply.heard = true;
         }
-        if let Some(t) = sc.pointer("/outputTranscription/text").and_then(Value::as_str) {
+        if let Some(t) = sc
+            .pointer("/outputTranscription/text")
+            .and_then(Value::as_str)
+        {
             reply.first_word.get_or_insert_with(|| started.elapsed());
             reply.said.push_str(t);
         }
-        if sc.get("turnComplete").and_then(Value::as_bool).unwrap_or(false) && !reply.said.is_empty() {
+        if sc
+            .get("turnComplete")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            && !reply.said.is_empty()
+        {
             return Ok(reply);
         }
     }
@@ -194,16 +268,34 @@ async fn collect(ws: &mut Ws, started: Instant, timeout: Duration) -> Result<Rep
 
 /// Prueba un modelo. `base` es la raíz del servicio (Google, o un servidor simulado en los tests).
 pub async fn probe(base: &str, api_key: &str, model: &str, t: &Timeouts) -> Eval {
-    let mut eval = Eval { model: model.to_string(), version: TEST_VERSION, total: PROBES.len() as u32, ..Default::default() };
+    let mut eval = Eval {
+        model: model.to_string(),
+        version: TEST_VERSION,
+        total: PROBES.len() as u32,
+        ..Default::default()
+    };
     if let Err(e) = run(base, api_key, model, t, &mut eval).await {
-        eval.error = if api_key.is_empty() { e } else { e.replace(api_key, "***") };
+        eval.error = if api_key.is_empty() {
+            e
+        } else {
+            e.replace(api_key, "***")
+        };
     }
     eval
 }
 
-async fn run(base: &str, api_key: &str, model: &str, t: &Timeouts, eval: &mut Eval) -> Result<(), String> {
+async fn run(
+    base: &str,
+    api_key: &str,
+    model: &str,
+    t: &Timeouts,
+    eval: &mut Eval,
+) -> Result<(), String> {
     let url = gemini::live_url(base, api_key);
-    let (mut ws, _) = tokio::time::timeout(t.setup, tokio_tungstenite::connect_async(url)).await.map_err(|_| "tiempo de espera agotado".to_string())?.map_err(|e| e.to_string())?;
+    let (mut ws, _) = tokio::time::timeout(t.setup, tokio_tungstenite::connect_async(url))
+        .await
+        .map_err(|_| "tiempo de espera agotado".to_string())?
+        .map_err(|e| e.to_string())?;
     let params = SessionParams {
         base_url: base.to_string(),
         api_key: api_key.to_string(),
@@ -216,13 +308,21 @@ async fn run(base: &str, api_key: &str, model: &str, t: &Timeouts, eval: &mut Ev
     };
     send(&mut ws, gemini::setup_message(&params)).await?;
     let deadline = tokio::time::Instant::now() + t.setup;
-    while next_json(&mut ws, deadline).await?.get("setupComplete").is_none() {}
+    while next_json(&mut ws, deadline)
+        .await?
+        .get("setupComplete")
+        .is_none()
+    {}
 
     let mut latencies = Vec::new();
     let mut last_error = String::new();
     for (index, probe) in PROBES.iter().enumerate() {
         let accepted = match probe {
-            Probe::Text { prompt, image, accepted } => {
+            Probe::Text {
+                prompt,
+                image,
+                accepted,
+            } => {
                 if *image {
                     send(&mut ws, json!({ "realtimeInput": { "video": { "data": red_jpeg(), "mimeType": "image/jpeg" } } })).await?;
                     tokio::time::sleep(gemini::FRAME_SETTLE).await;
@@ -233,12 +333,19 @@ async fn run(base: &str, api_key: &str, model: &str, t: &Timeouts, eval: &mut Ev
             Probe::Audio { accepted } => {
                 // El audio va en bloques de 100 ms, seguido de silencio para que el modelo note el fin.
                 let silence = vec![0u8; 4800];
-                for chunk in pcm().chunks(4800).chain(std::iter::repeat_n(silence.as_slice(), 12)) {
+                for chunk in pcm()
+                    .chunks(4800)
+                    .chain(std::iter::repeat_n(silence.as_slice(), 12))
+                {
                     let data = base64::engine::general_purpose::STANDARD.encode(chunk);
                     send(&mut ws, json!({ "realtimeInput": { "audio": { "data": data, "mimeType": "audio/pcm;rate=24000" } } })).await?;
                     tokio::time::sleep(t.chunk_pace).await;
                 }
-                send(&mut ws, json!({ "realtimeInput": { "audioStreamEnd": true } })).await?;
+                send(
+                    &mut ws,
+                    json!({ "realtimeInput": { "audioStreamEnd": true } }),
+                )
+                .await?;
                 accepted
             }
         };
@@ -249,7 +356,11 @@ async fn run(base: &str, api_key: &str, model: &str, t: &Timeouts, eval: &mut Ev
                     latencies.push(d.as_millis() as u32);
                 }
                 let right = answered(&reply.said, accepted);
-                eval.replies.push(format!("{}: {}", if right { "ok" } else { "mal" }, reply.said.trim().chars().take(120).collect::<String>()));
+                eval.replies.push(format!(
+                    "{}: {}",
+                    if right { "ok" } else { "mal" },
+                    reply.said.trim().chars().take(120).collect::<String>()
+                ));
                 eval.correct += right as u32;
                 match probe {
                     // Para "oír" hace falta que transcriba lo que escuchó o que acierte la pregunta hablada.
@@ -302,11 +413,17 @@ mod tests {
             let mut audio = false;
             while let Some(Ok(msg)) = ws.next().await {
                 let Ok(text) = msg.into_text() else { continue };
-                let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+                let Ok(v) = serde_json::from_str::<Value>(&text) else {
+                    continue;
+                };
                 if v.get("setup").is_some() {
                     let answer = match kind {
-                        Fake::RejectsSetup => json!({ "error": { "message": "model does not support audio output" } }),
-                        Fake::NoQuota => json!({ "error": { "message": "RESOURCE_EXHAUSTED: quota" } }),
+                        Fake::RejectsSetup => {
+                            json!({ "error": { "message": "model does not support audio output" } })
+                        }
+                        Fake::NoQuota => {
+                            json!({ "error": { "message": "RESOURCE_EXHAUSTED: quota" } })
+                        }
                         _ => json!({ "setupComplete": {} }),
                     };
                     let _ = ws.send(Message::text(answer.to_string())).await;
@@ -325,7 +442,11 @@ mod tests {
                     })
                 } else if input.get("audioStreamEnd").is_some() {
                     assert!(audio, "el audio llega antes de cerrar el turno");
-                    Some(if kind == Fake::DeafAndWrong { "¿Perdón?" } else { "Son cuarenta y dos." })
+                    Some(if kind == Fake::DeafAndWrong {
+                        "¿Perdón?"
+                    } else {
+                        "Son cuarenta y dos."
+                    })
                 } else {
                     None
                 };
@@ -333,15 +454,28 @@ mod tests {
                 if audio && kind == Fake::Good && input.get("audioStreamEnd").is_some() {
                     let _ = ws.send(Message::text(json!({ "serverContent": { "inputTranscription": { "text": "cuánto es doce más treinta" } } }).to_string())).await;
                 }
-                let _ = ws.send(Message::text(json!({ "serverContent": { "outputTranscription": { "text": said } } }).to_string())).await;
-                let _ = ws.send(Message::text(json!({ "serverContent": { "turnComplete": true } }).to_string())).await;
+                let _ = ws
+                    .send(Message::text(
+                        json!({ "serverContent": { "outputTranscription": { "text": said } } })
+                            .to_string(),
+                    ))
+                    .await;
+                let _ = ws
+                    .send(Message::text(
+                        json!({ "serverContent": { "turnComplete": true } }).to_string(),
+                    ))
+                    .await;
             }
         });
         base
     }
 
     fn fast() -> Timeouts {
-        Timeouts { setup: Duration::from_secs(5), answer: Duration::from_secs(5), chunk_pace: Duration::from_millis(1) }
+        Timeouts {
+            setup: Duration::from_secs(5),
+            answer: Duration::from_secs(5),
+            chunk_pace: Duration::from_millis(1),
+        }
     }
 
     #[tokio::test]
@@ -361,7 +495,10 @@ mod tests {
     #[tokio::test]
     async fn a_model_that_rejects_our_setup_is_incompatible_and_says_why() {
         let e = probe(&server(Fake::RejectsSetup).await, "k", "raro", &fast()).await;
-        assert!(!e.compatible && e.error.contains("does not support"), "{e:?}");
+        assert!(
+            !e.compatible && e.error.contains("does not support"),
+            "{e:?}"
+        );
         assert!(!is_transient(&e.error));
     }
 
@@ -373,18 +510,41 @@ mod tests {
     }
 
     fn eval(model: &str, correct: u32, hears: bool, latency_ms: u32) -> Eval {
-        Eval { model: model.into(), version: TEST_VERSION, compatible: true, correct, total: 4, hears, sees: true, latency_ms, error: String::new(), replies: Vec::new() }
+        Eval {
+            model: model.into(),
+            version: TEST_VERSION,
+            compatible: true,
+            correct,
+            total: 4,
+            hears,
+            sees: true,
+            latency_ms,
+            error: String::new(),
+            replies: Vec::new(),
+        }
     }
 
     #[test]
     fn recommendation_comes_from_results_not_from_names() {
-        let available: Vec<String> = ["zeta-9", "alfa-1", "beta-2", "sordo"].iter().map(|s| s.to_string()).collect();
-        let evals = vec![eval("zeta-9", 3, true, 500), eval("alfa-1", 4, true, 900), eval("beta-2", 4, true, 700), eval("sordo", 4, false, 100), eval("retirado", 4, true, 1)];
+        let available: Vec<String> = ["zeta-9", "alfa-1", "beta-2", "sordo"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let evals = vec![
+            eval("zeta-9", 3, true, 500),
+            eval("alfa-1", 4, true, 900),
+            eval("beta-2", 4, true, 700),
+            eval("sordo", 4, false, 100),
+            eval("retirado", 4, true, 1),
+        ];
         // gana el que acierta todo y es más rápido; el que no oye y el que ya no existe quedan fuera
         assert_eq!(best(&evals, &available).as_deref(), Some("beta-2"));
         assert_eq!(best(&[], &available), None);
         // la lista para elegir solo trae los que sirven, del mejor al peor
-        assert_eq!(usable(&evals, &available), vec!["beta-2".to_string(), "alfa-1".into(), "zeta-9".into()]);
+        assert_eq!(
+            usable(&evals, &available),
+            vec!["beta-2".to_string(), "alfa-1".into(), "zeta-9".into()]
+        );
     }
 
     #[test]
@@ -392,7 +552,10 @@ mod tests {
         let available: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
         let mut old = eval("b", 4, true, 1);
         old.version = TEST_VERSION - 1;
-        assert_eq!(pending(&[eval("a", 4, true, 1), old], &available), vec!["b".to_string(), "c".to_string()]);
+        assert_eq!(
+            pending(&[eval("a", 4, true, 1), old], &available),
+            vec!["b".to_string(), "c".to_string()]
+        );
     }
 
     #[test]

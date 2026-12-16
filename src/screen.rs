@@ -12,7 +12,13 @@ pub struct Shot {
 pub fn avg_hash(img: &DynamicImage) -> u64 {
     let small = img.resize_exact(8, 8, FilterType::Triangle).to_luma8();
     let mean = small.pixels().map(|p| p.0[0] as u32).sum::<u32>() / 64;
-    small.pixels().enumerate().fold(0u64, |acc, (i, p)| if p.0[0] as u32 >= mean { acc | (1u64 << i) } else { acc })
+    small.pixels().enumerate().fold(0u64, |acc, (i, p)| {
+        if p.0[0] as u32 >= mean {
+            acc | (1u64 << i)
+        } else {
+            acc
+        }
+    })
 }
 
 /// Bits de diferencia entre dos huellas (0 = igual).
@@ -26,21 +32,29 @@ fn grab() -> Result<DynamicImage, String> {
 
 fn grab_monitor() -> Result<DynamicImage, String> {
     let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;
-    let monitor = monitors.iter().find(|m| m.is_primary().unwrap_or(false)).or_else(|| monitors.first()).ok_or("no hay monitores")?;
+    let monitor = monitors
+        .iter()
+        .find(|m| m.is_primary().unwrap_or(false))
+        .or_else(|| monitors.first())
+        .ok_or("no hay monitores")?;
     let rgba = monitor.capture_image().map_err(|e| e.to_string())?;
     Ok(DynamicImage::ImageRgba8(rgba))
 }
 
 fn encode(img: &DynamicImage, max_width: u32, quality: u8) -> Result<String, String> {
     let img = if img.width() > max_width {
-        let h = (img.height() as f32 * max_width as f32 / img.width() as f32).round().max(1.0) as u32;
+        let h = (img.height() as f32 * max_width as f32 / img.width() as f32)
+            .round()
+            .max(1.0) as u32;
         img.resize_exact(max_width, h, FilterType::Triangle)
     } else {
         img.clone()
     };
     let rgb = img.to_rgb8();
     let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, quality).encode_image(&rgb).map_err(|e| e.to_string())?;
+    JpegEncoder::new_with_quality(&mut out, quality)
+        .encode_image(&rgb)
+        .map_err(|e| e.to_string())?;
     Ok(base64::engine::general_purpose::STANDARD.encode(out))
 }
 
@@ -48,7 +62,10 @@ fn encode(img: &DynamicImage, max_width: u32, quality: u8) -> Result<String, Str
 pub fn capture(max_width: u32, quality: u8) -> Result<Shot, String> {
     let img = grab()?;
     let hash = avg_hash(&img);
-    Ok(Shot { jpeg_b64: encode(&img, max_width, quality)?, hash })
+    Ok(Shot {
+        jpeg_b64: encode(&img, max_width, quality)?,
+        hash,
+    })
 }
 
 /// Captura para el análisis detallado (respaldo por HTTP), con la calidad elegida en Ajustes.

@@ -27,10 +27,16 @@ impl Logo {
         let mut rects = Vec::new();
         for seg in d.split('M').skip(1) {
             // "x yhwv2h-wz"
-            let Some((xy, rest)) = seg.split_once('h') else { continue };
+            let Some((xy, rest)) = seg.split_once('h') else {
+                continue;
+            };
             let mut it = xy.split_whitespace();
-            let (Some(x), Some(y)) = (it.next(), it.next()) else { continue };
-            let Some((w, _)) = rest.split_once('v') else { continue };
+            let (Some(x), Some(y)) = (it.next(), it.next()) else {
+                continue;
+            };
+            let Some((w, _)) = rest.split_once('v') else {
+                continue;
+            };
             if let (Ok(x), Ok(y), Ok(w)) = (x.parse::<f32>(), y.parse::<f32>(), w.parse::<f32>()) {
                 rects.push(Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, 2.0)));
             }
@@ -52,7 +58,14 @@ impl Logo {
     }
 
     /// Dibuja el logo ajustado al ancho dado, centrado en `center_x`. Devuelve el alto usado.
-    pub fn paint(&self, painter: &Painter, top_center: Pos2, width: f32, part: Part, color: Color32) -> f32 {
+    pub fn paint(
+        &self,
+        painter: &Painter,
+        top_center: Pos2,
+        width: f32,
+        part: Part,
+        color: Color32,
+    ) -> f32 {
         let b = self.bounds(part);
         let scale = width / b.width();
         let origin = Pos2::new(top_center.x - width / 2.0, top_center.y);
@@ -62,7 +75,13 @@ impl Logo {
             let max = origin + (r.max - b.min) * scale;
             // alinear a píxeles físicos para que los bordes queden nítidos
             let snap = |v: f32| (v * ppp).round() / ppp;
-            let rr = Rect::from_min_max(Pos2::new(snap(min.x), snap(min.y)), Pos2::new(snap(max.x).max(snap(min.x) + 1.0 / ppp), snap(max.y).max(snap(min.y) + 1.0 / ppp)));
+            let rr = Rect::from_min_max(
+                Pos2::new(snap(min.x), snap(min.y)),
+                Pos2::new(
+                    snap(max.x).max(snap(min.x) + 1.0 / ppp),
+                    snap(max.y).max(snap(min.y) + 1.0 / ppp),
+                ),
+            );
             painter.rect_filled(rr, 0.0, color);
         }
         b.height() * scale
@@ -76,7 +95,11 @@ mod tests {
     #[test]
     fn parses_the_original_svg() {
         let logo = Logo::load();
-        assert!(logo.rects.len() > 600, "se esperaban cientos de rectángulos, hay {}", logo.rects.len());
+        assert!(
+            logo.rects.len() > 600,
+            "se esperaban cientos de rectángulos, hay {}",
+            logo.rects.len()
+        );
         let full = logo.bounds(Part::Full);
         let word = logo.bounds(Part::Wordmark);
         assert!(full.width() > 300.0 && full.height() > 300.0);

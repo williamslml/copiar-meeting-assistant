@@ -249,7 +249,9 @@ impl Lang {
             "Listening..." => "Escuchando...",
             "Reconnected! Listening..." => "¡Reconectado! Escuchando...",
             "Session closed" => "Sesión cerrada",
-            "Google Search is not available for your key; continuing without it" => "Tu clave no tiene búsqueda de Google; sigo sin ella",
+            "Google Search is not available for your key; continuing without it" => {
+                "Tu clave no tiene búsqueda de Google; sigo sin ella"
+            }
             "Message sent..." => "Mensaje enviado...",
             _ => "",
         };
@@ -288,16 +290,26 @@ mod tests {
 
     #[test]
     fn every_ui_string_has_a_spanish_translation() {
-        let sources = [include_str!("views.rs"), include_str!("app.rs"), include_str!("ui.rs"), include_str!("tray.rs"), include_str!("appicon.rs"), include_str!("profiles.rs")];
+        let sources = [
+            include_str!("views.rs"),
+            include_str!("app.rs"),
+            include_str!("ui.rs"),
+            include_str!("tray.rs"),
+            include_str!("appicon.rs"),
+            include_str!("profiles.rs"),
+        ];
         let mut missing = Vec::new();
         let total: usize = sources.iter().map(|s| literals(s).len()).sum();
-        assert!(total > 80, "el lector de textos no encontró suficientes llamadas ({total})");
+        assert!(
+            total > 80,
+            "el lector de textos no encontró suficientes llamadas ({total})"
+        );
         for src in sources {
             for key in literals(src) {
                 // `tr` exige &'static str; se compara contra la tabla con una copia filtrada.
                 let es = tr_owned(&key);
                 // "Auto" se escribe igual en los dos idiomas.
-                if key != "Auto" && es.as_deref().map_or(true, |v| v == key) {
+                if key != "Auto" && es.as_deref().is_none_or(|v| v == key) {
                     missing.push(key);
                 }
             }
@@ -311,7 +323,16 @@ mod tests {
     fn profiles_themes_and_lists_are_translated() {
         let mut names: Vec<&str> = crate::prompts::PROFILES.iter().map(|p| p.label).collect();
         names.extend(crate::theme::THEMES.iter().map(|(_, n)| *n));
-        names.extend(["High quality", "Medium quality", "Low quality", "Get started", "Connection", "History", "Settings", "Shortcuts"]);
+        names.extend([
+            "High quality",
+            "Medium quality",
+            "Low quality",
+            "Get started",
+            "Connection",
+            "History",
+            "Settings",
+            "Shortcuts",
+        ]);
         let missing: Vec<&&str> = names.iter().filter(|n| Lang::Es.tr(n) == **n).collect();
         assert!(missing.is_empty(), "sin traducir: {missing:?}");
     }
@@ -319,7 +340,10 @@ mod tests {
     #[test]
     fn dynamic_status_is_translated() {
         assert_eq!(Lang::Es.tr_dyn("Listening..."), "Escuchando...");
-        assert_eq!(Lang::Es.tr_dyn("Reconnecting... (1/3)"), "Reconectando... (1/3)");
+        assert_eq!(
+            Lang::Es.tr_dyn("Reconnecting... (1/3)"),
+            "Reconectando... (1/3)"
+        );
         assert_eq!(Lang::En.tr_dyn("Listening..."), "Listening...");
         assert_eq!(Lang::Es.tr_dyn("Error: x"), "Error: x");
     }

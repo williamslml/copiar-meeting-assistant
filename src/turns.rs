@@ -47,7 +47,9 @@ pub(crate) fn should_show(asked: bool, realtime: bool, heard: &str) -> bool {
 impl Turns {
     /// Todo lo oído que aún no pertenece a un turno cerrado.
     pub fn pending_speech(&self) -> String {
-        format!("{}{}", self.heard, self.next_heard).trim().to_string()
+        format!("{}{}", self.heard, self.next_heard)
+            .trim()
+            .to_string()
     }
 
     /// ¿No hay nada a medias? (momento seguro para cambiar de conexión)
@@ -82,7 +84,10 @@ impl Turns {
             let mut out = vec![Out::Heard(self.heard.trim().to_string())];
             if should_show(false, self.realtime, &self.heard) {
                 self.shown = true;
-                out.push(Out::Show { id: self.id, text: self.answer.clone() });
+                out.push(Out::Show {
+                    id: self.id,
+                    text: self.answer.clone(),
+                });
             }
             out
         } else {
@@ -102,7 +107,10 @@ impl Turns {
             return Vec::new();
         }
         self.shown = true;
-        vec![Out::Show { id: self.id, text: self.answer.clone() }]
+        vec![Out::Show {
+            id: self.id,
+            text: self.answer.clone(),
+        }]
     }
 
     fn finish(&mut self) -> Vec<Out> {
@@ -112,7 +120,10 @@ impl Turns {
             h => h.to_string(),
         };
         if self.shown && !question.trim().is_empty() && !self.answer.trim().is_empty() {
-            out.push(Out::Done { question: question.trim().to_string(), answer: self.answer.trim().to_string() });
+            out.push(Out::Done {
+                question: question.trim().to_string(),
+                answer: self.answer.trim().to_string(),
+            });
         }
         self.answer.clear();
         self.shown = false;
@@ -168,9 +179,15 @@ mod tests {
     fn a_normal_spoken_turn() {
         let mut t = Turns::default();
         t.input("¿Qué es una variable?");
-        assert!(matches!(t.output("Un nombre ", true)[..], [Out::Show { .. }]));
+        assert!(matches!(
+            t.output("Un nombre ", true)[..],
+            [Out::Show { .. }]
+        ));
         t.output("para un dato.", true);
-        assert_eq!(done(&t.generation_complete()), Some(("¿Qué es una variable?", "Un nombre para un dato.")));
+        assert_eq!(
+            done(&t.generation_complete()),
+            Some(("¿Qué es una variable?", "Un nombre para un dato."))
+        );
         assert!(t.turn_complete().is_empty());
         assert!(t.idle());
     }
@@ -183,8 +200,14 @@ mod tests {
         t.generation_complete();
         t.input("¿y la segunda?");
         t.turn_complete(); // el del primer turno
-        assert!(matches!(t.output("segunda respuesta", true)[..], [Out::Show { .. }]));
-        assert_eq!(done(&t.generation_complete()), Some(("¿y la segunda?", "segunda respuesta")));
+        assert!(matches!(
+            t.output("segunda respuesta", true)[..],
+            [Out::Show { .. }]
+        ));
+        assert_eq!(
+            done(&t.generation_complete()),
+            Some(("¿y la segunda?", "segunda respuesta"))
+        );
     }
 
     #[test]
@@ -216,10 +239,16 @@ mod tests {
         t.input("pregunta vieja");
         t.output("respuesta vieja", true);
         t.input("pregunta nueva");
-        assert_eq!(done(&t.interrupted()), Some(("pregunta vieja", "respuesta vieja")));
+        assert_eq!(
+            done(&t.interrupted()),
+            Some(("pregunta vieja", "respuesta vieja"))
+        );
         t.turn_complete();
         t.output("respuesta nueva", true);
-        assert_eq!(done(&t.generation_complete()), Some(("pregunta nueva", "respuesta nueva")));
+        assert_eq!(
+            done(&t.generation_complete()),
+            Some(("pregunta nueva", "respuesta nueva"))
+        );
     }
 
     #[test]
@@ -241,7 +270,10 @@ mod tests {
         t.turn_complete();
         assert!(t.idle());
         t.input("charla de fondo");
-        assert!(t.output("respuesta", false).is_empty(), "en manual no debe aparecer");
+        assert!(
+            t.output("respuesta", false).is_empty(),
+            "en manual no debe aparecer"
+        );
         // pero si había una frase en curso, el primer turno mudo es el de la frase
         let mut t = Turns::default();
         t.input("un momento");
@@ -254,9 +286,15 @@ mod tests {
     fn speech_transcribed_after_the_answer_started_still_shows_it() {
         let mut t = Turns::default();
         assert!(t.output("Es un ", true).is_empty());
-        assert!(t.input("¿Qué es un puntero?").iter().any(|o| matches!(o, Out::Show { .. })));
+        assert!(t
+            .input("¿Qué es un puntero?")
+            .iter()
+            .any(|o| matches!(o, Out::Show { .. })));
         t.output("dato.", true);
-        assert_eq!(done(&t.generation_complete()), Some(("¿Qué es un puntero?", "Es un dato.")));
+        assert_eq!(
+            done(&t.generation_complete()),
+            Some(("¿Qué es un puntero?", "Es un dato."))
+        );
     }
 
     #[test]

@@ -10,9 +10,13 @@ pub fn ensure_single_instance() -> bool {
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
     use windows::Win32::System::Threading::CreateMutexW;
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
     unsafe {
-        let Ok(handle) = CreateMutexW(None, false, w!("copiar-single-instance")) else { return true };
+        let Ok(handle) = CreateMutexW(None, false, w!("copiar-single-instance")) else {
+            return true;
+        };
         // El mutex debe vivir mientras la app esté abierta.
         let _ = handle;
         if GetLastError() != ERROR_ALREADY_EXISTS {
@@ -39,9 +43,24 @@ pub fn ensure_single_instance() -> bool {
 /// ¿La posición guardada sigue dentro de algún monitor? (p. ej. tras desconectar el segundo)
 #[cfg(windows)]
 pub fn on_screen(x: f32, y: f32) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
-    let (left, top, width, height) = unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)) };
-    let (left, top, right, bottom) = (left as f32, top as f32, (left + width) as f32, (top + height) as f32);
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+        SM_YVIRTUALSCREEN,
+    };
+    let (left, top, width, height) = unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
+    };
+    let (left, top, right, bottom) = (
+        left as f32,
+        top as f32,
+        (left + width) as f32,
+        (top + height) as f32,
+    );
     // Deben quedar a la vista la barra superior y un trozo suficiente para arrastrarla.
     x >= left - 50.0 && x <= right - 120.0 && y >= top - 20.0 && y <= bottom - 60.0
 }
@@ -67,7 +86,7 @@ pub fn remember_window(frame: &eframe::Frame) {
 fn hwnd() -> Option<windows::Win32::Foundation::HWND> {
     use windows::Win32::Foundation::HWND;
     let v = HWND_VALUE.load(Ordering::Relaxed);
-    (v != 0).then(|| HWND(v as *mut _))
+    (v != 0).then_some(HWND(v as *mut _))
 }
 
 /// Oculta (o muestra) la ventana en capturas de pantalla.
@@ -104,14 +123,19 @@ pub fn hidden_from_capture<T>(capture: impl FnOnce() -> T) -> T {
 pub fn set_window_opacity(opacity: f32) {
     use std::sync::atomic::AtomicU32;
     use windows::Win32::Foundation::COLORREF;
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA,
+        WS_EX_LAYERED,
+    };
     static APPLIED: AtomicU32 = AtomicU32::new(255);
     let Some(h) = hwnd() else { return };
     let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
     unsafe {
         let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
         let layered = style & WS_EX_LAYERED.0 as isize != 0;
-        if (!layered && alpha == 255) || (layered && APPLIED.load(Ordering::Relaxed) == u32::from(alpha)) {
+        if (!layered && alpha == 255)
+            || (layered && APPLIED.load(Ordering::Relaxed) == u32::from(alpha))
+        {
             return;
         }
         if !layered {
@@ -128,7 +152,9 @@ pub fn set_window_opacity(_opacity: f32) {}
 
 #[cfg(windows)]
 fn apply_affinity(on: bool) {
-    use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    };
     if let Some(h) = hwnd() {
         let affinity = if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
         unsafe {
@@ -162,7 +188,9 @@ pub fn show_window() {
 /// Muestra u oculta la ventana sin quitarle el foco a la aplicación activa.
 #[cfg(windows)]
 pub fn toggle_window() {
-    use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNA};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNA,
+    };
     if let Some(h) = hwnd() {
         unsafe {
             if IsWindowVisible(h).as_bool() {
@@ -191,7 +219,9 @@ pub fn show_window() {}
 pub fn set_window_icon(big: (&[u8], u32), small: (&[u8], u32)) -> bool {
     use std::sync::atomic::AtomicIsize;
     use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{CreateIcon, DestroyIcon, SendMessageW, HICON, ICON_BIG, ICON_SMALL, WM_SETICON};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateIcon, DestroyIcon, SendMessageW, HICON, ICON_BIG, ICON_SMALL, WM_SETICON,
+    };
     static LAST: [AtomicIsize; 2] = [AtomicIsize::new(0), AtomicIsize::new(0)];
     let Some(h) = hwnd() else { return false };
     for (slot, kind, (rgba, size)) in [(0usize, ICON_BIG, big), (1usize, ICON_SMALL, small)] {
@@ -201,8 +231,23 @@ pub fn set_window_icon(big: (&[u8], u32), small: (&[u8], u32)) -> bool {
         }
         let mask = vec![0u8; (size * size / 8) as usize];
         unsafe {
-            let Ok(icon) = CreateIcon(None, size as i32, size as i32, 1, 32, mask.as_ptr(), bgra.as_ptr()) else { continue };
-            SendMessageW(h, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize)));
+            let Ok(icon) = CreateIcon(
+                None,
+                size as i32,
+                size as i32,
+                1,
+                32,
+                mask.as_ptr(),
+                bgra.as_ptr(),
+            ) else {
+                continue;
+            };
+            SendMessageW(
+                h,
+                WM_SETICON,
+                Some(WPARAM(kind as usize)),
+                Some(LPARAM(icon.0 as isize)),
+            );
             // Se libera solo el icono propio anterior (nunca el que puso la biblioteca).
             let old = LAST[slot].swap(icon.0 as isize, Ordering::Relaxed);
             if old != 0 {

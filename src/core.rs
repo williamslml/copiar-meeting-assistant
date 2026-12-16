@@ -45,16 +45,29 @@ impl Action {
 pub enum Ev {
     Status(String),
     /// Texto de una respuesta: el mismo `id` actualiza la misma tarjeta, uno nuevo agrega otra.
-    Response { id: u64, text: String },
+    Response {
+        id: u64,
+        text: String,
+    },
     /// El usuario pidió recuperar el clic (desde la bandeja).
     ClickThroughOff,
-    Turn { transcription: String, response: String },
-    ScreenAnalysis { prompt: String, response: String, model: String },
+    Turn {
+        transcription: String,
+        response: String,
+    },
+    ScreenAnalysis {
+        prompt: String,
+        response: String,
+        model: String,
+    },
     AnalysisDone,
     /// Resultado de probar un modelo.
     Eval(crate::bench::Eval),
     EvalDone,
-    Models { key: String, found: Result<crate::gemini::ModelList, String> },
+    Models {
+        key: String,
+        found: Result<crate::gemini::ModelList, String>,
+    },
     Heard(String),
     /// Se envió un fotograma de la pantalla a la sesión.
     FrameSent,
@@ -78,14 +91,25 @@ pub fn next_id() -> u64 {
 
 impl Emitter {
     pub fn new(tx: Sender<Ev>, ctx: egui::Context) -> Self {
-        Self { tx, ctx, scope: None }
+        Self {
+            tx,
+            ctx,
+            scope: None,
+        }
     }
     /// Emisor ligado a la sesión número `number`: deja de entregar cuando `current` cambia.
     pub fn for_session(&self, current: Arc<AtomicU64>, number: u64) -> Self {
-        Self { scope: Some((current, number)), ..self.clone() }
+        Self {
+            scope: Some((current, number)),
+            ..self.clone()
+        }
     }
     pub fn emit(&self, ev: Ev) {
-        if self.scope.as_ref().is_some_and(|(current, number)| current.load(Ordering::SeqCst) != *number) {
+        if self
+            .scope
+            .as_ref()
+            .is_some_and(|(current, number)| current.load(Ordering::SeqCst) != *number)
+        {
             return;
         }
         let _ = self.tx.send(ev);
@@ -125,7 +149,12 @@ impl Heard {
     /// Lo oído en los últimos `secs` segundos (incluye lo que se está oyendo ahora).
     pub fn recent(&self, secs: u64) -> String {
         let limit = Duration::from_secs(secs);
-        let mut parts: Vec<&str> = self.turns.iter().filter(|(t, _)| t.elapsed() <= limit).map(|(_, s)| s.as_str()).collect();
+        let mut parts: Vec<&str> = self
+            .turns
+            .iter()
+            .filter(|(t, _)| t.elapsed() <= limit)
+            .map(|(_, s)| s.as_str())
+            .collect();
         if !self.current.is_empty() {
             parts.push(&self.current);
         }

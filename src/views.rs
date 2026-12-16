@@ -7,7 +7,10 @@ use crate::{
     theme::THEMES,
     ui::{self, *},
 };
-use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, RichText, Sense, Stroke,
+    StrokeKind, Vec2,
+};
 use std::time::Duration;
 
 const NAV: [(View, &str, &str); 6] = [
@@ -20,7 +23,11 @@ const NAV: [(View, &str, &str); 6] = [
 ];
 
 const MEETING_LANGS: [(&str, &str); 2] = [("en-US", "English"), ("es-US", "Español")];
-const QUALITIES: [(&str, &str); 3] = [("high", "High quality"), ("medium", "Medium quality"), ("low", "Low quality")];
+const QUALITIES: [(&str, &str); 3] = [
+    ("high", "High quality"),
+    ("medium", "Medium quality"),
+    ("low", "Low quality"),
+];
 /// Lo que se pulsó en los botones de una reunión del historial.
 enum ItemAction {
     None,
@@ -60,26 +67,85 @@ impl App {
     // ---------- Marco de la ventana ----------
     pub fn sidebar_ui(&mut self, ui: &mut egui::Ui, sidebar: Rect) {
         let mix = |a: u8, b: u8| ((a as u16 + b as u16) / 2) as u8; // barra lateral: mezcla opaca del fondo y la superficie
-        let bg = Color32::from_rgb(mix(self.pal.bg.r(), self.pal.elevated.r()), mix(self.pal.bg.g(), self.pal.elevated.g()), mix(self.pal.bg.b(), self.pal.elevated.b()));
-        ui.painter().rect_filled(sidebar, CornerRadius { nw: 0, sw: 12, ne: 0, se: 0 }, bg);
-        ui.painter().line_segment([Pos2::new(sidebar.max.x, sidebar.min.y + 8.0), Pos2::new(sidebar.max.x, sidebar.max.y - 8.0)], Stroke::new(1.0, self.pal.border));
+        let bg = Color32::from_rgb(
+            mix(self.pal.bg.r(), self.pal.elevated.r()),
+            mix(self.pal.bg.g(), self.pal.elevated.g()),
+            mix(self.pal.bg.b(), self.pal.elevated.b()),
+        );
+        ui.painter().rect_filled(
+            sidebar,
+            CornerRadius {
+                nw: 0,
+                sw: 12,
+                ne: 0,
+                se: 0,
+            },
+            bg,
+        );
+        ui.painter().line_segment(
+            [
+                Pos2::new(sidebar.max.x, sidebar.min.y + 8.0),
+                Pos2::new(sidebar.max.x, sidebar.max.y - 8.0),
+            ],
+            Stroke::new(1.0, self.pal.border),
+        );
 
         let mut y = sidebar.min.y + 12.0;
         for (view, label, icon) in NAV {
-            let r = Rect::from_min_size(Pos2::new(sidebar.min.x + 12.0, y), Vec2::new(SIDEBAR_W - 24.0, 40.0));
-            let resp = ui.interact(r, ui.make_persistent_id(("nav", label)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let r = Rect::from_min_size(
+                Pos2::new(sidebar.min.x + 12.0, y),
+                Vec2::new(SIDEBAR_W - 24.0, 40.0),
+            );
+            let resp = ui
+                .interact(r, ui.make_persistent_id(("nav", label)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
             let selected = self.view == view;
-            let t = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered() || selected, 0.12);
+            let t = ui.ctx().animate_bool_with_time(
+                resp.id.with("hover"),
+                resp.hovered() || selected,
+                0.12,
+            );
             if t > 0.0 {
-                let base = if selected { self.pal.hover } else { self.pal.hover.gamma_multiply(0.7) };
+                let base = if selected {
+                    self.pal.hover
+                } else {
+                    self.pal.hover.gamma_multiply(0.7)
+                };
                 ui.painter().rect_filled(r, 10.0, base.gamma_multiply(t));
             }
             if selected {
-                ui.painter().rect_filled(Rect::from_center_size(Pos2::new(r.min.x + 2.0, r.center().y), Vec2::new(3.0, 18.0)), 2.0, self.pal.accent);
+                ui.painter().rect_filled(
+                    Rect::from_center_size(
+                        Pos2::new(r.min.x + 2.0, r.center().y),
+                        Vec2::new(3.0, 18.0),
+                    ),
+                    2.0,
+                    self.pal.accent,
+                );
             }
-            let color = if selected { self.pal.text } else { self.pal.secondary };
-            ui.painter().text(Pos2::new(r.min.x + 22.0, r.center().y), Align2::CENTER_CENTER, icon, icon_font(16.0), color);
-            ui.painter().text(Pos2::new(r.min.x + 44.0, r.center().y), Align2::LEFT_CENTER, self.t(label), if selected { semibold(14.0) } else { FontId::proportional(14.0) }, color);
+            let color = if selected {
+                self.pal.text
+            } else {
+                self.pal.secondary
+            };
+            ui.painter().text(
+                Pos2::new(r.min.x + 22.0, r.center().y),
+                Align2::CENTER_CENTER,
+                icon,
+                icon_font(16.0),
+                color,
+            );
+            ui.painter().text(
+                Pos2::new(r.min.x + 44.0, r.center().y),
+                Align2::LEFT_CENTER,
+                self.t(label),
+                if selected {
+                    semibold(14.0)
+                } else {
+                    FontId::proportional(14.0)
+                },
+                color,
+            );
             if resp.clicked() {
                 self.view = view;
                 if view == View::History {
@@ -98,21 +164,45 @@ impl App {
             TestState::Idle => (self.pal.muted, self.lang.tr("Not connected")),
         };
         let by = sidebar.max.y - 40.0;
-        ui.painter().circle_filled(Pos2::new(sidebar.min.x + 28.0, by), 4.0, dot);
-        ui.painter().text(Pos2::new(sidebar.min.x + 42.0, by), Align2::LEFT_CENTER, label, FontId::proportional(13.0), self.pal.text);
+        ui.painter()
+            .circle_filled(Pos2::new(sidebar.min.x + 28.0, by), 4.0, dot);
+        ui.painter().text(
+            Pos2::new(sidebar.min.x + 42.0, by),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::proportional(13.0),
+            self.pal.text,
+        );
     }
 
     /// Cabecera: solo el icono a la izquierda; minimizar y cerrar a la derecha.
     pub fn header_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, header: Rect) {
         // El mismo icono que se muestra en la barra de tareas.
-        let (style, _) = crate::appicon::effective(crate::appicon::Style::from_key(&self.prefs.app_icon), crate::appicon::Target::from_key(&self.prefs.icon_target));
-        if self.header_icon.as_ref().map_or(true, |(s, _)| *s != style) {
-            let img = egui::ColorImage::from_rgba_unmultiplied([64, 64], &crate::appicon::rgba(style, 64));
-            self.header_icon = Some((style, ctx.load_texture("header-icon", img, egui::TextureOptions::LINEAR)));
+        let (style, _) = crate::appicon::effective(
+            crate::appicon::Style::from_key(&self.prefs.app_icon),
+            crate::appicon::Target::from_key(&self.prefs.icon_target),
+        );
+        if self.header_icon.as_ref().is_none_or(|(s, _)| *s != style) {
+            let img = egui::ColorImage::from_rgba_unmultiplied(
+                [64, 64],
+                &crate::appicon::rgba(style, 64),
+            );
+            self.header_icon = Some((
+                style,
+                ctx.load_texture("header-icon", img, egui::TextureOptions::LINEAR),
+            ));
         }
         if let Some((_, tex)) = &self.header_icon {
-            let r = Rect::from_center_size(Pos2::new(header.min.x + 28.0, header.center().y), Vec2::splat(28.0));
-            ui.painter().image(tex.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+            let r = Rect::from_center_size(
+                Pos2::new(header.min.x + 28.0, header.center().y),
+                Vec2::splat(28.0),
+            );
+            ui.painter().image(
+                tex.id(),
+                r,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::WHITE,
+            );
         }
         // Nombre a la derecha del icono: la marca, o el del programa si se eligió otro icono.
         let name_x = header.min.x + 52.0;
@@ -120,11 +210,29 @@ impl App {
             let b = self.logo.bounds(Part::Wordmark);
             let w = 84.0;
             let h = b.height() * w / b.width();
-            self.logo.paint(ui.painter(), Pos2::new(name_x + w / 2.0, header.center().y - h / 2.0), w, Part::Wordmark, self.pal.text);
+            self.logo.paint(
+                ui.painter(),
+                Pos2::new(name_x + w / 2.0, header.center().y - h / 2.0),
+                w,
+                Part::Wordmark,
+                self.pal.text,
+            );
         } else {
-            ui.painter().text(Pos2::new(name_x, header.center().y), Align2::LEFT_CENTER, style.label(self.lang), semibold(14.0), self.pal.text);
+            ui.painter().text(
+                Pos2::new(name_x, header.center().y),
+                Align2::LEFT_CENTER,
+                style.label(self.lang),
+                semibold(14.0),
+                self.pal.text,
+            );
         }
-        ui.painter().line_segment([Pos2::new(header.min.x, header.max.y), Pos2::new(header.max.x, header.max.y)], Stroke::new(1.0, self.pal.border));
+        ui.painter().line_segment(
+            [
+                Pos2::new(header.min.x, header.max.y),
+                Pos2::new(header.max.x, header.max.y),
+            ],
+            Stroke::new(1.0, self.pal.border),
+        );
         self.window_buttons(ui, ctx, header);
     }
 
@@ -132,18 +240,50 @@ impl App {
         let w = 46.0;
         let mut x = full.max.x - w * 2.0;
         for kind in [0, 2] {
-            let r = Rect::from_min_size(Pos2::new(x, full.min.y + 1.0), Vec2::new(w, TOP_BAR_H - 2.0));
+            let r = Rect::from_min_size(
+                Pos2::new(x, full.min.y + 1.0),
+                Vec2::new(w, TOP_BAR_H - 2.0),
+            );
             let resp = ui.interact(r, ui.make_persistent_id(("winbtn", kind)), Sense::click());
             let is_close = kind == 2;
             if resp.hovered() {
-                let corner = if is_close { CornerRadius { ne: 11, ..Default::default() } } else { CornerRadius::ZERO };
-                ui.painter().rect_filled(r, corner, if is_close { Color32::from_rgb(232, 17, 35) } else { self.pal.hover });
+                let corner = if is_close {
+                    CornerRadius {
+                        ne: 11,
+                        ..Default::default()
+                    }
+                } else {
+                    CornerRadius::ZERO
+                };
+                ui.painter().rect_filled(
+                    r,
+                    corner,
+                    if is_close {
+                        Color32::from_rgb(232, 17, 35)
+                    } else {
+                        self.pal.hover
+                    },
+                );
             }
             let icon = if is_close { ICON_CLOSE } else { ICON_MINIMIZE };
-            let color = if resp.hovered() && is_close { Color32::WHITE } else { self.pal.text };
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, icon, icon_font(10.0), color);
+            let color = if resp.hovered() && is_close {
+                Color32::WHITE
+            } else {
+                self.pal.text
+            };
+            ui.painter().text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                icon,
+                icon_font(10.0),
+                color,
+            );
             if resp.clicked() {
-                ctx.send_viewport_cmd(if is_close { egui::ViewportCommand::Close } else { egui::ViewportCommand::Minimized(true) });
+                ctx.send_viewport_cmd(if is_close {
+                    egui::ViewportCommand::Close
+                } else {
+                    egui::ViewportCommand::Minimized(true)
+                });
             }
             x += w;
         }
@@ -167,7 +307,13 @@ impl App {
         // Con la ventana baja se reducen el logo y las separaciones para que todo quepa.
         let short = full.height() < 580.0;
         let gap = |big: f32| if short { big * 0.4 } else { big };
-        let body = Rect::from_center_size(full.center() + Vec2::new(0.0, 8.0), Vec2::new(480.0_f32.min(full.width() - 40.0), full.height() - if short { 56.0 } else { 90.0 }));
+        let body = Rect::from_center_size(
+            full.center() + Vec2::new(0.0, 8.0),
+            Vec2::new(
+                480.0_f32.min(full.width() - 40.0),
+                full.height() - if short { 56.0 } else { 90.0 },
+            ),
+        );
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(gap(24.0));
@@ -208,28 +354,80 @@ impl App {
         // Sin conexión: solo se muestra este estado vacío.
         if self.test != TestState::Ok {
             let (icon, title, sub, tint) = match &self.test {
-                TestState::Testing => (ICON_CONNECT, lang.tr("Verifying connection..."), "", pal.secondary),
-                TestState::Err(_) => (ICON_WARN, lang.tr("Could not connect"), lang.tr("Check your key in the Connection menu."), AMBER),
-                _ => (ICON_CONNECT, lang.tr("Connect your Gemini key"), lang.tr("Paste it in the Connection menu and test it to continue."), pal.secondary),
+                TestState::Testing => (
+                    ICON_CONNECT,
+                    lang.tr("Verifying connection..."),
+                    "",
+                    pal.secondary,
+                ),
+                TestState::Err(_) => (
+                    ICON_WARN,
+                    lang.tr("Could not connect"),
+                    lang.tr("Check your key in the Connection menu."),
+                    AMBER,
+                ),
+                _ => (
+                    ICON_CONNECT,
+                    lang.tr("Connect your Gemini key"),
+                    lang.tr("Paste it in the Connection menu and test it to continue."),
+                    pal.secondary,
+                ),
             };
             // Centrado en el panel (a la derecha del menú) y a media altura bajo la cabecera.
             // El bloque va del círculo (36 px por encima de `c`) al botón Simular (211 px por debajo).
             let window = ui.ctx().content_rect();
-            let c = Pos2::new(full.center().x, (window.min.y + TOP_BAR_H + window.max.y) / 2.0 - 88.0);
+            let c = Pos2::new(
+                full.center().x,
+                (window.min.y + TOP_BAR_H + window.max.y) / 2.0 - 88.0,
+            );
             ui.painter().circle_filled(c, 36.0, pal.elevated);
-            ui.painter().circle_stroke(c, 36.0, Stroke::new(1.0, pal.border));
-            ui.painter().text(c, Align2::CENTER_CENTER, icon, icon_font(26.0), tint);
-            ui.painter().text(Pos2::new(c.x, c.y + 62.0), Align2::CENTER_CENTER, title, semibold(18.0), pal.text);
+            ui.painter()
+                .circle_stroke(c, 36.0, Stroke::new(1.0, pal.border));
+            ui.painter()
+                .text(c, Align2::CENTER_CENTER, icon, icon_font(26.0), tint);
+            ui.painter().text(
+                Pos2::new(c.x, c.y + 62.0),
+                Align2::CENTER_CENTER,
+                title,
+                semibold(18.0),
+                pal.text,
+            );
             if !sub.is_empty() {
-                ui.painter().text(Pos2::new(c.x, c.y + 90.0), Align2::CENTER_CENTER, sub, FontId::proportional(13.5), pal.muted);
+                ui.painter().text(
+                    Pos2::new(c.x, c.y + 90.0),
+                    Align2::CENTER_CENTER,
+                    sub,
+                    FontId::proportional(13.5),
+                    pal.muted,
+                );
             }
-            let go_rect = Rect::from_center_size(Pos2::new(c.x, c.y + 142.0), Vec2::new(190.0, 38.0));
-            let go = ui.scope_builder(egui::UiBuilder::new().max_rect(go_rect), |ui| button(ui, &pal, None, lang.tr("Go to Connection"), true, Some(190.0)).clicked()).inner;
+            let go_rect =
+                Rect::from_center_size(Pos2::new(c.x, c.y + 142.0), Vec2::new(190.0, 38.0));
+            let go = ui
+                .scope_builder(egui::UiBuilder::new().max_rect(go_rect), |ui| {
+                    button(
+                        ui,
+                        &pal,
+                        None,
+                        lang.tr("Go to Connection"),
+                        true,
+                        Some(190.0),
+                    )
+                    .clicked()
+                })
+                .inner;
             if go {
                 self.view = View::Connection;
             }
-            let sim_rect = Rect::from_center_size(Pos2::new(c.x, c.y + 192.0), Vec2::new(190.0, 38.0));
-            let sim = ui.scope_builder(egui::UiBuilder::new().max_rect(sim_rect), |ui| button(ui, &pal, None, lang.tr("Simulate"), false, Some(190.0)).on_hover_text(lang.tr("Preview the session window with sample data")).clicked()).inner;
+            let sim_rect =
+                Rect::from_center_size(Pos2::new(c.x, c.y + 192.0), Vec2::new(190.0, 38.0));
+            let sim = ui
+                .scope_builder(egui::UiBuilder::new().max_rect(sim_rect), |ui| {
+                    button(ui, &pal, None, lang.tr("Simulate"), false, Some(190.0))
+                        .on_hover_text(lang.tr("Preview the session window with sample data"))
+                        .clicked()
+                })
+                .inner;
             if sim {
                 self.start_simulation();
             }
@@ -240,9 +438,18 @@ impl App {
         let left = full.center().x - col_w / 2.0;
         let header_h = 62.0;
         let footer_h = 64.0;
-        let header = Rect::from_min_max(Pos2::new(left, full.min.y), Pos2::new(left + col_w, full.min.y + header_h));
-        let body = Rect::from_min_max(Pos2::new(left, header.max.y + 6.0), Pos2::new(left + col_w, full.max.y - footer_h));
-        let footer = Rect::from_min_max(Pos2::new(left, full.max.y - footer_h + 10.0), Pos2::new(left + col_w, full.max.y));
+        let header = Rect::from_min_max(
+            Pos2::new(left, full.min.y),
+            Pos2::new(left + col_w, full.min.y + header_h),
+        );
+        let body = Rect::from_min_max(
+            Pos2::new(left, header.max.y + 6.0),
+            Pos2::new(left + col_w, full.max.y - footer_h),
+        );
+        let footer = Rect::from_min_max(
+            Pos2::new(left, full.max.y - footer_h + 10.0),
+            Pos2::new(left + col_w, full.max.y),
+        );
 
         // Indicador de pasos
         self.stepper(ui, header);
@@ -282,11 +489,22 @@ impl App {
                         if button(ui, &pal, None, lang.tr("Next"), true, Some(150.0)).clicked() {
                             self.step += 1;
                         }
-                        if button(ui, &pal, Some(ICON_PLAY), lang.tr("Start now"), false, None).clicked() {
+                        if button(ui, &pal, Some(ICON_PLAY), lang.tr("Start now"), false, None)
+                            .clicked()
+                        {
                             self.start_session();
                         }
                     } else {
-                        if button(ui, &pal, Some(ICON_PLAY), lang.tr("Start session"), true, Some(200.0)).clicked() {
+                        if button(
+                            ui,
+                            &pal,
+                            Some(ICON_PLAY),
+                            lang.tr("Start session"),
+                            true,
+                            Some(200.0),
+                        )
+                        .clicked()
+                        {
                             self.start_session();
                         }
                         if button(ui, &pal, None, lang.tr("Back"), false, Some(110.0)).clicked() {
@@ -312,22 +530,61 @@ impl App {
             if i + 1 < n {
                 let nx = rect.min.x + seg * (i as f32 + 1.5);
                 let line_color = if done { pal.accent } else { pal.border };
-                ui.painter().line_segment([Pos2::new(cx + 22.0, cy), Pos2::new(nx - 22.0, cy)], Stroke::new(2.0, line_color));
+                ui.painter().line_segment(
+                    [Pos2::new(cx + 22.0, cy), Pos2::new(nx - 22.0, cy)],
+                    Stroke::new(2.0, line_color),
+                );
             }
             let r = Rect::from_center_size(Pos2::new(cx, cy), Vec2::splat(28.0));
-            let resp = ui.interact(r.expand(6.0), ui.make_persistent_id(("step", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let resp = ui
+                .interact(
+                    r.expand(6.0),
+                    ui.make_persistent_id(("step", i)),
+                    Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
             if current {
                 ui.painter().circle_filled(r.center(), 14.0, pal.accent);
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, format!("{}", i + 1), semibold(13.0), pal.bg);
+                ui.painter().text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    format!("{}", i + 1),
+                    semibold(13.0),
+                    pal.bg,
+                );
             } else if done {
                 ui.painter().circle_filled(r.center(), 14.0, pal.hover);
-                ui.painter().circle_stroke(r.center(), 14.0, Stroke::new(1.5, pal.accent));
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, ICON_CHECK, icon_font(12.0), pal.text);
+                ui.painter()
+                    .circle_stroke(r.center(), 14.0, Stroke::new(1.5, pal.accent));
+                ui.painter().text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    ICON_CHECK,
+                    icon_font(12.0),
+                    pal.text,
+                );
             } else {
-                ui.painter().circle_stroke(r.center(), 14.0, Stroke::new(1.5, pal.border));
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, format!("{}", i + 1), FontId::proportional(13.0), pal.muted);
+                ui.painter()
+                    .circle_stroke(r.center(), 14.0, Stroke::new(1.5, pal.border));
+                ui.painter().text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    format!("{}", i + 1),
+                    FontId::proportional(13.0),
+                    pal.muted,
+                );
             }
-            ui.painter().text(Pos2::new(cx, cy + 28.0), Align2::CENTER_CENTER, *label, if current { semibold(12.5) } else { FontId::proportional(12.5) }, if current { pal.text } else { pal.muted });
+            ui.painter().text(
+                Pos2::new(cx, cy + 28.0),
+                Align2::CENTER_CENTER,
+                *label,
+                if current {
+                    semibold(12.5)
+                } else {
+                    FontId::proportional(12.5)
+                },
+                if current { pal.text } else { pal.muted },
+            );
             if resp.clicked() {
                 self.step = i as u8;
             }
@@ -337,7 +594,11 @@ impl App {
     // ---------- Conexión ----------
     fn connection_ui(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
-        self.page_title(ui, lang.tr("Connection"), Some(lang.tr("Your key is stored only on this computer.")));
+        self.page_title(
+            ui,
+            lang.tr("Connection"),
+            Some(lang.tr("Your key is stored only on this computer.")),
+        );
         scroll_flush(ui, self.win_right, "connection_scroll", |ui| {
             self.connection_card(ui);
             if self.test != TestState::Ok {
@@ -360,9 +621,21 @@ impl App {
         let opts: Vec<(bool, String)> = usable.iter().map(|m| (*m == current, m.clone())).collect();
         let shown = current.clone();
         ui.add_space(10.0);
-        ui.label(RichText::new(lang.tr("Model")).size(12.5).color(pal.secondary));
+        ui.label(
+            RichText::new(lang.tr("Model"))
+                .size(12.5)
+                .color(pal.secondary),
+        );
         // El primero de la lista es el recomendado.
-        if let Some(i) = combo_tagged(ui, &pal, "model", &shown, ui.available_width(), &opts, Some((0, lang.tr("Recommended")))) {
+        if let Some(i) = combo_tagged(
+            ui,
+            &pal,
+            "model",
+            &shown,
+            ui.available_width(),
+            &opts,
+            Some((0, lang.tr("Recommended"))),
+        ) {
             self.config.gemini_live_model = usable[i].clone();
             self.config.model_chosen_by_user = true;
             store::save_config(&self.config);
@@ -377,21 +650,47 @@ impl App {
         // El aviso solo aparece mientras no hay ningún modelo listo (la primera vez); después se prueba en silencio.
         let first_time = crate::bench::usable(&self.evals, &self.models).is_empty();
         if let Some((done, total)) = self.evaluating.filter(|_| first_time) {
-            ui.label(RichText::new(lang.tr("Getting the assistant ready... you can continue meanwhile.")).size(12.5).color(pal.secondary));
+            ui.label(
+                RichText::new(
+                    lang.tr("Getting the assistant ready... you can continue meanwhile."),
+                )
+                .size(12.5)
+                .color(pal.secondary),
+            );
             ui.add_space(4.0);
             // Barra con el fondo siempre visible (al empezar está vacía, no un punto suelto).
-            let (bar, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
+            let (bar, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
             ui.painter().rect_filled(bar, 3.0, pal.hover);
             let width = bar.width() * done as f32 / total.max(1) as f32;
             if width > 0.0 {
-                ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(width.max(6.0), bar.height())), 3.0, GREEN);
+                ui.painter().rect_filled(
+                    Rect::from_min_size(bar.min, Vec2::new(width.max(6.0), bar.height())),
+                    3.0,
+                    GREEN,
+                );
             }
         } else if !self.eval_note.is_empty() {
-            ui.label(RichText::new(lang.tr("The assistant could not finish getting ready. Try again later.")).size(12.5).color(AMBER));
-        } else if !self.evals.is_empty() && crate::bench::best(&self.evals, &self.models).is_none() {
-            ui.label(RichText::new(lang.tr("Your key has no option that works with this app.")).size(12.5).color(AMBER));
+            ui.label(
+                RichText::new(
+                    lang.tr("The assistant could not finish getting ready. Try again later."),
+                )
+                .size(12.5)
+                .color(AMBER),
+            );
+        } else if !self.evals.is_empty() && crate::bench::best(&self.evals, &self.models).is_none()
+        {
+            ui.label(
+                RichText::new(lang.tr("Your key has no option that works with this app."))
+                    .size(12.5)
+                    .color(AMBER),
+            );
         } else {
-            ui.label(RichText::new(lang.tr("Everything is ready.")).size(12.5).color(pal.muted));
+            ui.label(
+                RichText::new(lang.tr("Everything is ready."))
+                    .size(12.5)
+                    .color(pal.muted),
+            );
         }
     }
 
@@ -400,24 +699,49 @@ impl App {
         let lang = self.lang;
         card(ui, &pal, |ui| {
             card_title(ui, &pal, lang.tr("How to connect"));
-            let steps = [lang.tr("Get a free key from Google AI Studio."), lang.tr("Paste it and press Test connection."), lang.tr("The app picks the best option for you.")];
+            let steps = [
+                lang.tr("Get a free key from Google AI Studio."),
+                lang.tr("Paste it and press Test connection."),
+                lang.tr("The app picks the best option for you."),
+            ];
             for (i, step) in steps.iter().enumerate() {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
                     ui.painter().circle_filled(r.center(), 12.0, pal.hover);
-                    ui.painter().text(r.center(), Align2::CENTER_CENTER, format!("{}", i + 1), semibold(12.0), pal.text);
+                    ui.painter().text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        format!("{}", i + 1),
+                        semibold(12.0),
+                        pal.text,
+                    );
                     ui.label(RichText::new(*step).size(13.5).color(pal.text));
                 });
                 ui.add_space(4.0);
             }
             ui.add_space(6.0);
-            if button(ui, &pal, None, lang.tr("Open Google AI Studio"), false, Some(ui.available_width())).clicked() {
+            if button(
+                ui,
+                &pal,
+                None,
+                lang.tr("Open Google AI Studio"),
+                false,
+                Some(ui.available_width()),
+            )
+            .clicked()
+            {
                 let _ = webbrowser::open("https://aistudio.google.com/apikey");
             }
             ui.add_space(10.0);
             divider(ui, &pal);
             ui.add_space(8.0);
-            ui.label(RichText::new(lang.tr("Your key stays on this computer and is only sent to Google.")).size(12.0).color(pal.muted));
+            ui.label(
+                RichText::new(
+                    lang.tr("Your key stays on this computer and is only sent to Google."),
+                )
+                .size(12.0)
+                .color(pal.muted),
+            );
         });
     }
 
@@ -426,12 +750,19 @@ impl App {
         let lang = self.lang;
         card(ui, &pal, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(lang.tr("Gemini API key")).size(12.5).color(pal.secondary));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match &self.test {
-                    TestState::Ok => status_pill(ui, &pal, lang.tr("Connected"), GREEN),
-                    TestState::Err(_) => status_pill(ui, &pal, lang.tr("Disconnected"), RED),
-                    _ => {}
-                });
+                ui.label(
+                    RichText::new(lang.tr("Gemini API key"))
+                        .size(12.5)
+                        .color(pal.secondary),
+                );
+                ui.with_layout(
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| match &self.test {
+                        TestState::Ok => status_pill(ui, &pal, lang.tr("Connected"), GREEN),
+                        TestState::Err(_) => status_pill(ui, &pal, lang.tr("Disconnected"), RED),
+                        _ => {}
+                    },
+                );
             });
             ui.add_space(4.0);
             let error = self.key_error_until.is_some();
@@ -445,7 +776,12 @@ impl App {
                         .desired_width(w),
                 );
                 if error {
-                    ui.painter().rect_stroke(resp.rect.expand(1.0), 9.0, Stroke::new(1.5, RED), StrokeKind::Outside);
+                    ui.painter().rect_stroke(
+                        resp.rect.expand(1.0),
+                        9.0,
+                        Stroke::new(1.5, RED),
+                        StrokeKind::Outside,
+                    );
                 }
                 if resp.changed() {
                     store::save_credentials(&self.creds);
@@ -453,23 +789,41 @@ impl App {
                     self.models.clear();
                 }
                 let eye = if self.show_key { ICON_HIDE } else { ICON_VIEW };
-                if icon_button(ui, &pal, eye, 38.0, true).on_hover_text(if self.show_key { lang.tr("Hide key") } else { lang.tr("Show key") }).clicked() {
+                if icon_button(ui, &pal, eye, 38.0, true)
+                    .on_hover_text(if self.show_key {
+                        lang.tr("Hide key")
+                    } else {
+                        lang.tr("Show key")
+                    })
+                    .clicked()
+                {
                     self.show_key = !self.show_key;
                 }
             });
             ui.add_space(8.0);
             let busy = self.test == TestState::Testing;
-            let label = if busy { lang.tr("Testing...") } else { lang.tr("Test connection") };
-            if button(ui, &pal, None, label, !matches!(self.test, TestState::Ok), Some(ui.available_width())).clicked() && !busy {
+            let label = if busy {
+                lang.tr("Testing...")
+            } else {
+                lang.tr("Test connection")
+            };
+            if button(
+                ui,
+                &pal,
+                None,
+                label,
+                !matches!(self.test, TestState::Ok),
+                Some(ui.available_width()),
+            )
+            .clicked()
+                && !busy
+            {
                 self.test_key();
             }
-            match &self.test {
-                TestState::Err(e) => {
-                    let short: String = e.chars().take(110).collect();
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(short).size(12.0).color(RED));
-                }
-                _ => {}
+            if let TestState::Err(e) = &self.test {
+                let short: String = e.chars().take(110).collect();
+                ui.add_space(4.0);
+                ui.label(RichText::new(short).size(12.0).color(RED));
             }
             if self.test == TestState::Ok {
                 self.model_picker(ui);
@@ -477,7 +831,16 @@ impl App {
             }
             if self.test == TestState::Ok {
                 ui.add_space(14.0);
-                if button(ui, &pal, None, lang.tr("Continue"), true, Some(ui.available_width())).clicked() {
+                if button(
+                    ui,
+                    &pal,
+                    None,
+                    lang.tr("Continue"),
+                    true,
+                    Some(ui.available_width()),
+                )
+                .clicked()
+                {
                     self.view = View::Home;
                 }
             }
@@ -493,7 +856,10 @@ impl App {
             setting_row(ui, &pal, lang.tr("Profile"), None, |ui| {
                 let current = profiles::label(&self.profiles, &self.prefs.selected_profile, lang);
                 let all = profiles::all(&self.profiles, lang);
-                let opts: Vec<(bool, String)> = all.iter().map(|(k, n)| (self.prefs.selected_profile == *k, n.clone())).collect();
+                let opts: Vec<(bool, String)> = all
+                    .iter()
+                    .map(|(k, n)| (self.prefs.selected_profile == *k, n.clone()))
+                    .collect();
                 if let Some(i) = combo(ui, &pal, "home_profile", &current, CONTROL_W, &opts) {
                     self.prefs.selected_profile = all[i].0.clone();
                     store::save_prefs(&self.prefs);
@@ -504,16 +870,32 @@ impl App {
                 use crate::vision::ScreenMode;
                 let mode = ScreenMode::from_pref(&self.prefs.screen_mode);
                 let mut with_screen = mode != ScreenMode::Never;
-                let opts = [(false, lang.tr("Audio only")), (true, lang.tr("Audio + screen"))];
+                let opts = [
+                    (false, lang.tr("Audio only")),
+                    (true, lang.tr("Audio + screen")),
+                ];
                 // Es el mismo ajuste que "Contexto de pantalla": al volver a elegir pantalla queda en Auto.
-                if select(ui, &pal, "session_mode", &mut with_screen, &opts) && with_screen != (mode != ScreenMode::Never) {
-                    self.set_screen_mode(if with_screen { ScreenMode::Auto } else { ScreenMode::Never });
+                if select(ui, &pal, "session_mode", &mut with_screen, &opts)
+                    && with_screen != (mode != ScreenMode::Never)
+                {
+                    self.set_screen_mode(if with_screen {
+                        ScreenMode::Auto
+                    } else {
+                        ScreenMode::Never
+                    });
                 }
             });
             divider(ui, &pal);
             setting_row(ui, &pal, lang.tr("Meeting language"), None, |ui| {
-                let mut idx = MEETING_LANGS.iter().position(|(k, _)| *k == self.prefs.selected_language).unwrap_or(1);
-                let opts: Vec<(usize, &str)> = MEETING_LANGS.iter().enumerate().map(|(i, (_, l))| (i, *l)).collect();
+                let mut idx = MEETING_LANGS
+                    .iter()
+                    .position(|(k, _)| *k == self.prefs.selected_language)
+                    .unwrap_or(1);
+                let opts: Vec<(usize, &str)> = MEETING_LANGS
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (_, l))| (i, *l))
+                    .collect();
                 if select(ui, &pal, "meeting_lang", &mut idx, &opts) {
                     self.prefs.selected_language = MEETING_LANGS[idx].0.to_string();
                     store::save_prefs(&self.prefs);
@@ -521,14 +903,25 @@ impl App {
             });
             divider(ui, &pal);
             setting_row(ui, &pal, lang.tr("Answer language"), None, |ui| {
-                let opts = [("auto", lang.tr("Auto")), ("es", "Español"), ("en", "English")];
+                let opts = [
+                    ("auto", lang.tr("Auto")),
+                    ("es", "Español"),
+                    ("en", "English"),
+                ];
                 self.pref_select(ui, "answer_language", &opts, |p| &mut p.answer_language);
             });
             divider(ui, &pal);
             setting_row(ui, &pal, lang.tr("Response type"), None, |ui| {
                 const KEYS: [&str; 3] = ["short", "medium", "long"];
-                let mut idx = KEYS.iter().position(|k| *k == self.prefs.reply_length).unwrap_or(0);
-                let opts = [(0usize, lang.tr("Short")), (1, lang.tr("Medium")), (2, lang.tr("Long"))];
+                let mut idx = KEYS
+                    .iter()
+                    .position(|k| *k == self.prefs.reply_length)
+                    .unwrap_or(0);
+                let opts = [
+                    (0usize, lang.tr("Short")),
+                    (1, lang.tr("Medium")),
+                    (2, lang.tr("Long")),
+                ];
                 if select(ui, &pal, "reply_length", &mut idx, &opts) {
                     self.prefs.reply_length = KEYS[idx].to_string();
                     store::save_prefs(&self.prefs);
@@ -536,12 +929,22 @@ impl App {
             });
             divider(ui, &pal);
             setting_row(ui, &pal, lang.tr("Tone"), None, |ui| {
-                let opts = [("default", lang.tr("Standard")), ("formal", lang.tr("Professional")), ("friendly", lang.tr("Friendly")), ("human", lang.tr("Human")), ("direct", lang.tr("Straightforward"))];
+                let opts = [
+                    ("default", lang.tr("Standard")),
+                    ("formal", lang.tr("Professional")),
+                    ("friendly", lang.tr("Friendly")),
+                    ("human", lang.tr("Human")),
+                    ("direct", lang.tr("Straightforward")),
+                ];
                 self.pref_select(ui, "tone", &opts, |p| &mut p.tone);
             });
             divider(ui, &pal);
             setting_row(ui, &pal, lang.tr("Level"), None, |ui| {
-                let opts = [("standard", lang.tr("Standard")), ("simple", lang.tr("Plain")), ("technical", lang.tr("Technical"))];
+                let opts = [
+                    ("standard", lang.tr("Standard")),
+                    ("simple", lang.tr("Plain")),
+                    ("technical", lang.tr("Technical")),
+                ];
                 self.pref_select(ui, "level", &opts, |p| &mut p.level);
             });
             divider(ui, &pal);
@@ -550,10 +953,19 @@ impl App {
     }
 
     /// Desplegable ligado a una preferencia de texto.
-    fn pref_select(&mut self, ui: &mut egui::Ui, salt: &str, options: &[(&'static str, &str)], field: fn(&mut store::Preferences) -> &mut String) {
+    fn pref_select(
+        &mut self,
+        ui: &mut egui::Ui,
+        salt: &str,
+        options: &[(&'static str, &str)],
+        field: fn(&mut store::Preferences) -> &mut String,
+    ) {
         let pal = self.pal.clone();
         let current = field(&mut self.prefs).clone();
-        let mut value = options.iter().find(|(k, _)| *k == current).map_or(options[0].0, |(k, _)| *k);
+        let mut value = options
+            .iter()
+            .find(|(k, _)| *k == current)
+            .map_or(options[0].0, |(k, _)| *k);
         if select(ui, &pal, salt, &mut value, options) {
             *field(&mut self.prefs) = value.to_string();
             store::save_prefs(&self.prefs);
@@ -569,9 +981,15 @@ impl App {
         let hint = match (running, self.audio_result) {
             (Some(_), _) => Some(lang.tr("Play something and watch the bar.")),
             (None, Some(AudioCheck::Heard)) => Some(lang.tr("Audio is heard.")),
-            (None, Some(AudioCheck::TooQuiet)) => Some(lang.tr("Too quiet to be picked up. Turn the volume up.")),
-            (None, Some(AudioCheck::Silent)) => Some(lang.tr("Nothing was heard. Check your output device.")),
-            (None, Some(AudioCheck::NoDevice)) => Some(lang.tr("No output device found. Connect speakers or headphones.")),
+            (None, Some(AudioCheck::TooQuiet)) => {
+                Some(lang.tr("Too quiet to be picked up. Turn the volume up."))
+            }
+            (None, Some(AudioCheck::Silent)) => {
+                Some(lang.tr("Nothing was heard. Check your output device."))
+            }
+            (None, Some(AudioCheck::NoDevice)) => {
+                Some(lang.tr("No output device found. Connect speakers or headphones."))
+            }
             (None, None) => None,
         };
         setting_row(ui, &pal, lang.tr("Test audio"), hint, |ui| {
@@ -583,7 +1001,11 @@ impl App {
                 ui.painter().rect_filled(bar, 4.0, pal.hover);
                 let width = bar.width() * (level * 8.0).clamp(0.0, 1.0);
                 if width > 1.0 {
-                    ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(width, bar.height())), 4.0, GREEN);
+                    ui.painter().rect_filled(
+                        Rect::from_min_size(bar.min, Vec2::new(width, bar.height())),
+                        4.0,
+                        GREEN,
+                    );
                 }
             } else if button(ui, &pal, None, lang.tr("Test"), false, Some(CONTROL_W)).clicked() {
                 self.start_audio_test();
@@ -604,13 +1026,22 @@ impl App {
                 .max_height(height)
                 .min_scrolled_height(height)
                 .show(ui, |ui| {
-                    ui.add_sized(size, egui::TextEdit::multiline(&mut self.prefs.custom_prompt).hint_text(lang.tr("Resume details, role requirements, constraints...")).margin(field_margin()))
+                    ui.add_sized(
+                        size,
+                        egui::TextEdit::multiline(&mut self.prefs.custom_prompt)
+                            .hint_text(lang.tr("Resume details, role requirements, constraints..."))
+                            .margin(field_margin()),
+                    )
                 })
                 .inner;
             if r.changed() {
                 self.save_prefs();
             }
-            ui.label(RichText::new(lang.tr("Sent as context at session start. Keep it short.")).size(12.0).color(pal.muted));
+            ui.label(
+                RichText::new(lang.tr("Sent as context at session start. Keep it short."))
+                    .size(12.0)
+                    .color(pal.muted),
+            );
         });
     }
 
@@ -618,22 +1049,67 @@ impl App {
         let pal = self.pal.clone();
         let lang = self.lang;
         // Archivos soltados sobre la ventana
-        let dropped: Vec<std::path::PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        let dropped: Vec<std::path::PathBuf> = ui.ctx().input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .collect()
+        });
         if !dropped.is_empty() {
             self.add_attachment_paths(dropped);
         }
         let hovering_files = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
         card(ui, &pal, |ui| {
             card_title(ui, &pal, lang.tr("Attachments and notes"));
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 92.0), Sense::click());
+            let (rect, resp) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 92.0), Sense::click());
             let active = resp.hovered() || hovering_files;
-            ui.painter().rect_filled(rect, 12.0, if active { pal.hover } else { pal.bg.gamma_multiply(0.5) });
-            ui.painter().rect_stroke(rect, 12.0, Stroke::new(1.5, if active { pal.accent } else { pal.border }), StrokeKind::Inside);
-            ui.painter().text(Pos2::new(rect.center().x, rect.center().y - 20.0), Align2::CENTER_CENTER, ICON_ATTACH, icon_font(22.0), if active { pal.text } else { pal.secondary });
-            ui.painter().text(Pos2::new(rect.center().x, rect.center().y + 6.0), Align2::CENTER_CENTER, lang.tr("Drop files here or click to add"), semibold(13.5), pal.text);
-            ui.painter().text(Pos2::new(rect.center().x, rect.center().y + 26.0), Align2::CENTER_CENTER, "PDF · MD · DOCX · TXT", FontId::proportional(12.0), pal.muted);
-            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                if let Some(paths) = rfd::FileDialog::new().add_filter("PDF, MD, DOCX, TXT", &["pdf", "md", "docx", "txt"]).add_filter("*", &["*"]).pick_files() {
+            ui.painter().rect_filled(
+                rect,
+                12.0,
+                if active {
+                    pal.hover
+                } else {
+                    pal.bg.gamma_multiply(0.5)
+                },
+            );
+            ui.painter().rect_stroke(
+                rect,
+                12.0,
+                Stroke::new(1.5, if active { pal.accent } else { pal.border }),
+                StrokeKind::Inside,
+            );
+            ui.painter().text(
+                Pos2::new(rect.center().x, rect.center().y - 20.0),
+                Align2::CENTER_CENTER,
+                ICON_ATTACH,
+                icon_font(22.0),
+                if active { pal.text } else { pal.secondary },
+            );
+            ui.painter().text(
+                Pos2::new(rect.center().x, rect.center().y + 6.0),
+                Align2::CENTER_CENTER,
+                lang.tr("Drop files here or click to add"),
+                semibold(13.5),
+                pal.text,
+            );
+            ui.painter().text(
+                Pos2::new(rect.center().x, rect.center().y + 26.0),
+                Align2::CENTER_CENTER,
+                "PDF · MD · DOCX · TXT",
+                FontId::proportional(12.0),
+                pal.muted,
+            );
+            if resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                if let Some(paths) = rfd::FileDialog::new()
+                    .add_filter("PDF, MD, DOCX, TXT", &["pdf", "md", "docx", "txt"])
+                    .add_filter("*", &["*"])
+                    .pick_files()
+                {
                     self.add_attachment_paths(paths);
                 }
             }
@@ -651,16 +1127,27 @@ impl App {
                 }
                 ui.horizontal(|ui| {
                     ui.set_min_height(40.0);
-                    ui.label(RichText::new(ICON_DOC).font(icon_font(18.0)).color(pal.secondary));
+                    ui.label(
+                        RichText::new(ICON_DOC)
+                            .font(icon_font(18.0))
+                            .color(pal.secondary),
+                    );
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.label(RichText::new(&a.name).font(semibold(13.5)));
                         let chars = a.text.chars().count();
-                        let info = if lang == Lang::Es { format!("{chars} caracteres · {} KB", a.bytes / 1024) } else { format!("{chars} characters · {} KB", a.bytes / 1024) };
+                        let info = if lang == Lang::Es {
+                            format!("{chars} caracteres · {} KB", a.bytes / 1024)
+                        } else {
+                            format!("{chars} characters · {} KB", a.bytes / 1024)
+                        };
                         ui.label(RichText::new(info).size(12.0).color(pal.muted));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_button(ui, &pal, ICON_DELETE, 32.0, true).on_hover_text(lang.tr("Remove")).clicked() {
+                        if icon_button(ui, &pal, ICON_DELETE, 32.0, true)
+                            .on_hover_text(lang.tr("Remove"))
+                            .clicked()
+                        {
                             remove = Some(i);
                         }
                     });
@@ -675,13 +1162,33 @@ impl App {
                 let over = total > crate::attachments::BUDGET_CHARS;
                 ui.add_space(6.0);
                 let msg = if over {
-                    if lang == Lang::Es { format!("{total} caracteres: solo se enviarán los primeros {}", crate::attachments::BUDGET_CHARS) } else { format!("{total} characters: only the first {} are sent", crate::attachments::BUDGET_CHARS) }
+                    if lang == Lang::Es {
+                        format!(
+                            "{total} caracteres: solo se enviarán los primeros {}",
+                            crate::attachments::BUDGET_CHARS
+                        )
+                    } else {
+                        format!(
+                            "{total} characters: only the first {} are sent",
+                            crate::attachments::BUDGET_CHARS
+                        )
+                    }
                 } else if lang == Lang::Es {
-                    format!("Se enviarán {total} de {} caracteres", crate::attachments::BUDGET_CHARS)
+                    format!(
+                        "Se enviarán {total} de {} caracteres",
+                        crate::attachments::BUDGET_CHARS
+                    )
                 } else {
-                    format!("{total} of {} characters will be sent", crate::attachments::BUDGET_CHARS)
+                    format!(
+                        "{total} of {} characters will be sent",
+                        crate::attachments::BUDGET_CHARS
+                    )
                 };
-                ui.label(RichText::new(msg).size(12.0).color(if over { AMBER } else { pal.muted }));
+                ui.label(
+                    RichText::new(msg)
+                        .size(12.0)
+                        .color(if over { AMBER } else { pal.muted }),
+                );
             }
         });
     }
@@ -689,27 +1196,51 @@ impl App {
     // ---------- Historial ----------
     fn fmt_date(&self, ms: u64) -> String {
         use chrono::{Datelike, Local, TimeZone, Timelike};
-        let Some(d) = Local.timestamp_millis_opt(ms as i64).single() else { return String::new() };
-        const ES: [&str; 12] = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-        const EN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        let Some(d) = Local.timestamp_millis_opt(ms as i64).single() else {
+            return String::new();
+        };
+        const ES: [&str; 12] = [
+            "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
+        ];
+        const EN: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
         let m = if self.lang == Lang::Es { ES } else { EN }[d.month0() as usize];
-        format!("{} {m} {} · {:02}:{:02}", d.day(), d.year(), d.hour(), d.minute())
+        format!(
+            "{} {m} {} · {:02}:{:02}",
+            d.day(),
+            d.year(),
+            d.hour(),
+            d.minute()
+        )
     }
 
     fn fmt_time(&self, ms: u64) -> String {
         use chrono::{Local, TimeZone, Timelike};
-        Local.timestamp_millis_opt(ms as i64).single().map(|d| format!("{:02}:{:02}", d.hour(), d.minute())).unwrap_or_default()
+        Local
+            .timestamp_millis_opt(ms as i64)
+            .single()
+            .map(|d| format!("{:02}:{:02}", d.hour(), d.minute()))
+            .unwrap_or_default()
     }
 
     fn preview(&self, s: &store::Session) -> String {
         let mut parts = Vec::new();
         if !s.conversation_history.is_empty() {
             let n = s.conversation_history.len();
-            parts.push(if self.lang == Lang::Es { format!("{n} mensajes") } else { format!("{n} messages") });
+            parts.push(if self.lang == Lang::Es {
+                format!("{n} mensajes")
+            } else {
+                format!("{n} messages")
+            });
         }
         if !s.screen_analysis_history.is_empty() {
             let n = s.screen_analysis_history.len();
-            parts.push(if self.lang == Lang::Es { format!("{n} de pantalla") } else { format!("{n} screen") });
+            parts.push(if self.lang == Lang::Es {
+                format!("{n} de pantalla")
+            } else {
+                format!("{n} screen")
+            });
         }
         if let Some(p) = &s.profile {
             parts.push(profiles::label(&self.profiles, p, self.lang));
@@ -730,7 +1261,12 @@ impl App {
         let pal = self.pal.clone();
         let lang = self.lang;
         self.page_title(ui, lang.tr("History"), None);
-        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(lang.tr("Search sessions...")).margin(field_margin()).desired_width(f32::INFINITY));
+        ui.add(
+            egui::TextEdit::singleline(&mut self.search)
+                .hint_text(lang.tr("Search sessions..."))
+                .margin(field_margin())
+                .desired_width(f32::INFINITY),
+        );
         ui.add_space(10.0);
         let q = self.search.to_lowercase();
         let rows: Vec<(usize, String, String)> = self
@@ -738,14 +1274,24 @@ impl App {
             .iter()
             .enumerate()
             .map(|(i, s)| (i, self.fmt_date(s.created_at), self.preview(s)))
-            .filter(|(_, d, p)| q.is_empty() || d.to_lowercase().contains(&q) || p.to_lowercase().contains(&q))
+            .filter(|(_, d, p)| {
+                q.is_empty() || d.to_lowercase().contains(&q) || p.to_lowercase().contains(&q)
+            })
             .collect();
         if rows.is_empty() {
             ui.add_space(30.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new(ICON_HISTORY).font(icon_font(34.0)).color(pal.muted));
+                ui.label(
+                    RichText::new(ICON_HISTORY)
+                        .font(icon_font(34.0))
+                        .color(pal.muted),
+                );
                 ui.add_space(6.0);
-                let msg = if self.sessions.is_empty() && q.is_empty() { lang.tr("No sessions yet. Start one from Get Started.") } else { lang.tr("No matching sessions.") };
+                let msg = if self.sessions.is_empty() && q.is_empty() {
+                    lang.tr("No sessions yet. Start one from Get Started.")
+                } else {
+                    lang.tr("No matching sessions.")
+                };
                 ui.label(RichText::new(msg).color(pal.muted));
             });
         }
@@ -756,34 +1302,125 @@ impl App {
             for (i, date, preview) in rows {
                 let id = self.sessions[i].session_id.clone();
                 let confirming = self.confirm_delete_row.as_deref() == Some(id.as_str());
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 60.0), Sense::click());
-                let t = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
-                ui.painter().rect_filled(rect, 12.0, pal.elevated.gamma_multiply(0.6 + 0.4 * t));
-                ui.painter().rect_stroke(rect, 12.0, Stroke::new(1.0, pal.border), StrokeKind::Inside);
-                ui.painter().circle_filled(Pos2::new(rect.min.x + 30.0, rect.center().y), 17.0, pal.hover);
-                ui.painter().text(Pos2::new(rect.min.x + 30.0, rect.center().y), Align2::CENTER_CENTER, ICON_AI, icon_font(15.0), pal.text);
-                ui.painter().text(Pos2::new(rect.min.x + 60.0, rect.min.y + 21.0), Align2::LEFT_CENTER, date, semibold(14.0), pal.text);
-                ui.painter().text(Pos2::new(rect.min.x + 60.0, rect.min.y + 41.0), Align2::LEFT_CENTER, preview, FontId::proportional(12.5), pal.secondary);
-                let at = |x: f32| Rect::from_center_size(Pos2::new(x, rect.center().y), Vec2::splat(32.0));
+                let (rect, resp) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 60.0), Sense::click());
+                let t = ui
+                    .ctx()
+                    .animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+                ui.painter()
+                    .rect_filled(rect, 12.0, pal.elevated.gamma_multiply(0.6 + 0.4 * t));
+                ui.painter().rect_stroke(
+                    rect,
+                    12.0,
+                    Stroke::new(1.0, pal.border),
+                    StrokeKind::Inside,
+                );
+                ui.painter().circle_filled(
+                    Pos2::new(rect.min.x + 30.0, rect.center().y),
+                    17.0,
+                    pal.hover,
+                );
+                ui.painter().text(
+                    Pos2::new(rect.min.x + 30.0, rect.center().y),
+                    Align2::CENTER_CENTER,
+                    ICON_AI,
+                    icon_font(15.0),
+                    pal.text,
+                );
+                ui.painter().text(
+                    Pos2::new(rect.min.x + 60.0, rect.min.y + 21.0),
+                    Align2::LEFT_CENTER,
+                    date,
+                    semibold(14.0),
+                    pal.text,
+                );
+                ui.painter().text(
+                    Pos2::new(rect.min.x + 60.0, rect.min.y + 41.0),
+                    Align2::LEFT_CENTER,
+                    preview,
+                    FontId::proportional(12.5),
+                    pal.secondary,
+                );
+                let at = |x: f32| {
+                    Rect::from_center_size(Pos2::new(x, rect.center().y), Vec2::splat(32.0))
+                };
                 if confirming {
-                    let no = Rect::from_center_size(Pos2::new(rect.max.x - 56.0, rect.center().y), Vec2::new(88.0, 32.0));
-                    let yes = Rect::from_center_size(Pos2::new(rect.max.x - 152.0, rect.center().y), Vec2::new(88.0, 32.0));
-                    if ui.put(yes, egui::Button::new(RichText::new(lang.tr("Yes, delete")).color(RED)).fill(pal.bg).stroke(Stroke::new(1.0, pal.border)).corner_radius(8.0)).clicked() {
+                    let no = Rect::from_center_size(
+                        Pos2::new(rect.max.x - 56.0, rect.center().y),
+                        Vec2::new(88.0, 32.0),
+                    );
+                    let yes = Rect::from_center_size(
+                        Pos2::new(rect.max.x - 152.0, rect.center().y),
+                        Vec2::new(88.0, 32.0),
+                    );
+                    if ui
+                        .put(
+                            yes,
+                            egui::Button::new(RichText::new(lang.tr("Yes, delete")).color(RED))
+                                .fill(pal.bg)
+                                .stroke(Stroke::new(1.0, pal.border))
+                                .corner_radius(8.0),
+                        )
+                        .clicked()
+                    {
                         delete_row = Some(i);
                     }
-                    if ui.put(no, egui::Button::new(RichText::new(lang.tr("Cancel")).color(pal.secondary)).fill(pal.bg).stroke(Stroke::new(1.0, pal.border)).corner_radius(8.0)).clicked() {
+                    if ui
+                        .put(
+                            no,
+                            egui::Button::new(
+                                RichText::new(lang.tr("Cancel")).color(pal.secondary),
+                            )
+                            .fill(pal.bg)
+                            .stroke(Stroke::new(1.0, pal.border))
+                            .corner_radius(8.0),
+                        )
+                        .clicked()
+                    {
                         self.confirm_delete_row = None;
                     }
                 } else {
-                    ui.painter().text(Pos2::new(rect.max.x - 18.0, rect.center().y), Align2::CENTER_CENTER, ICON_RIGHT, icon_font(12.0), pal.muted);
-                    if icon_btn_at(ui, &pal, at(rect.max.x - 52.0), &format!("del-{id}"), ICON_DELETE, lang.tr("Delete"), RED, true).clicked() {
+                    ui.painter().text(
+                        Pos2::new(rect.max.x - 18.0, rect.center().y),
+                        Align2::CENTER_CENTER,
+                        ICON_RIGHT,
+                        icon_font(12.0),
+                        pal.muted,
+                    );
+                    if icon_btn_at(
+                        ui,
+                        &pal,
+                        at(rect.max.x - 52.0),
+                        &format!("del-{id}"),
+                        ICON_DELETE,
+                        lang.tr("Delete"),
+                        RED,
+                        true,
+                    )
+                    .clicked()
+                    {
                         self.confirm_delete_row = Some(id.clone());
                     }
-                    if icon_btn_at(ui, &pal, at(rect.max.x - 88.0), &format!("copy-{id}"), ICON_COPY, lang.tr("Copy conversation"), pal.text, true).clicked() {
+                    if icon_btn_at(
+                        ui,
+                        &pal,
+                        at(rect.max.x - 88.0),
+                        &format!("copy-{id}"),
+                        ICON_COPY,
+                        lang.tr("Copy conversation"),
+                        pal.text,
+                        true,
+                    )
+                    .clicked()
+                    {
                         copy_row = Some(i);
                     }
                 }
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !confirming {
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                    && !confirming
+                {
                     self.selected_session = Some(i);
                     self.confirm_delete_item = None;
                     self.hist_tab = 0;
@@ -806,13 +1443,27 @@ impl App {
     /// La sesión como texto Markdown, lista para pegar en notas o documentos.
     fn session_markdown(&self, s: &store::Session) -> String {
         let lang = self.lang;
-        let label = s.profile.as_deref().map(|p| profiles::label(&self.profiles, p, lang)).unwrap_or_else(|| lang.tr("Session").to_string());
+        let label = s
+            .profile
+            .as_deref()
+            .map(|p| profiles::label(&self.profiles, p, lang))
+            .unwrap_or_else(|| lang.tr("Session").to_string());
         let mut out = format!("# {label} · {}\n\n", self.fmt_date(s.created_at));
         for t in &s.conversation_history {
-            out.push_str(&format!("## {}\n\n> {}\n\n{}\n\n", self.fmt_time(t.timestamp), t.transcription.trim(), t.ai_response.trim()));
+            out.push_str(&format!(
+                "## {}\n\n> {}\n\n{}\n\n",
+                self.fmt_time(t.timestamp),
+                t.transcription.trim(),
+                t.ai_response.trim()
+            ));
         }
         for a in &s.screen_analysis_history {
-            out.push_str(&format!("## {} ({})\n\n{}\n\n", self.fmt_time(a.timestamp), lang.tr("Screen"), a.response.trim()));
+            out.push_str(&format!(
+                "## {} ({})\n\n{}\n\n",
+                self.fmt_time(a.timestamp),
+                lang.tr("Screen"),
+                a.response.trim()
+            ));
         }
         out
     }
@@ -823,36 +1474,86 @@ impl App {
         let s = self.sessions[i].clone();
         let mut tab = self.hist_tab;
         ui.horizontal(|ui| {
-            if icon_button(ui, &pal, ICON_BACK, 36.0, true).on_hover_text(lang.tr("Back")).clicked() {
+            if icon_button(ui, &pal, ICON_BACK, 36.0, true)
+                .on_hover_text(lang.tr("Back"))
+                .clicked()
+            {
                 self.selected_session = None;
                 self.confirm_delete_item = None;
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.label(RichText::new(lang.tr("Session details")).font(semibold(20.0)));
-                let label = s.profile.as_deref().map(|p| profiles::label(&self.profiles, p, lang)).unwrap_or_else(|| lang.tr("Session").to_string());
-                ui.label(RichText::new(format!("{label} · {}", self.fmt_date(s.created_at))).size(12.5).color(pal.muted));
+                let label = s
+                    .profile
+                    .as_deref()
+                    .map(|p| profiles::label(&self.profiles, p, lang))
+                    .unwrap_or_else(|| lang.tr("Session").to_string());
+                ui.label(
+                    RichText::new(format!("{label} · {}", self.fmt_date(s.created_at)))
+                        .size(12.5)
+                        .color(pal.muted),
+                );
             });
             // Pestañas en la misma fila, pegadas al borde derecho de las tarjetas.
-            let c = if lang == Lang::Es { "Conversación" } else { "Conversation" };
-            let sc = if lang == Lang::Es { "Pantalla" } else { "Screen" };
-            let tab_labels = [format!("{c} ({})", s.conversation_history.len()), format!("{sc} ({})", s.screen_analysis_history.len())];
-            let tab_w = tab_labels.iter().map(|l| ui.painter().layout_no_wrap(l.clone(), FontId::proportional(13.0), pal.text).size().x + 22.0).fold(0.0_f32, f32::max);
+            let c = if lang == Lang::Es {
+                "Conversación"
+            } else {
+                "Conversation"
+            };
+            let sc = if lang == Lang::Es {
+                "Pantalla"
+            } else {
+                "Screen"
+            };
+            let tab_labels = [
+                format!("{c} ({})", s.conversation_history.len()),
+                format!("{sc} ({})", s.screen_analysis_history.len()),
+            ];
+            let tab_w = tab_labels
+                .iter()
+                .map(|l| {
+                    ui.painter()
+                        .layout_no_wrap(l.clone(), FontId::proportional(13.0), pal.text)
+                        .size()
+                        .x
+                        + 22.0
+                })
+                .fold(0.0_f32, f32::max);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                egui::Frame::NONE.fill(pal.bg).stroke(Stroke::new(1.0, pal.border)).corner_radius(9.0).inner_margin(3.0).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        // En una fila de derecha a izquierda se invierte el orden para que se lean igual.
-                        let order: [u8; 2] = if ui.layout().prefer_right_to_left() { [1, 0] } else { [0, 1] };
-                        for idx in order {
-                            let selected = tab == idx;
-                            let text = RichText::new(&tab_labels[idx as usize]).size(13.0).color(if selected { pal.text } else { pal.secondary });
-                            let btn = egui::Button::new(text).fill(if selected { pal.hover } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).corner_radius(7.0).min_size(Vec2::new(tab_w, 28.0));
-                            if ui.add(btn).clicked() {
-                                tab = idx;
+                egui::Frame::NONE
+                    .fill(pal.bg)
+                    .stroke(Stroke::new(1.0, pal.border))
+                    .corner_radius(9.0)
+                    .inner_margin(3.0)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            // En una fila de derecha a izquierda se invierte el orden para que se lean igual.
+                            let order: [u8; 2] = if ui.layout().prefer_right_to_left() {
+                                [1, 0]
+                            } else {
+                                [0, 1]
+                            };
+                            for idx in order {
+                                let selected = tab == idx;
+                                let text = RichText::new(&tab_labels[idx as usize])
+                                    .size(13.0)
+                                    .color(if selected { pal.text } else { pal.secondary });
+                                let btn = egui::Button::new(text)
+                                    .fill(if selected {
+                                        pal.hover
+                                    } else {
+                                        Color32::TRANSPARENT
+                                    })
+                                    .stroke(Stroke::NONE)
+                                    .corner_radius(7.0)
+                                    .min_size(Vec2::new(tab_w, 28.0));
+                                if ui.add(btn).clicked() {
+                                    tab = idx;
+                                }
                             }
-                        }
+                        });
                     });
-                });
             });
         });
         if self.selected_session.is_none() {
@@ -866,50 +1567,81 @@ impl App {
         // Las acciones se aplican al terminar de pintar las tarjetas.
         let mut copied: Option<String> = None;
         let mut remove: Option<(u8, usize)> = None;
-        scroll_flush(ui, self.win_right, "history_detail_scroll", |ui| match self.hist_tab {
-            0 => {
-                if s.conversation_history.is_empty() {
-                    ui.label(RichText::new(lang.tr("No conversation data.")).color(pal.muted));
-                }
-                for (k, t) in s.conversation_history.iter().enumerate() {
-                    card(ui, &pal, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(lang.tr("Meeting")).font(semibold(12.0)).color(pal.secondary));
-                            ui.label(RichText::new(self.fmt_time(t.timestamp)).size(12.0).color(pal.muted));
-                            match self.item_actions(ui, (0, k)) {
-                                ItemAction::Copy => copied = Some(format!("{}\n\n{}", t.transcription.trim(), t.ai_response.trim())),
-                                ItemAction::Delete => remove = Some((0, k)),
-                                ItemAction::None => {}
-                            }
+        scroll_flush(
+            ui,
+            self.win_right,
+            "history_detail_scroll",
+            |ui| match self.hist_tab {
+                0 => {
+                    if s.conversation_history.is_empty() {
+                        ui.label(RichText::new(lang.tr("No conversation data.")).color(pal.muted));
+                    }
+                    for (k, t) in s.conversation_history.iter().enumerate() {
+                        card(ui, &pal, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(lang.tr("Meeting"))
+                                        .font(semibold(12.0))
+                                        .color(pal.secondary),
+                                );
+                                ui.label(
+                                    RichText::new(self.fmt_time(t.timestamp))
+                                        .size(12.0)
+                                        .color(pal.muted),
+                                );
+                                match self.item_actions(ui, (0, k)) {
+                                    ItemAction::Copy => {
+                                        copied = Some(format!(
+                                            "{}\n\n{}",
+                                            t.transcription.trim(),
+                                            t.ai_response.trim()
+                                        ))
+                                    }
+                                    ItemAction::Delete => remove = Some((0, k)),
+                                    ItemAction::None => {}
+                                }
+                            });
+                            ui.label(RichText::new(&t.transcription).color(pal.secondary));
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(lang.tr("Answer"))
+                                    .font(semibold(12.0))
+                                    .color(pal.secondary),
+                            );
+                            md::show(ui, &t.ai_response, 14.0, &pal);
                         });
-                        ui.label(RichText::new(&t.transcription).color(pal.secondary));
-                        ui.add_space(6.0);
-                        ui.label(RichText::new(lang.tr("Answer")).font(semibold(12.0)).color(pal.secondary));
-                        md::show(ui, &t.ai_response, 14.0, &pal);
-                    });
-                    ui.add_space(8.0);
+                        ui.add_space(8.0);
+                    }
                 }
-            }
-            _ => {
-                if s.screen_analysis_history.is_empty() {
-                    ui.label(RichText::new(lang.tr("No screen analysis data.")).color(pal.muted));
-                }
-                for (k, a) in s.screen_analysis_history.iter().enumerate() {
-                    card(ui, &pal, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(self.fmt_time(a.timestamp)).size(12.0).color(pal.muted));
-                            match self.item_actions(ui, (1, k)) {
-                                ItemAction::Copy => copied = Some(a.response.trim().to_string()),
-                                ItemAction::Delete => remove = Some((1, k)),
-                                ItemAction::None => {}
-                            }
+                _ => {
+                    if s.screen_analysis_history.is_empty() {
+                        ui.label(
+                            RichText::new(lang.tr("No screen analysis data.")).color(pal.muted),
+                        );
+                    }
+                    for (k, a) in s.screen_analysis_history.iter().enumerate() {
+                        card(ui, &pal, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(self.fmt_time(a.timestamp))
+                                        .size(12.0)
+                                        .color(pal.muted),
+                                );
+                                match self.item_actions(ui, (1, k)) {
+                                    ItemAction::Copy => {
+                                        copied = Some(a.response.trim().to_string())
+                                    }
+                                    ItemAction::Delete => remove = Some((1, k)),
+                                    ItemAction::None => {}
+                                }
+                            });
+                            md::show(ui, &a.response, 14.0, &pal);
                         });
-                        md::show(ui, &a.response, 14.0, &pal);
-                    });
-                    ui.add_space(8.0);
+                        ui.add_space(8.0);
+                    }
                 }
-            }
-        });
+            },
+        );
         if let Some(text) = copied {
             ui.ctx().copy_text(text);
             self.show_toast(lang.tr("Copied"));
@@ -937,18 +1669,46 @@ impl App {
         let mut action = ItemAction::None;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if self.confirm_delete_item == Some(item) {
-                if ui.add(egui::Button::new(RichText::new(lang.tr("Cancel")).size(12.5).color(pal.secondary)).frame(false)).clicked() {
+                if ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new(lang.tr("Cancel"))
+                                .size(12.5)
+                                .color(pal.secondary),
+                        )
+                        .frame(false),
+                    )
+                    .clicked()
+                {
                     self.confirm_delete_item = None;
                 }
-                if ui.add(egui::Button::new(RichText::new(lang.tr("Yes, delete")).size(12.5).color(RED)).frame(false)).clicked() {
+                if ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new(lang.tr("Yes, delete")).size(12.5).color(RED),
+                        )
+                        .frame(false),
+                    )
+                    .clicked()
+                {
                     action = ItemAction::Delete;
                 }
-                ui.label(RichText::new(lang.tr("Delete?")).size(12.5).color(pal.muted));
+                ui.label(
+                    RichText::new(lang.tr("Delete?"))
+                        .size(12.5)
+                        .color(pal.muted),
+                );
             } else {
-                if icon_button(ui, &pal, ICON_DELETE, 28.0, true).on_hover_text(lang.tr("Delete")).clicked() {
+                if icon_button(ui, &pal, ICON_DELETE, 28.0, true)
+                    .on_hover_text(lang.tr("Delete"))
+                    .clicked()
+                {
                     self.confirm_delete_item = Some(item);
                 }
-                if icon_button(ui, &pal, ICON_COPY, 28.0, true).on_hover_text(lang.tr("Copy")).clicked() {
+                if icon_button(ui, &pal, ICON_COPY, 28.0, true)
+                    .on_hover_text(lang.tr("Copy"))
+                    .clicked()
+                {
                     action = ItemAction::Copy;
                 }
             }
@@ -960,7 +1720,11 @@ impl App {
     fn profiles_ui(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal.clone();
         let lang = self.lang;
-        self.page_title(ui, lang.tr("Profiles"), Some(lang.tr("Create your own and choose it in Get Started.")));
+        self.page_title(
+            ui,
+            lang.tr("Profiles"),
+            Some(lang.tr("Create your own and choose it in Get Started.")),
+        );
         scroll_flush(ui, self.win_right, "profiles_scroll", |ui| {
             if self.profile_edit.is_some() {
                 self.profile_form(ui);
@@ -972,7 +1736,9 @@ impl App {
                     card_title(ui, &pal, lang.tr("My profiles"));
                     if self.profile_edit.is_none() {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if button(ui, &pal, None, lang.tr("New profile"), true, Some(150.0)).clicked() {
+                            if button(ui, &pal, None, lang.tr("New profile"), true, Some(150.0))
+                                .clicked()
+                            {
                                 self.profile_edit = Some((None, String::new(), String::new()));
                                 self.profile_error = None;
                                 self.confirm_delete_profile = None;
@@ -982,7 +1748,10 @@ impl App {
                 });
                 ui.add_space(4.0);
                 if self.profiles.is_empty() {
-                    ui.label(RichText::new(lang.tr("You have not created any profile yet.")).color(pal.muted));
+                    ui.label(
+                        RichText::new(lang.tr("You have not created any profile yet."))
+                            .color(pal.muted),
+                    );
                 }
                 // Las acciones se aplican al terminar de pintar la lista.
                 let mut edit: Option<usize> = None;
@@ -992,32 +1761,69 @@ impl App {
                         divider(ui, &pal);
                     }
                     let confirming = self.confirm_delete_profile.as_deref() == Some(p.id.as_str());
-                    ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 44.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if confirming {
-                            if ui.add(egui::Button::new(RichText::new(lang.tr("Cancel")).color(pal.secondary)).frame(false)).clicked() {
-                                self.confirm_delete_profile = None;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(ui.available_width(), 44.0),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if confirming {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new(lang.tr("Cancel")).color(pal.secondary),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .clicked()
+                                {
+                                    self.confirm_delete_profile = None;
+                                }
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new(lang.tr("Yes, delete")).color(RED),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .clicked()
+                                {
+                                    delete = Some(i);
+                                }
+                                ui.label(RichText::new(lang.tr("Delete?")).color(pal.muted));
+                            } else {
+                                if icon_button(ui, &pal, ICON_DELETE, 32.0, true)
+                                    .on_hover_text(lang.tr("Delete"))
+                                    .clicked()
+                                {
+                                    self.confirm_delete_profile = Some(p.id.clone());
+                                }
+                                if icon_button(ui, &pal, ICON_EDIT, 32.0, true)
+                                    .on_hover_text(lang.tr("Edit"))
+                                    .clicked()
+                                {
+                                    edit = Some(i);
+                                }
                             }
-                            if ui.add(egui::Button::new(RichText::new(lang.tr("Yes, delete")).color(RED)).frame(false)).clicked() {
-                                delete = Some(i);
-                            }
-                            ui.label(RichText::new(lang.tr("Delete?")).color(pal.muted));
-                        } else {
-                            if icon_button(ui, &pal, ICON_DELETE, 32.0, true).on_hover_text(lang.tr("Delete")).clicked() {
-                                self.confirm_delete_profile = Some(p.id.clone());
-                            }
-                            if icon_button(ui, &pal, ICON_EDIT, 32.0, true).on_hover_text(lang.tr("Edit")).clicked() {
-                                edit = Some(i);
-                            }
-                        }
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 1.0;
-                                ui.label(RichText::new(&p.name).font(semibold(14.0)));
-                                let first_line = p.instructions.lines().next().unwrap_or_default();
-                                ui.add(egui::Label::new(RichText::new(first_line).size(12.0).color(pal.muted)).truncate());
-                            });
-                        });
-                    });
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 1.0;
+                                        ui.label(RichText::new(&p.name).font(semibold(14.0)));
+                                        let first_line =
+                                            p.instructions.lines().next().unwrap_or_default();
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(first_line)
+                                                    .size(12.0)
+                                                    .color(pal.muted),
+                                            )
+                                            .truncate(),
+                                        );
+                                    });
+                                },
+                            );
+                        },
+                    );
                 }
                 if let Some(i) = edit {
                     let p = self.profiles[i].clone();
@@ -1032,7 +1838,9 @@ impl App {
                         self.prefs.selected_profile = prompts::PROFILES[0].key.to_string();
                         store::save_prefs(&self.prefs);
                     }
-                    if self.profile_edit.as_ref().and_then(|e| e.0.as_deref()) == Some(removed.id.as_str()) {
+                    if self.profile_edit.as_ref().and_then(|e| e.0.as_deref())
+                        == Some(removed.id.as_str())
+                    {
                         self.profile_edit = None;
                     }
                     self.confirm_delete_profile = None;
@@ -1055,13 +1863,22 @@ impl App {
                         "negotiation" => lang.tr("Strategic replies about price and terms."),
                         _ => lang.tr("Direct answer with a short reason."),
                     };
-                    ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 44.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.label(RichText::new(lang.tr(p.label)).font(semibold(14.0)));
-                            ui.add(egui::Label::new(RichText::new(about).size(12.0).color(pal.muted)).truncate());
-                        });
-                    });
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(ui.available_width(), 44.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                ui.label(RichText::new(lang.tr(p.label)).font(semibold(14.0)));
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(about).size(12.0).color(pal.muted),
+                                    )
+                                    .truncate(),
+                                );
+                            });
+                        },
+                    );
                 }
             });
             ui.add_space(16.0);
@@ -1072,16 +1889,45 @@ impl App {
     fn profile_form(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal.clone();
         let lang = self.lang;
-        let Some((id, mut name, mut instructions)) = self.profile_edit.clone() else { return };
+        let Some((id, mut name, mut instructions)) = self.profile_edit.clone() else {
+            return;
+        };
         let mut save = false;
         let mut cancel = false;
         card(ui, &pal, |ui| {
-            card_title(ui, &pal, lang.tr(if id.is_some() { "Edit profile" } else { "New profile" }));
-            ui.label(RichText::new(lang.tr("Name")).size(12.5).color(pal.secondary));
-            ui.add(egui::TextEdit::singleline(&mut name).char_limit(profiles::NAME_MAX).margin(field_margin()).desired_width(f32::INFINITY));
+            card_title(
+                ui,
+                &pal,
+                lang.tr(if id.is_some() {
+                    "Edit profile"
+                } else {
+                    "New profile"
+                }),
+            );
+            ui.label(
+                RichText::new(lang.tr("Name"))
+                    .size(12.5)
+                    .color(pal.secondary),
+            );
+            ui.add(
+                egui::TextEdit::singleline(&mut name)
+                    .char_limit(profiles::NAME_MAX)
+                    .margin(field_margin())
+                    .desired_width(f32::INFINITY),
+            );
             ui.add_space(8.0);
-            ui.label(RichText::new(lang.tr("Instructions")).size(12.5).color(pal.secondary));
-            ui.add(egui::TextEdit::multiline(&mut instructions).hint_text(lang.tr("How it should answer: role, tone and goal.")).desired_rows(5).margin(field_margin()).desired_width(f32::INFINITY));
+            ui.label(
+                RichText::new(lang.tr("Instructions"))
+                    .size(12.5)
+                    .color(pal.secondary),
+            );
+            ui.add(
+                egui::TextEdit::multiline(&mut instructions)
+                    .hint_text(lang.tr("How it should answer: role, tone and goal."))
+                    .desired_rows(5)
+                    .margin(field_margin())
+                    .desired_width(f32::INFINITY),
+            );
             if let Some(e) = self.profile_error {
                 ui.add_space(4.0);
                 ui.label(RichText::new(lang.tr(e)).size(12.5).color(RED));
@@ -1101,11 +1947,17 @@ impl App {
         if !save {
             return;
         }
-        if let Err(e) = profiles::validate(&self.profiles, id.as_deref(), &name, &instructions, lang) {
+        if let Err(e) =
+            profiles::validate(&self.profiles, id.as_deref(), &name, &instructions, lang)
+        {
             self.profile_error = Some(e);
             return;
         }
-        let item = profiles::CustomProfile { id: id.clone().unwrap_or_else(|| store::now_ms().to_string()), name: name.trim().to_string(), instructions: instructions.trim().to_string() };
+        let item = profiles::CustomProfile {
+            id: id.clone().unwrap_or_else(|| store::now_ms().to_string()),
+            name: name.trim().to_string(),
+            instructions: instructions.trim().to_string(),
+        };
         match self.profiles.iter().position(|p| p.id == item.id) {
             Some(i) => self.profiles[i] = item,
             None => self.profiles.push(item),
@@ -1124,41 +1976,69 @@ impl App {
         scroll_flush(ui, self.win_right, "settings_scroll", |ui| {
             card(ui, &pal, |ui| {
                 card_title(ui, &pal, lang.tr("Capture"));
-                setting_row(ui, &pal, lang.tr("Hide the window in screenshots"), Some(lang.tr("Turn off to be able to take screenshots of the app.")), |ui| {
-                    if toggle(ui, &pal, &mut self.prefs.content_protection).changed() {
-                        store::save_prefs(&self.prefs);
-                    }
-                });
+                setting_row(
+                    ui,
+                    &pal,
+                    lang.tr("Hide the window in screenshots"),
+                    Some(lang.tr("Turn off to be able to take screenshots of the app.")),
+                    |ui| {
+                        if toggle(ui, &pal, &mut self.prefs.content_protection).changed() {
+                            store::save_prefs(&self.prefs);
+                        }
+                    },
+                );
                 divider(ui, &pal);
-                setting_row(ui, &pal, lang.tr("Image quality"), Some(lang.tr("Quality of the screenshots sent for analysis.")), |ui| {
-                    let mut idx = QUALITIES.iter().position(|(k, _)| *k == self.prefs.selected_image_quality).unwrap_or(1);
-                    let labels = [lang.tr("Low"), lang.tr("Medium"), lang.tr("High")];
-                    // orden visual: Baja, Media, Alta
-                    let order = [2usize, 1, 0];
-                    let mut pos = order.iter().position(|&q| q == idx).unwrap_or(1);
-                    let opts: Vec<(usize, &str)> = labels.iter().enumerate().map(|(i, l)| (i, *l)).collect();
-                    if select(ui, &pal, "quality", &mut pos, &opts) {
-                        idx = order[pos];
-                        self.prefs.selected_image_quality = QUALITIES[idx].0.to_string();
-                        store::save_prefs(&self.prefs);
-                    }
-                });
+                setting_row(
+                    ui,
+                    &pal,
+                    lang.tr("Image quality"),
+                    Some(lang.tr("Quality of the screenshots sent for analysis.")),
+                    |ui| {
+                        let mut idx = QUALITIES
+                            .iter()
+                            .position(|(k, _)| *k == self.prefs.selected_image_quality)
+                            .unwrap_or(1);
+                        let labels = [lang.tr("Low"), lang.tr("Medium"), lang.tr("High")];
+                        // orden visual: Baja, Media, Alta
+                        let order = [2usize, 1, 0];
+                        let mut pos = order.iter().position(|&q| q == idx).unwrap_or(1);
+                        let opts: Vec<(usize, &str)> =
+                            labels.iter().enumerate().map(|(i, l)| (i, *l)).collect();
+                        if select(ui, &pal, "quality", &mut pos, &opts) {
+                            idx = order[pos];
+                            self.prefs.selected_image_quality = QUALITIES[idx].0.to_string();
+                            store::save_prefs(&self.prefs);
+                        }
+                    },
+                );
             });
             ui.add_space(12.0);
 
             card(ui, &pal, |ui| {
                 card_title(ui, &pal, lang.tr("Answers"));
-                setting_row(ui, &pal, lang.tr("Automatic answers"), Some(lang.tr("Answers on its own when the other person stops talking.")), |ui| {
-                    if toggle(ui, &pal, &mut self.prefs.realtime).changed() {
-                        store::save_prefs(&self.prefs);
-                    }
-                });
+                setting_row(
+                    ui,
+                    &pal,
+                    lang.tr("Automatic answers"),
+                    Some(lang.tr("Answers on its own when the other person stops talking.")),
+                    |ui| {
+                        if toggle(ui, &pal, &mut self.prefs.realtime).changed() {
+                            store::save_prefs(&self.prefs);
+                        }
+                    },
+                );
                 divider(ui, &pal);
-                setting_row(ui, &pal, lang.tr("Use Google Search in answers"), None, |ui| {
-                if toggle(ui, &pal, &mut self.prefs.google_search_enabled).changed() {
-                    store::save_prefs(&self.prefs);
-                }
-            });
+                setting_row(
+                    ui,
+                    &pal,
+                    lang.tr("Use Google Search in answers"),
+                    None,
+                    |ui| {
+                        if toggle(ui, &pal, &mut self.prefs.google_search_enabled).changed() {
+                            store::save_prefs(&self.prefs);
+                        }
+                    },
+                );
                 divider(ui, &pal);
                 setting_row(ui, &pal, lang.tr("Save quota"), Some(lang.tr("Uses less per conversation so your free quota lasts longer. Applies to the next session.")), |ui| {
                     if toggle(ui, &pal, &mut self.prefs.saving_mode).changed() {
@@ -1175,16 +2055,26 @@ impl App {
                     }
                 });
                 divider(ui, &pal);
-                setting_row(ui, &pal, lang.tr("Reply delay"), Some(lang.tr("Silence to wait before answering. Applies to the next session.")), |ui| {
-                    const DELAYS: [u32; 3] = [800, 1200, 2000];
-                    let mut idx = DELAYS.iter().position(|d| *d == self.prefs.reply_delay_ms).unwrap_or(1);
-                    let labels = [lang.tr("Fast"), lang.tr("Balanced"), lang.tr("Patient")];
-                    let opts: Vec<(usize, &str)> = labels.iter().enumerate().map(|(i, l)| (i, *l)).collect();
-                    if select(ui, &pal, "reply_delay", &mut idx, &opts) {
-                        self.prefs.reply_delay_ms = DELAYS[idx];
-                        store::save_prefs(&self.prefs);
-                    }
-                });
+                setting_row(
+                    ui,
+                    &pal,
+                    lang.tr("Reply delay"),
+                    Some(lang.tr("Silence to wait before answering. Applies to the next session.")),
+                    |ui| {
+                        const DELAYS: [u32; 3] = [800, 1200, 2000];
+                        let mut idx = DELAYS
+                            .iter()
+                            .position(|d| *d == self.prefs.reply_delay_ms)
+                            .unwrap_or(1);
+                        let labels = [lang.tr("Fast"), lang.tr("Balanced"), lang.tr("Patient")];
+                        let opts: Vec<(usize, &str)> =
+                            labels.iter().enumerate().map(|(i, l)| (i, *l)).collect();
+                        if select(ui, &pal, "reply_delay", &mut idx, &opts) {
+                            self.prefs.reply_delay_ms = DELAYS[idx];
+                            store::save_prefs(&self.prefs);
+                        }
+                    },
+                );
             });
             ui.add_space(12.0);
 
@@ -1192,7 +2082,13 @@ impl App {
                 card_title(ui, &pal, lang.tr("Language"));
                 setting_row(ui, &pal, lang.tr("App language"), None, |ui| {
                     let mut chosen = lang;
-                    if select(ui, &pal, "app_lang", &mut chosen, &[(Lang::En, "English"), (Lang::Es, "Español")]) {
+                    if select(
+                        ui,
+                        &pal,
+                        "app_lang",
+                        &mut chosen,
+                        &[(Lang::En, "English"), (Lang::Es, "Español")],
+                    ) {
                         self.set_lang(chosen);
                     }
                 });
@@ -1201,35 +2097,84 @@ impl App {
 
             card(ui, &pal, |ui| {
                 card_title(ui, &pal, lang.tr("App icon"));
-                ui.label(RichText::new(lang.tr("Change the icon and name shown in the taskbar and the notification area.")).size(12.0).color(pal.muted));
+                ui.label(
+                    RichText::new(lang.tr(
+                        "Change the icon and name shown in the taskbar and the notification area.",
+                    ))
+                    .size(12.0)
+                    .color(pal.muted),
+                );
                 ui.add_space(10.0);
                 if self.icon_tiles.is_empty() {
                     for &s in crate::appicon::available() {
-                        let img = egui::ColorImage::from_rgba_unmultiplied([64, 64], &crate::appicon::rgba(s, 64));
-                        self.icon_tiles.push((s, ctx.load_texture(format!("appicon-{}", s.key()), img, egui::TextureOptions::LINEAR)));
+                        let img = egui::ColorImage::from_rgba_unmultiplied(
+                            [64, 64],
+                            &crate::appicon::rgba(s, 64),
+                        );
+                        self.icon_tiles.push((
+                            s,
+                            ctx.load_texture(
+                                format!("appicon-{}", s.key()),
+                                img,
+                                egui::TextureOptions::LINEAR,
+                            ),
+                        ));
                     }
                 }
                 let current = crate::appicon::Style::from_key(&self.prefs.app_icon);
                 let gap = 8.0;
                 let avail = ui.available_width();
                 let cols = if avail >= 640.0 { 7 } else { 4 };
-                let tile_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).floor().clamp(64.0, 130.0);
+                let tile_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32)
+                    .floor()
+                    .clamp(64.0, 130.0);
                 let mut picked = None;
                 for row in self.icon_tiles.chunks(cols) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
                         for (style, tex) in row {
-                            let (rect, resp) = ui.allocate_exact_size(Vec2::new(tile_w, 98.0), Sense::click());
+                            let (rect, resp) =
+                                ui.allocate_exact_size(Vec2::new(tile_w, 98.0), Sense::click());
                             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                             let selected = *style == current;
-                            let fill = if selected { pal.hover } else if resp.hovered() { pal.hover.gamma_multiply(0.6) } else { pal.bg };
+                            let fill = if selected {
+                                pal.hover
+                            } else if resp.hovered() {
+                                pal.hover.gamma_multiply(0.6)
+                            } else {
+                                pal.bg
+                            };
                             ui.painter().rect_filled(rect, 10.0, fill);
-                            ui.painter().rect_stroke(rect, 10.0, Stroke::new(if selected { 1.5 } else { 1.0 }, if selected { pal.accent } else { pal.border }), StrokeKind::Inside);
-                            let img_rect = Rect::from_center_size(Pos2::new(rect.center().x, rect.min.y + 32.0), Vec2::splat(44.0));
-                            ui.painter().image(tex.id(), img_rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                            ui.painter().rect_stroke(
+                                rect,
+                                10.0,
+                                Stroke::new(
+                                    if selected { 1.5 } else { 1.0 },
+                                    if selected { pal.accent } else { pal.border },
+                                ),
+                                StrokeKind::Inside,
+                            );
+                            let img_rect = Rect::from_center_size(
+                                Pos2::new(rect.center().x, rect.min.y + 32.0),
+                                Vec2::splat(44.0),
+                            );
+                            ui.painter().image(
+                                tex.id(),
+                                img_rect,
+                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                Color32::WHITE,
+                            );
                             let color = if selected { pal.text } else { pal.secondary };
-                            let galley = ui.painter().layout(style.label(lang).to_string(), FontId::proportional(12.0), color, tile_w - 10.0);
-                            let pos = Pos2::new(rect.center().x - galley.size().x / 2.0, rect.min.y + 62.0 + (30.0 - galley.size().y).max(0.0) / 2.0);
+                            let galley = ui.painter().layout(
+                                style.label(lang).to_string(),
+                                FontId::proportional(12.0),
+                                color,
+                                tile_w - 10.0,
+                            );
+                            let pos = Pos2::new(
+                                rect.center().x - galley.size().x / 2.0,
+                                rect.min.y + 62.0 + (30.0 - galley.size().y).max(0.0) / 2.0,
+                            );
                             ui.painter().galley(pos, galley, color);
                             if resp.clicked() {
                                 picked = Some(*style);
@@ -1245,25 +2190,43 @@ impl App {
                 }
                 ui.add_space(8.0);
                 divider(ui, &pal);
-                setting_row(ui, &pal, lang.tr("Show in"), Some(lang.tr("Taskbar: the app button. Tray: the notification area icon.")), |ui| {
-                    use crate::appicon::Target;
-                    let mut target = Target::from_key(&self.prefs.icon_target);
-                    let opts = [(Target::Both, lang.tr("Both")), (Target::Taskbar, lang.tr("Taskbar")), (Target::Tray, lang.tr("Tray"))];
-                    if select(ui, &pal, "icon_target", &mut target, &opts) {
-                        self.prefs.icon_target = target.key().to_string();
-                        store::save_prefs(&self.prefs);
-                        self.apply_icons(ctx);
-                    }
-                });
+                setting_row(
+                    ui,
+                    &pal,
+                    lang.tr("Show in"),
+                    Some(lang.tr("Taskbar: the app button. Tray: the notification area icon.")),
+                    |ui| {
+                        use crate::appicon::Target;
+                        let mut target = Target::from_key(&self.prefs.icon_target);
+                        let opts = [
+                            (Target::Both, lang.tr("Both")),
+                            (Target::Taskbar, lang.tr("Taskbar")),
+                            (Target::Tray, lang.tr("Tray")),
+                        ];
+                        if select(ui, &pal, "icon_target", &mut target, &opts) {
+                            self.prefs.icon_target = target.key().to_string();
+                            store::save_prefs(&self.prefs);
+                            self.apply_icons(ctx);
+                        }
+                    },
+                );
             });
             ui.add_space(12.0);
 
             card(ui, &pal, |ui| {
                 card_title(ui, &pal, lang.tr("Appearance"));
                 setting_row(ui, &pal, lang.tr("Theme"), None, |ui| {
-                    let mut idx = THEMES.iter().position(|(k, _)| *k == self.prefs.theme).unwrap_or(0);
-                    let labels: Vec<String> = THEMES.iter().map(|(_, n)| lang.tr(n).to_string()).collect();
-                    let opts: Vec<(usize, &str)> = labels.iter().enumerate().map(|(i, l)| (i, l.as_str())).collect();
+                    let mut idx = THEMES
+                        .iter()
+                        .position(|(k, _)| *k == self.prefs.theme)
+                        .unwrap_or(0);
+                    let labels: Vec<String> =
+                        THEMES.iter().map(|(_, n)| lang.tr(n).to_string()).collect();
+                    let opts: Vec<(usize, &str)> = labels
+                        .iter()
+                        .enumerate()
+                        .map(|(i, l)| (i, l.as_str()))
+                        .collect();
                     if select(ui, &pal, "theme", &mut idx, &opts) {
                         self.prefs.theme = THEMES[idx].0.to_string();
                         store::save_prefs(&self.prefs);
@@ -1275,7 +2238,8 @@ impl App {
                 setting_row(ui, &pal, lang.tr("Opacity"), Some(&value), |ui| {
                     // Línea para arrastrar, del mismo ancho que los demás controles.
                     ui.spacing_mut().slider_width = CONTROL_W;
-                    let slider = egui::Slider::new(&mut self.prefs.window_solidity, 0..=100).show_value(false);
+                    let slider = egui::Slider::new(&mut self.prefs.window_solidity, 0..=100)
+                        .show_value(false);
                     let r = ui.add_sized([CONTROL_W, 34.0], slider);
                     if r.drag_stopped() || (r.changed() && !r.dragged()) {
                         store::save_prefs(&self.prefs);
@@ -1287,9 +2251,15 @@ impl App {
             card(ui, &pal, |ui| {
                 card_title(ui, &pal, lang.tr("Privacy and data"));
                 ui.horizontal(|ui| {
-                    if button(ui, &pal, None, lang.tr("Restore all settings"), false, None).clicked() {
+                    if button(ui, &pal, None, lang.tr("Restore all settings"), false, None)
+                        .clicked()
+                    {
                         self.prefs = store::Preferences::default();
-                        self.prefs.ui_language = if self.lang == Lang::En { "en".into() } else { "es".into() };
+                        self.prefs.ui_language = if self.lang == Lang::En {
+                            "en".into()
+                        } else {
+                            "es".into()
+                        };
                         store::save_prefs(&self.prefs);
                         store::reset_keybinds();
                         self.keybinds = store::default_keybinds();
@@ -1299,7 +2269,16 @@ impl App {
                         self.settings_msg = lang.tr("Settings restored").to_string();
                     }
                     if !self.confirm_delete_all {
-                        if button(ui, &pal, Some(ICON_DELETE), lang.tr("Delete all data"), false, None).clicked() {
+                        if button(
+                            ui,
+                            &pal,
+                            Some(ICON_DELETE),
+                            lang.tr("Delete all data"),
+                            false,
+                            None,
+                        )
+                        .clicked()
+                        {
                             self.confirm_delete_all = true;
                         }
                     } else {
@@ -1314,7 +2293,11 @@ impl App {
                     }
                 });
                 if !self.settings_msg.is_empty() {
-                    ui.label(RichText::new(&self.settings_msg).size(12.0).color(pal.secondary));
+                    ui.label(
+                        RichText::new(&self.settings_msg)
+                            .size(12.0)
+                            .color(pal.secondary),
+                    );
                 }
             });
             ui.add_space(16.0);
@@ -1346,7 +2329,12 @@ impl App {
         if let Some(action) = self.capturing_keybind.clone() {
             let ev = ctx.input(|i| {
                 i.events.iter().find_map(|e| match e {
-                    egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => Some((*key, *modifiers)),
                     _ => None,
                 })
             });
@@ -1354,7 +2342,10 @@ impl App {
                 if key == egui::Key::Escape {
                     self.capturing_keybind = None;
                 } else if let Some(combo) = keys::combo(key, mods) {
-                    let used = self.keybinds.iter().any(|(name, c)| *name != action && keys::parse(c) == keys::parse(&combo));
+                    let used = self
+                        .keybinds
+                        .iter()
+                        .any(|(name, c)| *name != action && keys::parse(c) == keys::parse(&combo));
                     if !keys::is_safe(&combo) {
                         self.show_toast(lang.tr("Add Ctrl or Alt to the key"));
                     } else if used {
@@ -1368,26 +2359,50 @@ impl App {
                 }
             }
         }
-        self.page_title(ui, lang.tr("Shortcuts"), Some(lang.tr("Click a shortcut to change it. Esc cancels.")));
+        self.page_title(
+            ui,
+            lang.tr("Shortcuts"),
+            Some(lang.tr("Click a shortcut to change it. Esc cancels.")),
+        );
         scroll_flush(ui, self.win_right, "help_scroll", |ui| {
             card(ui, &pal, |ui| {
                 for (n, name) in store::KEYBIND_ACTIONS.iter().enumerate() {
                     if n > 0 {
                         divider(ui, &pal);
                     }
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
+                    let (rect, resp) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
                     let capturing = self.capturing_keybind.as_deref() == Some(*name);
                     if resp.hovered() || capturing {
-                        ui.painter().rect_filled(rect.expand2(Vec2::new(8.0, 0.0)), 8.0, pal.hover.gamma_multiply(0.6));
+                        ui.painter().rect_filled(
+                            rect.expand2(Vec2::new(8.0, 0.0)),
+                            8.0,
+                            pal.hover.gamma_multiply(0.6),
+                        );
                     }
-                    ui.painter().text(Pos2::new(rect.min.x, rect.center().y), Align2::LEFT_CENTER, self.keybind_label(name), FontId::proportional(14.0), pal.text);
+                    ui.painter().text(
+                        Pos2::new(rect.min.x, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        self.keybind_label(name),
+                        FontId::proportional(14.0),
+                        pal.text,
+                    );
                     if capturing {
-                        ui.painter().text(Pos2::new(rect.max.x, rect.center().y), Align2::RIGHT_CENTER, lang.tr("Press keys..."), FontId::proportional(13.0), pal.accent);
+                        ui.painter().text(
+                            Pos2::new(rect.max.x, rect.center().y),
+                            Align2::RIGHT_CENTER,
+                            lang.tr("Press keys..."),
+                            FontId::proportional(13.0),
+                            pal.accent,
+                        );
                     } else {
                         let combo = self.keybinds.get(*name).cloned().unwrap_or_default();
                         paint_keycaps(ui, &pal, rect.max.x, rect.center().y, &combo);
                     }
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    if resp
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
                         self.capturing_keybind = Some(name.to_string());
                     }
                 }
@@ -1413,25 +2428,62 @@ impl App {
         // ===== Barra superior: [volver] [estado] ............ [Aa] [pausa] [ocultar] =====
         let bar_h = 58.0;
         let bar = Rect::from_min_size(full.min, Vec2::new(w, bar_h));
-        ui.painter().line_segment([Pos2::new(bar.min.x + pad, bar.max.y), Pos2::new(bar.max.x - pad, bar.max.y)], Stroke::new(1.0, pal.border));
+        ui.painter().line_segment(
+            [
+                Pos2::new(bar.min.x + pad, bar.max.y),
+                Pos2::new(bar.max.x - pad, bar.max.y),
+            ],
+            Stroke::new(1.0, pal.border),
+        );
         let cy = bar.min.y + bar_h / 2.0;
         let btn = 38.0;
         let at = |x: f32| Rect::from_center_size(Pos2::new(x, cy), Vec2::splat(btn));
 
         // Volver (terminar sesión)
-        if icon_btn_at(ui, &pal, at(bar.min.x + pad + btn / 2.0), "end_session", ICON_BACK, lang.tr("End session"), pal.text, true).clicked() {
+        if icon_btn_at(
+            ui,
+            &pal,
+            at(bar.min.x + pad + btn / 2.0),
+            "end_session",
+            ICON_BACK,
+            lang.tr("End session"),
+            pal.text,
+            true,
+        )
+        .clicked()
+        {
             self.end_session();
             return;
         }
 
         // Grupo derecho: texto, pausa, ocultar
         let mut rx = bar.max.x - pad - btn / 2.0;
-        if icon_btn_at(ui, &pal, at(rx), "hide_btn", ICON_HIDE, lang.tr("Hide"), pal.text, true).clicked() {
+        if icon_btn_at(
+            ui,
+            &pal,
+            at(rx),
+            "hide_btn",
+            ICON_HIDE,
+            lang.tr("Hide"),
+            pal.text,
+            true,
+        )
+        .clicked()
+        {
             crate::platform::toggle_window();
         }
         rx -= btn + 8.0;
-        let paused = self.live.as_ref().and_then(|l| l.capture.as_ref()).map(|c| c.is_paused()).unwrap_or(false);
-        let (pic, ptip, pcol) = if paused { (ICON_PLAY, lang.tr("Resume listening"), AMBER) } else { (ICON_PAUSE, lang.tr("Pause listening"), pal.text) };
+        let paused = self
+            .live
+            .as_ref()
+            .and_then(|l| l.capture.as_ref())
+            .map(|c| c.is_paused())
+            .unwrap_or(false);
+        let (pic, ptip, pcol) = if paused {
+            (ICON_PLAY, lang.tr("Resume listening"), AMBER)
+        } else {
+            (ICON_PAUSE, lang.tr("Pause listening"), pal.text)
+        };
         if icon_btn_at(ui, &pal, at(rx), "pause_btn", pic, ptip, pcol, true).clicked() {
             if let Some(c) = self.live.as_ref().and_then(|l| l.capture.as_ref()) {
                 c.toggle_pause();
@@ -1440,35 +2492,92 @@ impl App {
         rx -= btn + 8.0;
         // Tamaño del texto (menú)
         let aa = at(rx);
-        let aa_resp = ui.interact(aa, ui.make_persistent_id("aa_btn"), Sense::click()).on_hover_text(lang.tr("Text size")).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let aa_resp = ui
+            .interact(aa, ui.make_persistent_id("aa_btn"), Sense::click())
+            .on_hover_text(lang.tr("Text size"))
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         if aa_resp.hovered() {
             ui.painter().rect_filled(aa, 8.0, pal.hover);
         }
-        ui.painter().text(aa.center(), Align2::CENTER_CENTER, "Aa", semibold(14.0), pal.text);
-        egui::Popup::menu(&aa_resp).id(ui.make_persistent_id("aa_menu")).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-            ui.horizontal(|ui| {
-                if ui.add(egui::Button::new("A−").min_size(Vec2::new(40.0, 30.0))).clicked() {
-                    self.prefs.font_size = (self.prefs.font_size - 2.0).clamp(12.0, 40.0);
-                    store::save_prefs(&self.prefs);
-                }
-                ui.label(RichText::new(format!("{:.0} px", self.prefs.font_size)).color(pal.secondary));
-                if ui.add(egui::Button::new("A+").min_size(Vec2::new(40.0, 30.0))).clicked() {
-                    self.prefs.font_size = (self.prefs.font_size + 2.0).clamp(12.0, 40.0);
-                    store::save_prefs(&self.prefs);
-                }
+        ui.painter().text(
+            aa.center(),
+            Align2::CENTER_CENTER,
+            "Aa",
+            semibold(14.0),
+            pal.text,
+        );
+        egui::Popup::menu(&aa_resp)
+            .id(ui.make_persistent_id("aa_menu"))
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(egui::Button::new("A−").min_size(Vec2::new(40.0, 30.0)))
+                        .clicked()
+                    {
+                        self.prefs.font_size = (self.prefs.font_size - 2.0).clamp(12.0, 40.0);
+                        store::save_prefs(&self.prefs);
+                    }
+                    ui.label(
+                        RichText::new(format!("{:.0} px", self.prefs.font_size))
+                            .color(pal.secondary),
+                    );
+                    if ui
+                        .add(egui::Button::new("A+").min_size(Vec2::new(40.0, 30.0)))
+                        .clicked()
+                    {
+                        self.prefs.font_size = (self.prefs.font_size + 2.0).clamp(12.0, 40.0);
+                        store::save_prefs(&self.prefs);
+                    }
+                });
             });
-        });
         let icons_left = rx - btn / 2.0;
 
         // Estado: medidor de audio + texto (se acorta si no cabe)
-        let elapsed = self.live.as_ref().map(|l| l.started.elapsed().as_secs()).unwrap_or_else(|| if self.simulating { self.sim_start.elapsed().as_secs() } else { 0 });
+        let elapsed = self
+            .live
+            .as_ref()
+            .map(|l| l.started.elapsed().as_secs())
+            .unwrap_or_else(|| {
+                if self.simulating {
+                    self.sim_start.elapsed().as_secs()
+                } else {
+                    0
+                }
+            });
         let time = format!("{}:{:02}", elapsed / 60, elapsed % 60);
-        let status = if paused { lang.tr("Paused").to_string() } else { lang.tr_dyn(&self.status) };
-        let level = self.live.as_ref().and_then(|l| l.capture.as_ref()).map(|c| c.level()).unwrap_or_else(|| if self.simulating && !paused { 0.06 + 0.05 * (self.sim_start.elapsed().as_secs_f32() * 6.0).sin().abs() } else { 0.0 });
+        let status = if paused {
+            lang.tr("Paused").to_string()
+        } else {
+            lang.tr_dyn(&self.status)
+        };
+        let level = self
+            .live
+            .as_ref()
+            .and_then(|l| l.capture.as_ref())
+            .map(|c| c.level())
+            .unwrap_or_else(|| {
+                if self.simulating && !paused {
+                    0.06 + 0.05 * (self.sim_start.elapsed().as_secs_f32() * 6.0).sin().abs()
+                } else {
+                    0.0
+                }
+            });
         let lvl = (level * 9.0).clamp(0.0, 1.0);
         let is_err = self.status.starts_with("Error");
-        let ok = !is_err && (self.status.contains("Listening") || self.status.contains("connected"));
-        let tint = if paused { pal.muted } else if is_err { RED } else if lvl > 0.04 { GREEN } else if ok { pal.secondary } else { AMBER };
+        let ok =
+            !is_err && (self.status.contains("Listening") || self.status.contains("connected"));
+        let tint = if paused {
+            pal.muted
+        } else if is_err {
+            RED
+        } else if lvl > 0.04 {
+            GREEN
+        } else if ok {
+            pal.secondary
+        } else {
+            AMBER
+        };
         let mut parts = vec![status.clone(), time.clone()];
         if self.click_through {
             parts.push(lang.tr("[click through]").to_string());
@@ -1476,11 +2585,18 @@ impl App {
         let chip_x = bar.min.x + pad + btn + 14.0;
         let avail = (icons_left - 14.0 - chip_x).max(40.0);
         let font = FontId::proportional(13.0);
-        let candidates = [parts.join("    ·    "), format!("{status}    ·    {time}"), status.clone(), String::new()];
+        let candidates = [
+            parts.join("    ·    "),
+            format!("{status}    ·    {time}"),
+            status.clone(),
+            String::new(),
+        ];
         let mut label = String::new();
         let mut galley = None;
         for c in candidates {
-            let g = ui.painter().layout_no_wrap(c.clone(), font.clone(), pal.secondary);
+            let g = ui
+                .painter()
+                .layout_no_wrap(c.clone(), font.clone(), pal.secondary);
             if g.size().x + 88.0 <= avail || c.is_empty() {
                 label = c;
                 galley = Some(g);
@@ -1488,22 +2604,43 @@ impl App {
             }
         }
         let galley = galley.unwrap();
-        let frame_recent = self.last_frame.map_or(false, |t| t.elapsed() < Duration::from_secs(4));
-        let chip_w = if label.is_empty() { 56.0 } else { galley.size().x + 88.0 } + if frame_recent { 26.0 } else { 0.0 };
+        let frame_recent = self
+            .last_frame
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(4));
+        let chip_w = if label.is_empty() {
+            56.0
+        } else {
+            galley.size().x + 88.0
+        } + if frame_recent { 26.0 } else { 0.0 };
         let chip = Rect::from_min_size(Pos2::new(chip_x, cy - 18.0), Vec2::new(chip_w, 36.0));
         ui.painter().rect_filled(chip, 18.0, pal.elevated);
-        ui.painter().rect_stroke(chip, 18.0, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+        ui.painter()
+            .rect_stroke(chip, 18.0, Stroke::new(1.0, pal.border), StrokeKind::Inside);
         let heights = [0.45_f32, 0.75, 1.0, 0.7, 0.4];
         for (i, k) in heights.iter().enumerate() {
             let h = 4.0 + lvl * 14.0 * k;
             let x = chip.min.x + 20.0 + i as f32 * 6.0;
-            ui.painter().rect_filled(Rect::from_center_size(Pos2::new(x, chip.center().y), Vec2::new(3.0, h)), 1.5, tint);
+            ui.painter().rect_filled(
+                Rect::from_center_size(Pos2::new(x, chip.center().y), Vec2::new(3.0, h)),
+                1.5,
+                tint,
+            );
         }
         if !label.is_empty() {
-            ui.painter().galley(Pos2::new(chip.min.x + 60.0, chip.center().y - galley.size().y / 2.0), galley, pal.secondary);
+            ui.painter().galley(
+                Pos2::new(chip.min.x + 60.0, chip.center().y - galley.size().y / 2.0),
+                galley,
+                pal.secondary,
+            );
         }
         if frame_recent {
-            ui.painter().text(Pos2::new(chip.max.x - 22.0, chip.center().y), Align2::CENTER_CENTER, ICON_CAMERA, icon_font(13.0), GREEN);
+            ui.painter().text(
+                Pos2::new(chip.max.x - 22.0, chip.center().y),
+                Align2::CENTER_CENTER,
+                ICON_CAMERA,
+                icon_font(13.0),
+                GREEN,
+            );
         }
 
         // ===== Fila de herramientas: pregunta detectada (izquierda) y navegación (derecha) =====
@@ -1511,67 +2648,172 @@ impl App {
         let tool_h = 30.0;
         let mut nx = full.max.x - pad - 15.0;
         let has = !self.responses.is_empty();
-        let copy_r = Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
-        if icon_btn_at(ui, &pal, copy_r, "copy_btn", ICON_COPY, lang.tr("Copy"), pal.text, has).clicked() {
+        let copy_r =
+            Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
+        if icon_btn_at(
+            ui,
+            &pal,
+            copy_r,
+            "copy_btn",
+            ICON_COPY,
+            lang.tr("Copy"),
+            pal.text,
+            has,
+        )
+        .clicked()
+        {
             if let Some(t) = self.responses.get(self.cur).cloned() {
                 ctx.copy_text(t);
                 self.show_toast(lang.tr("Copied"));
             }
         }
         nx -= 34.0;
-        let next_r = Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
-        if icon_btn_at(ui, &pal, next_r, "next_btn", ICON_RIGHT, lang.tr("Next response"), pal.text, self.cur + 1 < self.responses.len()).clicked() {
+        let next_r =
+            Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
+        if icon_btn_at(
+            ui,
+            &pal,
+            next_r,
+            "next_btn",
+            ICON_RIGHT,
+            lang.tr("Next response"),
+            pal.text,
+            self.cur + 1 < self.responses.len(),
+        )
+        .clicked()
+        {
             self.cur += 1;
         }
         nx -= 8.0;
-        let count = if has { format!("{} / {}", self.cur + 1, self.responses.len()) } else { "0 / 0".to_string() };
-        let cg = ui.painter().layout_no_wrap(count, FontId::proportional(12.5), pal.secondary);
+        let count = if has {
+            format!("{} / {}", self.cur + 1, self.responses.len())
+        } else {
+            "0 / 0".to_string()
+        };
+        let cg = ui
+            .painter()
+            .layout_no_wrap(count, FontId::proportional(12.5), pal.secondary);
         let cw = cg.size().x;
-        ui.painter().galley(Pos2::new(nx - cw, tool_y + tool_h / 2.0 - cg.size().y / 2.0), cg, pal.secondary);
+        ui.painter().galley(
+            Pos2::new(nx - cw, tool_y + tool_h / 2.0 - cg.size().y / 2.0),
+            cg,
+            pal.secondary,
+        );
         nx -= cw + 8.0 + 15.0;
-        let prev_r = Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
-        if icon_btn_at(ui, &pal, prev_r, "prev_btn", ICON_LEFT, lang.tr("Previous response"), pal.text, self.cur > 0).clicked() {
+        let prev_r =
+            Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
+        if icon_btn_at(
+            ui,
+            &pal,
+            prev_r,
+            "prev_btn",
+            ICON_LEFT,
+            lang.tr("Previous response"),
+            pal.text,
+            self.cur > 0,
+        )
+        .clicked()
+        {
             self.cur -= 1;
         }
         // Pregunta detectada, en una sola línea
         if let Some(q) = self.questions.get(self.cur).filter(|q| !q.is_empty()) {
             let max_w = (prev_r.min.x - 10.0 - (full.min.x + pad + 6.0)).max(40.0);
-            let mut job = egui::text::LayoutJob::simple_singleline(format!("{}: {q}", lang.tr("Heard")), FontId::proportional(12.5), pal.muted);
-            job.wrap = egui::text::TextWrapping { max_width: max_w, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                format!("{}: {q}", lang.tr("Heard")),
+                FontId::proportional(12.5),
+                pal.muted,
+            );
+            job.wrap = egui::text::TextWrapping {
+                max_width: max_w,
+                max_rows: 1,
+                break_anywhere: true,
+                overflow_character: Some('…'),
+            };
             let g = ui.painter().layout_job(job);
-            ui.painter().galley(Pos2::new(full.min.x + pad + 6.0, tool_y + tool_h / 2.0 - g.size().y / 2.0), g, pal.muted);
+            ui.painter().galley(
+                Pos2::new(
+                    full.min.x + pad + 6.0,
+                    tool_y + tool_h / 2.0 - g.size().y / 2.0,
+                ),
+                g,
+                pal.muted,
+            );
         }
 
         // ===== Barra inferior: [mensaje ............ enviar] [analizar] =====
         let bottom_h = 48.0;
         let bottom_y = full.max.y - pad - bottom_h;
         let analyze_w = if compact { 48.0 } else { 150.0 };
-        let analyze_r = Rect::from_min_size(Pos2::new(full.max.x - pad - analyze_w, bottom_y), Vec2::new(analyze_w, bottom_h));
-        let input_r = Rect::from_min_max(Pos2::new(full.min.x + pad, bottom_y), Pos2::new(analyze_r.min.x - 8.0, bottom_y + bottom_h));
+        let analyze_r = Rect::from_min_size(
+            Pos2::new(full.max.x - pad - analyze_w, bottom_y),
+            Vec2::new(analyze_w, bottom_h),
+        );
+        let input_r = Rect::from_min_max(
+            Pos2::new(full.min.x + pad, bottom_y),
+            Pos2::new(analyze_r.min.x - 8.0, bottom_y + bottom_h),
+        );
         ui.painter().rect_filled(input_r, 14.0, pal.elevated);
-        ui.painter().rect_stroke(input_r, 14.0, Stroke::new(1.0, pal.border), StrokeKind::Inside);
-        let send_r = Rect::from_center_size(Pos2::new(input_r.max.x - 24.0, input_r.center().y), Vec2::splat(34.0));
+        ui.painter().rect_stroke(
+            input_r,
+            14.0,
+            Stroke::new(1.0, pal.border),
+            StrokeKind::Inside,
+        );
+        let send_r = Rect::from_center_size(
+            Pos2::new(input_r.max.x - 24.0, input_r.center().y),
+            Vec2::splat(34.0),
+        );
         let can_send = !self.text_input.trim().is_empty();
-        if icon_btn_at(ui, &pal, send_r, "send_btn", ICON_SEND, lang.tr("Send"), pal.text, can_send).clicked() {
+        if icon_btn_at(
+            ui,
+            &pal,
+            send_r,
+            "send_btn",
+            ICON_SEND,
+            lang.tr("Send"),
+            pal.text,
+            can_send,
+        )
+        .clicked()
+        {
             self.send_text();
         }
-        let edit_r = Rect::from_min_max(Pos2::new(input_r.min.x + 6.0, input_r.min.y + 4.0), Pos2::new(send_r.min.x - 4.0, input_r.max.y - 4.0));
+        let edit_r = Rect::from_min_max(
+            Pos2::new(input_r.min.x + 6.0, input_r.min.y + 4.0),
+            Pos2::new(send_r.min.x - 4.0, input_r.max.y - 4.0),
+        );
         ui.scope_builder(egui::UiBuilder::new().max_rect(edit_r), |ui| {
-            let r = ui.add_sized(edit_r.size(), egui::TextEdit::singleline(&mut self.text_input).hint_text(lang.tr("Type a message...")).margin(Margin::symmetric(10, 12)).frame(egui::Frame::NONE).align(egui::Align2::LEFT_CENTER));
+            let r = ui.add_sized(
+                edit_r.size(),
+                egui::TextEdit::singleline(&mut self.text_input)
+                    .hint_text(lang.tr("Type a message..."))
+                    .margin(Margin::symmetric(10, 12))
+                    .frame(egui::Frame::NONE)
+                    .align(egui::Align2::LEFT_CENTER),
+            );
             if r.lost_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
                 self.send_text();
                 r.request_focus();
             }
         });
-        let label = if self.analyzing { lang.tr("Analyzing...") } else { lang.tr("Capture screen") };
+        let label = if self.analyzing {
+            lang.tr("Analyzing...")
+        } else {
+            lang.tr("Capture screen")
+        };
         let tip = lang.tr("Analyze screen");
         let inner = Rect::from_center_size(analyze_r.center(), Vec2::new(analyze_w, 40.0));
         let clicked = ui
             .scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
                 if compact {
-                    icon_primary_button(ui, &pal, ICON_CAMERA, analyze_w).on_hover_text(tip).clicked()
+                    icon_primary_button(ui, &pal, ICON_CAMERA, analyze_w)
+                        .on_hover_text(tip)
+                        .clicked()
                 } else {
-                    ui::button(ui, &pal, Some(ICON_CAMERA), label, true, Some(analyze_w)).on_hover_text(tip).clicked()
+                    ui::button(ui, &pal, Some(ICON_CAMERA), label, true, Some(analyze_w))
+                        .on_hover_text(tip)
+                        .clicked()
                 }
             })
             .inner;
@@ -1588,14 +2830,20 @@ impl App {
             Quick(usize),
         }
         // Los botones hablan el idioma en el que se va a responder.
-        let es = prompts::answer_language(&self.prefs.selected_language, &self.prefs.answer_language) == "es";
+        let es =
+            prompts::answer_language(&self.prefs.selected_language, &self.prefs.answer_language)
+                == "es";
         let screen_mode = crate::vision::ScreenMode::from_pref(&self.prefs.screen_mode);
         let pill_font = FontId::proportional(12.5);
         let mut items: Vec<(Pill, String, f32)> = Vec::new();
         items.push((Pill::Auto, lang.tr("Auto").to_string(), 0.0));
         items.push((Pill::View, lang.tr("Screen").to_string(), 0.0));
         for (i, (l_es, l_en, _, _)) in QUICK_ACTIONS.iter().enumerate() {
-            items.push((Pill::Quick(i), (if lang == Lang::Es { *l_es } else { *l_en }).to_string(), 0.0));
+            items.push((
+                Pill::Quick(i),
+                (if lang == Lang::Es { *l_es } else { *l_en }).to_string(),
+                0.0,
+            ));
         }
         for it in items.iter_mut() {
             let extra = match it.0 {
@@ -1603,19 +2851,33 @@ impl App {
                 Pill::View => 40.0,
                 Pill::Quick(_) => 18.0,
             };
-            it.2 = ui.painter().layout_no_wrap(it.1.clone(), pill_font.clone(), pal.text).size().x + extra;
+            it.2 = ui
+                .painter()
+                .layout_no_wrap(it.1.clone(), pill_font.clone(), pal.text)
+                .size()
+                .x
+                + extra;
         }
         // Reparto en filas: una sola si caben; si no, dos filas equilibradas (nunca un botón suelto).
         const PILL_GAP: f32 = 6.0;
         let max_w = full.max.x - pad - (full.min.x + pad);
-        let span = |a: usize, b: usize| -> f32 { items[a..b].iter().map(|it| it.2).sum::<f32>() + PILL_GAP * (b - a).saturating_sub(1) as f32 };
+        let span = |a: usize, b: usize| -> f32 {
+            items[a..b].iter().map(|it| it.2).sum::<f32>()
+                + PILL_GAP * (b - a).saturating_sub(1) as f32
+        };
         let n = items.len();
         let mut rows: Vec<Vec<usize>> = Vec::new();
         if span(0, n) <= max_w {
             rows.push((0..n).collect());
         } else {
             // punto de corte que minimiza la fila más ancha
-            let cut = (1..n).min_by(|&x, &y| span(0, x).max(span(x, n)).total_cmp(&span(0, y).max(span(y, n)))).unwrap_or(n / 2);
+            let cut = (1..n)
+                .min_by(|&x, &y| {
+                    span(0, x)
+                        .max(span(x, n))
+                        .total_cmp(&span(0, y).max(span(y, n)))
+                })
+                .unwrap_or(n / 2);
             if span(0, cut).max(span(cut, n)) <= max_w {
                 rows.push((0..cut).collect());
                 rows.push((cut..n).collect());
@@ -1646,28 +2908,65 @@ impl App {
                 let (kind, label, pw) = (items[idx].0, items[idx].1.clone(), items[idx].2);
                 let r = Rect::from_min_size(Pos2::new(px, y), Vec2::new(pw, row_h));
                 let id = ui.make_persistent_id(("pill", idx));
-                let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                let resp = ui
+                    .interact(r, id, Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
                 match kind {
                     Pill::Auto => {
                         let on = self.prefs.realtime;
-                        let resp = resp.on_hover_text(lang.tr("Answers automatically when the other person stops talking"));
-                        let fill = if on { Color32::from_rgba_unmultiplied(GREEN.r(), GREEN.g(), GREEN.b(), 36) } else if resp.hovered() { pal.hover } else { pal.elevated };
+                        let resp = resp.on_hover_text(
+                            lang.tr("Answers automatically when the other person stops talking"),
+                        );
+                        let fill = if on {
+                            Color32::from_rgba_unmultiplied(GREEN.r(), GREEN.g(), GREEN.b(), 36)
+                        } else if resp.hovered() {
+                            pal.hover
+                        } else {
+                            pal.elevated
+                        };
                         ui.painter().rect_filled(r, 15.0, fill);
-                        ui.painter().rect_stroke(r, 15.0, Stroke::new(1.0, if on { GREEN } else { pal.border }), StrokeKind::Inside);
-                        ui.painter().circle_filled(Pos2::new(r.min.x + 15.0, r.center().y), 4.0, if on { GREEN } else { pal.muted });
-                        ui.painter().text(Pos2::new(r.min.x + 28.0, r.center().y), Align2::LEFT_CENTER, &label, pill_font.clone(), pal.text);
+                        ui.painter().rect_stroke(
+                            r,
+                            15.0,
+                            Stroke::new(1.0, if on { GREEN } else { pal.border }),
+                            StrokeKind::Inside,
+                        );
+                        ui.painter().circle_filled(
+                            Pos2::new(r.min.x + 15.0, r.center().y),
+                            4.0,
+                            if on { GREEN } else { pal.muted },
+                        );
+                        ui.painter().text(
+                            Pos2::new(r.min.x + 28.0, r.center().y),
+                            Align2::LEFT_CENTER,
+                            &label,
+                            pill_font.clone(),
+                            pal.text,
+                        );
                         if resp.clicked() {
                             toggle_auto = true;
                         }
                     }
                     Pill::View => {
                         let tip = match (screen_mode, es) {
-                            (crate::vision::ScreenMode::Auto, true) => "Pantalla: la envía solo cuando ayuda",
-                            (crate::vision::ScreenMode::Auto, false) => "Screen: sent only when it helps",
-                            (crate::vision::ScreenMode::Always, true) => "Pantalla: se envía siempre que cambia",
-                            (crate::vision::ScreenMode::Always, false) => "Screen: always sent when it changes",
-                            (crate::vision::ScreenMode::Never, true) => "Pantalla: no se envía (solo audio)",
-                            (crate::vision::ScreenMode::Never, false) => "Screen: not sent (audio only)",
+                            (crate::vision::ScreenMode::Auto, true) => {
+                                "Pantalla: la envía solo cuando ayuda"
+                            }
+                            (crate::vision::ScreenMode::Auto, false) => {
+                                "Screen: sent only when it helps"
+                            }
+                            (crate::vision::ScreenMode::Always, true) => {
+                                "Pantalla: se envía siempre que cambia"
+                            }
+                            (crate::vision::ScreenMode::Always, false) => {
+                                "Screen: always sent when it changes"
+                            }
+                            (crate::vision::ScreenMode::Never, true) => {
+                                "Pantalla: no se envía (solo audio)"
+                            }
+                            (crate::vision::ScreenMode::Never, false) => {
+                                "Screen: not sent (audio only)"
+                            }
                         };
                         let resp = resp.on_hover_text(tip);
                         let tint = match screen_mode {
@@ -1675,25 +2974,85 @@ impl App {
                             crate::vision::ScreenMode::Always => GREEN,
                             crate::vision::ScreenMode::Auto => pal.text,
                         };
-                        ui.painter().rect_filled(r, 15.0, if resp.hovered() { pal.hover } else { pal.elevated });
-                        ui.painter().rect_stroke(r, 15.0, Stroke::new(1.0, if resp.hovered() { pal.muted } else { pal.border }), StrokeKind::Inside);
-                        ui.painter().text(Pos2::new(r.min.x + 17.0, r.center().y), Align2::CENTER_CENTER, if screen_mode == crate::vision::ScreenMode::Never { ICON_HIDE } else { ICON_VIEW }, icon_font(13.0), tint);
-                        ui.painter().text(Pos2::new(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, &label, pill_font.clone(), pal.text);
+                        ui.painter().rect_filled(
+                            r,
+                            15.0,
+                            if resp.hovered() {
+                                pal.hover
+                            } else {
+                                pal.elevated
+                            },
+                        );
+                        ui.painter().rect_stroke(
+                            r,
+                            15.0,
+                            Stroke::new(
+                                1.0,
+                                if resp.hovered() {
+                                    pal.muted
+                                } else {
+                                    pal.border
+                                },
+                            ),
+                            StrokeKind::Inside,
+                        );
+                        ui.painter().text(
+                            Pos2::new(r.min.x + 17.0, r.center().y),
+                            Align2::CENTER_CENTER,
+                            if screen_mode == crate::vision::ScreenMode::Never {
+                                ICON_HIDE
+                            } else {
+                                ICON_VIEW
+                            },
+                            icon_font(13.0),
+                            tint,
+                        );
+                        ui.painter().text(
+                            Pos2::new(r.min.x + 32.0, r.center().y),
+                            Align2::LEFT_CENTER,
+                            &label,
+                            pill_font.clone(),
+                            pal.text,
+                        );
                         if resp.clicked() {
                             cycle_view = true;
                         }
                     }
                     Pill::Quick(i) => {
-                        let t = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+                        let t = ui
+                            .ctx()
+                            .animate_bool_with_time(resp.id, resp.hovered(), 0.12);
                         ui.painter().rect_filled(r, 15.0, pal.elevated);
                         if t > 0.0 {
-                            ui.painter().rect_filled(r, 15.0, pal.hover.gamma_multiply(t));
+                            ui.painter()
+                                .rect_filled(r, 15.0, pal.hover.gamma_multiply(t));
                         }
-                        ui.painter().rect_stroke(r, 15.0, Stroke::new(1.0, if resp.hovered() { pal.muted } else { pal.border }), StrokeKind::Inside);
-                        ui.painter().text(r.center(), Align2::CENTER_CENTER, &label, pill_font.clone(), pal.text);
+                        ui.painter().rect_stroke(
+                            r,
+                            15.0,
+                            Stroke::new(
+                                1.0,
+                                if resp.hovered() {
+                                    pal.muted
+                                } else {
+                                    pal.border
+                                },
+                            ),
+                            StrokeKind::Inside,
+                        );
+                        ui.painter().text(
+                            r.center(),
+                            Align2::CENTER_CENTER,
+                            &label,
+                            pill_font.clone(),
+                            pal.text,
+                        );
                         if resp.clicked() {
                             let q = &QUICK_ACTIONS[i];
-                            clicked_action = Some((if lang == Lang::Es { q.0 } else { q.1 }, if es { q.2 } else { q.3 }));
+                            clicked_action = Some((
+                                if lang == Lang::Es { q.0 } else { q.1 },
+                                if es { q.2 } else { q.3 },
+                            ));
                         }
                     }
                 }
@@ -1712,7 +3071,10 @@ impl App {
         let pills_y = pills_top;
 
         // ===== Respuesta =====
-        let area = Rect::from_min_max(Pos2::new(full.min.x + pad + 6.0, tool_y + tool_h + 8.0), Pos2::new(full.max.x - pad - 6.0, pills_y - 8.0));
+        let area = Rect::from_min_max(
+            Pos2::new(full.min.x + pad + 6.0, tool_y + tool_h + 8.0),
+            Pos2::new(full.max.x - pad - 6.0, pills_y - 8.0),
+        );
         ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
             let scroll = std::mem::take(&mut self.pending_scroll);
             scroll_flush(ui, self.win_right, "live_scroll", |ui| {
@@ -1744,14 +3106,39 @@ impl App {
 }
 
 /// Botón de icono posicionado a mano (barras con diseño propio). Devuelve la respuesta del clic.
-fn icon_btn_at(ui: &mut egui::Ui, pal: &crate::theme::Palette, rect: Rect, id: &str, icon: &str, tip: &str, color: Color32, enabled: bool) -> egui::Response {
-    let resp = ui.interact(rect, ui.make_persistent_id(id), if enabled { Sense::click() } else { Sense::hover() });
+#[allow(clippy::too_many_arguments)] // un botón de icono necesita todos sus datos
+fn icon_btn_at(
+    ui: &mut egui::Ui,
+    pal: &crate::theme::Palette,
+    rect: Rect,
+    id: &str,
+    icon: &str,
+    tip: &str,
+    color: Color32,
+    enabled: bool,
+) -> egui::Response {
+    let resp = ui.interact(
+        rect,
+        ui.make_persistent_id(id),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     if enabled && resp.hovered() {
         ui.painter().rect_filled(rect, 8.0, pal.hover);
     }
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, icon_font(15.0), if enabled { color } else { pal.border });
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        icon,
+        icon_font(15.0),
+        if enabled { color } else { pal.border },
+    );
     if enabled {
-        resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand)
+        resp.on_hover_text(tip)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         resp
     }
@@ -1761,14 +3148,26 @@ fn icon_btn_at(ui: &mut egui::Ui, pal: &crate::theme::Palette, rect: Rect, id: &
 fn paint_keycaps(ui: &mut egui::Ui, p: &crate::theme::Palette, right: f32, cy: f32, combo: &str) {
     let parts: Vec<&str> = combo.split('+').collect();
     let font = FontId::proportional(12.0);
-    let widths: Vec<f32> = parts.iter().map(|t| (ui.painter().layout_no_wrap(t.to_string(), font.clone(), p.text).size().x + 16.0).max(26.0)).collect();
+    let widths: Vec<f32> = parts
+        .iter()
+        .map(|t| {
+            (ui.painter()
+                .layout_no_wrap(t.to_string(), font.clone(), p.text)
+                .size()
+                .x
+                + 16.0)
+                .max(26.0)
+        })
+        .collect();
     let total: f32 = widths.iter().sum::<f32>() + 6.0 * (parts.len().saturating_sub(1)) as f32;
     let mut x = right - total;
     for (t, w) in parts.iter().zip(widths) {
         let r = Rect::from_min_size(Pos2::new(x, cy - 12.0), Vec2::new(w, 24.0));
         ui.painter().rect_filled(r, 6.0, p.hover);
-        ui.painter().rect_stroke(r, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, *t, font.clone(), p.text);
+        ui.painter()
+            .rect_stroke(r, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+        ui.painter()
+            .text(r.center(), Align2::CENTER_CENTER, *t, font.clone(), p.text);
         x += w + 6.0;
     }
 }
