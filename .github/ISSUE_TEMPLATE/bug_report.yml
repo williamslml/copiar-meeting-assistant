@@ -1,0 +1,45 @@
+name: Reportar un problema
+description: Algo no funciona como debería.
+title: "[Error]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: Qué ocurrió
+      description: Describe el problema con tus palabras.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Qué esperabas que ocurriera
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducirlo
+      description: Los pasos concretos, en orden, o el comando que ejecutaste.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Versión
+      description: La versión o el commit en el que ocurre.
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Entorno
+      description: Sistema operativo, navegador o versión del lenguaje, si importa.

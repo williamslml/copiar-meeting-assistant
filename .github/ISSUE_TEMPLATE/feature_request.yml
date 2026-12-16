@@ -1,0 +1,26 @@
+name: Proponer una mejora
+description: Una idea para mejorar el proyecto.
+title: "[Mejora]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Qué problema resuelve
+      description: La necesidad, explicada sin jerga.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Qué propones
+      description: Cómo imaginas que funcionaría.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas que consideraste
+      description: Otras formas de resolverlo, o lo que haces hoy.
