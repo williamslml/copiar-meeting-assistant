@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/williamslml/copiar-meeting-assistant/compare/v0.1.0...v0.1.1) (2026-12-16)
+
+
+### Changed
+
+* corregir los avisos del linter y formatear el código ([229835d](https://github.com/williamslml/copiar-meeting-assistant/commit/229835db416ce3a4389aebaf298cc353d0ed2671))
+
 ## 0.1.0 (2026-12-16)
 
 
