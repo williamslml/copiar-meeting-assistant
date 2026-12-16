@@ -20,6 +20,14 @@ jobs:
         run: |
           cargo fetch --locked
 
+      - name: Revisar el formato
+        run: |
+          cargo fmt --check
+
+      - name: Revisar el código
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+
       - name: Ejecutar las pruebas con cobertura
         run: |
           cargo install cargo-llvm-cov --locked
