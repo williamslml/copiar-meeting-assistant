@@ -5,7 +5,7 @@
   <img src="docs/images/logo-light.svg" alt="copIAr" width="320">
 </picture>
 
-**Tu copiloto de IA en tiempo real que escucha, observa y te ofrece claridad y respuestas al momento, adaptándose a cualquier situación.**
+**Tu copiloto de IA en tiempo real que escucha, observa y responde al momento en cualquier situación.**
 
 <p>
 <img src="https://img.shields.io/badge/Windows-10%20y%2011-0078D4?style=for-the-badge" alt="Windows 10 y 11">
@@ -41,12 +41,7 @@ Durante una reunión, una presentación o una sesión de estudio, copIAr sigue l
   <img src="docs/images/pantallas.gif" alt="Pantallas de copIAr: inicio, sesión en vivo, perfiles, conexión e historial" width="100%">
 </p>
 
-| Características | Contenido |
-|---|---|
-| Comenzar | Perfil, modo de audio o audio y pantalla, idioma, contexto y archivos. |
-| Sesión | Pregunta detectada, respuesta y botones para responder, resumir, explicar, acortar o sugerir. |
-| Perfiles | Los incluidos y los tuyos, con sus instrucciones. |
-| Atajos | Teclas para mover, ocultar, capturar y borrar, que puedes cambiar. |
+Para hacerlo paso a paso, sigue la [guía de uso](docs/user-guide.md).
 
 Los modos, los botones y los atajos están en la [especificación](docs/specs/asistente/spec.md).
 
@@ -76,8 +71,6 @@ cargo test   # pruebas automáticas
 ```
 
 El mapa de módulos está en [architecture.md](docs/architecture.md).
-
-Para usar la aplicación paso a paso, sigue la [guía de uso](docs/user-guide.md).
 
 Para contribuir, lee [CONTRIBUTING.md](.github/CONTRIBUTING.md); para un problema de seguridad, [SECURITY.md](.github/SECURITY.md).
 
