@@ -9,8 +9,8 @@
 
 <p>
 <img src="https://img.shields.io/badge/Windows-10%20y%2011-0078D4?style=for-the-badge" alt="Windows 10 y 11">
-<img src="https://img.shields.io/badge/Rust-estable-000000?style=for-the-badge" alt="Rust estable">
-<img src="https://img.shields.io/badge/Google-Gemini-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Google Gemini">
+<img src="https://img.shields.io/badge/Rust-estable-F74C00?style=for-the-badge" alt="Rust estable">
+<img src="https://img.shields.io/badge/Proveedor-Gemini-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Proveedor: Gemini">
 </p>
 
 [Instalación](#instalación) · [Funcionamiento](#funcionamiento) · [Seguridad](#seguridad) · [Desarrollo](#desarrollo)
