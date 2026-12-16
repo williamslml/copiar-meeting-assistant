@@ -1,0 +1,332 @@
+//! Traducción inglés <-> español. Los textos del código están en inglés.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lang {
+    Es,
+    En,
+}
+
+impl Lang {
+    pub fn tr(self, s: &'static str) -> &'static str {
+        if self == Lang::En {
+            return s;
+        }
+        match s {
+            // Navegación y títulos
+            "History" => "Historial",
+            "Settings" => "Configuración",
+            "Quit" => "Salir",
+            // Inicio
+            "Start session" => "Empezar",
+            "Gemini API key" => "Clave API de Gemini",
+            // Bienvenida
+            "Your real-time AI copilot that listens, watches and gives you clarity and instant answers, adapting to any situation." => {
+                "Tu copiloto de IA en tiempo real que escucha, observa y te ofrece claridad y respuestas al momento, adaptándose a cualquier situación."
+            }
+            "Continue" => "Continuar",
+            "Go to Connection" => "Ir a Conexión",
+            "No sessions yet. Start one from Get Started." => "Aún no hay sesiones. Inicia una desde Comenzar.",
+            "Copy conversation" => "Copiar conversación",
+            "Delete?" => "¿Borrar?",
+            "Profiles" => "Perfiles",
+            "Create your own and choose it in Get Started." => "Crea los tuyos y elígelos en Comenzar.",
+            "New profile" => "Nuevo perfil",
+            "Edit profile" => "Editar perfil",
+            "Name" => "Nombre",
+            "Instructions" => "Instrucciones",
+            "How it should answer: role, tone and goal." => "Cómo debe responder: papel, tono y objetivo.",
+            "Save" => "Guardar",
+            "My profiles" => "Mis perfiles",
+            "Included" => "Incluidos",
+            "You have not created any profile yet." => "Aún no creaste ningún perfil.",
+            "Write a name and the instructions." => "Escribe un nombre y las instrucciones.",
+            "That name already exists." => "Ya existe un perfil con ese nombre.",
+            "Profile saved" => "Perfil guardado",
+            "Getting the assistant ready... you can continue meanwhile." => "Preparando el asistente... mientras tanto puedes continuar.",
+            "The assistant could not finish getting ready. Try again later." => "El asistente no pudo terminar de prepararse. Inténtalo más tarde.",
+            "Your key has no option that works with this app." => "Tu clave no tiene ninguna opción que funcione con esta app.",
+            "Everything is ready." => "Todo listo.",
+            "Model" => "Modelo",
+            "Opacity" => "Opacidad",
+            "Response type" => "Tipo de respuesta",
+            "Answer language" => "Idioma de las respuestas",
+            "Tone" => "Tono",
+            "Level" => "Nivel",
+            "Standard" => "Normal",
+            "Professional" => "Formal",
+            "Straightforward" => "Directo",
+            "Friendly" => "Amigable",
+            "Human" => "Humano",
+            "Plain" => "Sencillo",
+            "Technical" => "Técnico",
+            "Short" => "Corta",
+            "Long" => "Larga",
+            "Test audio" => "Probar audio",
+            "Test" => "Probar",
+            "Stop" => "Detener",
+            "Play something and watch the bar." => "Reproduce algo y mira la barra.",
+            "Audio is heard." => "Se oye el audio.",
+            "Too quiet to be picked up. Turn the volume up." => "Suena muy bajo para captarlo. Sube el volumen.",
+            "No output device found. Connect speakers or headphones." => "No hay dispositivo de salida. Conecta altavoces o audífonos.",
+            "Nothing was heard. Check your output device." => "No se oyó nada. Revisa el dispositivo de salida.",
+            "Save quota" => "Ahorrar cuota",
+            "Uses less per conversation so your free quota lasts longer. Applies to the next session." => "Gasta menos en cada conversación para que la cuota gratuita dure más. Se aplica en la próxima sesión.",
+            "Recommended" => "Recomendado",
+            "The app picks the best option for you." => "La app elige sola la mejor opción.",
+            "No model available. Test the connection again." => "No hay ningún modelo disponible. Prueba la conexión de nuevo.",
+            "Answers ready to say in a job interview." => "Respuestas listas para decir en una entrevista de trabajo.",
+            "Phrases and objection handling for sales calls." => "Frases y manejo de objeciones en llamadas de ventas.",
+            "Clear contributions for work meetings." => "Intervenciones claras en reuniones de trabajo.",
+            "Answers for the audience during a talk." => "Respuestas al público durante una exposición.",
+            "Strategic replies about price and terms." => "Réplicas estratégicas sobre precios y condiciones.",
+            "Direct answer with a short reason." => "Respuesta directa con una justificación breve.",
+            "Yes, delete" => "Sí, borrar",
+            "Get started" => "Comenzar",
+            "Back" => "Atrás",
+            // Personalización de IA
+            "Profile" => "Perfil",
+            "Custom instructions" => "Instrucciones personalizadas",
+            "Sent as context at session start. Keep it short." => "Se envían como contexto al iniciar la sesión. Sé breve.",
+            "Resume details, role requirements, constraints..." => "Detalles del currículum, requisitos del puesto, restricciones...",
+            "Interview" => "Entrevista",
+            "Sales" => "Ventas",
+            "Presentation" => "Presentación",
+            "Negotiation" => "Negociación",
+            "Exam" => "Examen",
+            // Sesión en vivo
+            "End session" => "Detener",
+            "[click through]" => "[clic a través]",
+            "Previous response" => "Respuesta anterior",
+            "Next response" => "Respuesta siguiente",
+            "Type a message..." => "Escribe un mensaje...",
+            "Analyze screen" => "Analizar pantalla",
+            "Analyzing..." => "Analizando...",
+            // Historial
+            "Search sessions..." => "Buscar sesiones...",
+            "No matching sessions." => "No hay sesiones que coincidan.",
+            "Session details" => "Detalle de la sesión",
+            "Session" => "Sesión",
+            "Empty session" => "Sesión vacía",
+            "No conversation data." => "No hay datos de conversación.",
+            "No screen analysis data." => "No hay análisis de pantalla.",
+            "Context" => "Contexto",
+            "Delete" => "Borrar",
+            // Ajustes
+            "Capture" => "Captura",
+            "Image quality" => "Calidad de imagen",
+            "High quality" => "Alta calidad",
+            "Medium quality" => "Calidad media",
+            "Low quality" => "Baja calidad",
+            "Language" => "Idioma",
+            "App language" => "Idioma de la app",
+            "Meeting language" => "Idioma de la reunión",
+            "Mode" => "Modo",
+            "Audio only" => "Solo audio",
+            "Audio + screen" => "Audio + pantalla",
+            "Appearance" => "Apariencia",
+            "Theme" => "Tema",
+            "App icon" => "Icono de la app",
+            "Change the icon and name shown in the taskbar and the notification area." => "Cambia el icono y el nombre que se muestran en la barra de tareas y en la zona de notificaciones.",
+            "Show in" => "Mostrar en",
+            "Both" => "Ambas",
+            "Taskbar" => "Tareas",
+            "Tray" => "Bandeja",
+            "Taskbar: the app button. Tray: the notification area icon." => "Barra de tareas: el botón de la app. Bandeja: el icono de la zona de notificaciones.",
+            "File Explorer" => "Explorador de archivos",
+            "Windows Settings" => "Configuración",
+            "Notepad" => "Bloc de notas",
+            "Control Panel" => "Panel de control",
+            "Task Manager" => "Administrador de tareas",
+            "Windows Security" => "Seguridad de Windows",
+            "Hide the window in screenshots" => "Ocultar la ventana en capturas de pantalla",
+            "Turn off to be able to take screenshots of the app." => "Desactívalo para poder tomar capturas de la app.",
+            "Use Google Search in answers" => "Usar Google Search en las respuestas",
+            "Shortcuts" => "Atajos",
+            "Reset to defaults" => "Restablecer valores",
+            "Click a shortcut to change it. Esc cancels." => "Haz clic en un atajo para cambiarlo. Esc cancela.",
+            "Press keys..." => "Presiona las teclas...",
+            "Add Ctrl or Alt to the key" => "Añade Ctrl o Alt a la tecla",
+            "That shortcut is already in use" => "Ese atajo ya está en uso",
+            "Some shortcuts are used by another app" => "Otra app ya usa algunos atajos",
+            "Could not open the audio output; retrying" => "No pude abrir la salida de audio; reintentando",
+            "Gemini quota exhausted. Try again later or choose another model." => "Se agotó la cuota de Gemini. Prueba más tarde o elige otro modelo.",
+            "The connection was lost. Start the session again." => "Se perdió la conexión. Vuelve a empezar la sesión.",
+            "Some files are in use and could not be deleted" => "Algunos archivos están en uso y no se pudieron borrar",
+            "No connection to check your key" => "Sin conexión para comprobar tu clave",
+            "Privacy and data" => "Privacidad y datos",
+            "Restore all settings" => "Restablecer toda la configuración",
+            "Settings restored" => "Configuración restablecida",
+            "Delete all data" => "Borrar todos los datos",
+            "This cannot be undone." => "No se puede deshacer.",
+            "Confirm" => "Confirmar",
+            "Cancel" => "Cancelar",
+            "Dark" => "Oscuro",
+            "Light" => "Claro",
+            // Atajos
+            "Move window up" => "Mover ventana arriba",
+            "Move window down" => "Mover ventana abajo",
+            "Move window left" => "Mover ventana a la izquierda",
+            "Move window right" => "Mover ventana a la derecha",
+            "Show or hide" => "Mostrar u ocultar",
+            "Toggle click-through" => "Alternar clic a través",
+            "Ask for the next step" => "Pedir siguiente paso",
+            "Scroll response up" => "Desplazar respuesta arriba",
+            "Scroll response down" => "Desplazar respuesta abajo",
+            "Emergency erase" => "Borrado de emergencia",
+            "Answers" => "Respuestas",
+            "Meeting" => "Reunión",
+            "Answer" => "Respuesta",
+            "Hide" => "Ocultar",
+            "Send" => "Enviar",
+            "Attachments and notes" => "Archivos adjuntos",
+            "Drop files here or click to add" => "Arrastra archivos aquí o haz clic para agregar",
+            "Remove" => "Quitar",
+            "Test connection" => "Probar conexión",
+            "Testing..." => "Probando...",
+            "Connection" => "Conexión",
+            "Connected" => "Conectado",
+            "Disconnected" => "Desconectado",
+            "Paste your key here" => "Pega tu clave aquí",
+            "Show key" => "Mostrar clave",
+            "Hide key" => "Ocultar clave",
+            "Edit" => "Editar",
+            "Your key is stored only on this computer." => "Tu clave se guarda solo en este equipo.",
+            "Verifying connection..." => "Verificando conexión...",
+            "Next" => "Siguiente",
+            "Connect your Gemini key" => "Conecta tu clave de Gemini",
+            "Paste it in the Connection menu and test it to continue." => "Pégala en el menú Conexión y pruébala para continuar.",
+            "Could not connect" => "No se pudo conectar",
+            "Check your key in the Connection menu." => "Revisa tu clave en el menú Conexión.",
+            "How to connect" => "Cómo conectar",
+            "Get a free key from Google AI Studio." => "Obtén una clave gratuita en Google AI Studio.",
+            "Paste it and press Test connection." => "Pégala aquí y presiona Probar conexión.",
+            "Open Google AI Studio" => "Abrir Google AI Studio",
+            "Your key stays on this computer and is only sent to Google." => "Tu clave se queda en este equipo y solo se envía a Google.",
+            "Heard" => "Escuchado",
+            "Copy" => "Copiar",
+            "Pause listening" => "Pausar escucha",
+            "Resume listening" => "Reanudar escucha",
+            "Paused" => "En pausa",
+            "Not connected" => "Desconectado",
+            "Start now" => "Iniciar ahora",
+            "Copied" => "Copiado",
+            "No system audio detected. Play something or check your output device." => "No se detecta audio del sistema. Reproduce algo o revisa el dispositivo de salida.",
+            "Low" => "Baja",
+            "Medium" => "Media",
+            "High" => "Alta",
+            "Quality of the screenshots sent for analysis." => "Calidad de las capturas que se envían para analizar.",
+            "Text size" => "Tamaño del texto",
+            "Screen" => "Pantalla",
+            "Capture screen" => "Capturar",
+            "Simulate" => "Simular",
+            "Preview the session window with sample data" => "Muestra la ventana de sesión con datos de ejemplo",
+            "Auto" => "Auto",
+            "Answers automatically when the other person stops talking" => "Responde solo cuando la otra persona termina de hablar",
+            "Automatic answers" => "Respuestas automáticas",
+            "Answers on its own when the other person stops talking." => "Responde por sí sola cuando la otra persona termina de hablar.",
+            "Reply delay" => "Espera antes de responder",
+            "Silence to wait before answering. Applies to the next session." => "Silencio que espera antes de responder. Se aplica en la próxima sesión.",
+            "Fast" => "Rápida",
+            "Balanced" => "Equilibrada",
+            "Patient" => "Paciente",
+            "Automatic answers on" => "Respuestas automáticas activadas",
+            "Automatic answers off" => "Respuestas automáticas desactivadas",
+            "Always" => "Siempre",
+            "Never" => "Nunca",
+            "Screen context" => "Contexto de pantalla",
+            "When the assistant looks at your screen. Auto sends it only when it helps." => "Cuándo usa el asistente tu pantalla. Auto la envía solo cuando ayuda.",
+            _ => s,
+        }
+    }
+
+    /// Traduce textos de estado que llegan en tiempo de ejecución (y pueden llevar datos).
+    pub fn tr_dyn(self, s: &str) -> String {
+        if self == Lang::En {
+            return s.to_string();
+        }
+        let exact = match s {
+            "Connecting..." => "Conectando...",
+            "Live session connected" => "Sesión en vivo conectada",
+            "Listening..." => "Escuchando...",
+            "Reconnected! Listening..." => "¡Reconectado! Escuchando...",
+            "Session closed" => "Sesión cerrada",
+            "Google Search is not available for your key; continuing without it" => "Tu clave no tiene búsqueda de Google; sigo sin ella",
+            "Message sent..." => "Mensaje enviado...",
+            _ => "",
+        };
+        if !exact.is_empty() {
+            return exact.to_string();
+        }
+        if let Some(rest) = s.strip_prefix("Reconnecting... (") {
+            return format!("Reconectando... ({rest}");
+        }
+        s.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Extrae los textos literales de las llamadas `.tr("...")` y `self.t("...")` de un archivo fuente.
+    fn literals(src: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for pat in [".tr(\"", "self.t(\""] {
+            let mut rest = src;
+            while let Some(i) = rest.find(pat) {
+                let s = &rest[i + pat.len()..];
+                let mut end = 0;
+                let b = s.as_bytes();
+                while end < b.len() && !(b[end] == b'"' && (end == 0 || b[end - 1] != b'\\')) {
+                    end += 1;
+                }
+                out.push(s[..end].replace("\\\"", "\""));
+                rest = &s[end..];
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_ui_string_has_a_spanish_translation() {
+        let sources = [include_str!("views.rs"), include_str!("app.rs"), include_str!("ui.rs"), include_str!("tray.rs"), include_str!("appicon.rs"), include_str!("profiles.rs")];
+        let mut missing = Vec::new();
+        let total: usize = sources.iter().map(|s| literals(s).len()).sum();
+        assert!(total > 80, "el lector de textos no encontró suficientes llamadas ({total})");
+        for src in sources {
+            for key in literals(src) {
+                // `tr` exige &'static str; se compara contra la tabla con una copia filtrada.
+                let es = tr_owned(&key);
+                // "Auto" se escribe igual en los dos idiomas.
+                if key != "Auto" && es.as_deref().map_or(true, |v| v == key) {
+                    missing.push(key);
+                }
+            }
+        }
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "textos sin traducir: {missing:?}");
+    }
+
+    #[test]
+    fn profiles_themes_and_lists_are_translated() {
+        let mut names: Vec<&str> = crate::prompts::PROFILES.iter().map(|p| p.label).collect();
+        names.extend(crate::theme::THEMES.iter().map(|(_, n)| *n));
+        names.extend(["High quality", "Medium quality", "Low quality", "Get started", "Connection", "History", "Settings", "Shortcuts"]);
+        let missing: Vec<&&str> = names.iter().filter(|n| Lang::Es.tr(n) == **n).collect();
+        assert!(missing.is_empty(), "sin traducir: {missing:?}");
+    }
+
+    #[test]
+    fn dynamic_status_is_translated() {
+        assert_eq!(Lang::Es.tr_dyn("Listening..."), "Escuchando...");
+        assert_eq!(Lang::Es.tr_dyn("Reconnecting... (1/3)"), "Reconectando... (1/3)");
+        assert_eq!(Lang::En.tr_dyn("Listening..."), "Listening...");
+        assert_eq!(Lang::Es.tr_dyn("Error: x"), "Error: x");
+    }
+
+    /// Busca una clave en la tabla aunque no sea `'static` (solo para pruebas).
+    fn tr_owned(key: &str) -> Option<String> {
+        let leaked: &'static str = Box::leak(key.to_string().into_boxed_str());
+        Some(Lang::Es.tr(leaked).to_string())
+    }
+}

@@ -1,0 +1,65 @@
+# Asistente de reuniones
+
+| Status |
+|---|
+| Done |
+
+Cómo se comporta la aplicación hoy.
+
+## Conexión
+
+- **Modelos:** tras probar la conexión, la app prueba cada modelo en vivo con la misma conexión de una sesión (instrucción, razonamiento, imagen y audio hablado) y recomienda el que oye, acierta más y responde antes. Solo se prueban los modelos nuevos; los resultados se guardan en `model-tests.json`. Cada prueba consume peticiones de tu cuota.
+- **Ahorrar cuota** (activado por defecto, en *Configuración → Respuestas*): la memoria de la conversación se recorta al llegar a unos 16.000 tokens, las instrucciones van sin ejemplos, al reconectar se reenvían 6 turnos y en modo *Auto* la pantalla solo se vuelve a enviar cuando se habla de ella.
+- **Tono Humano:** además de sonar natural, escribe operaciones y símbolos como se dicen en voz alta.
+- **Perfiles:** además de los incluidos puedes crear los tuyos (nombre e instrucciones) y elegirlos en *Comenzar*. Se guardan en `profiles.json`.
+
+## Respuestas
+
+
+Siempre se responde con **lo que se oye**; la pantalla se añade solo cuando ayuda.
+
+| Modo | Qué hace |
+|---|---|
+| **Auto** (tiempo real) | Responde solo cuando la otra persona termina de hablar. No transmite silencios, espera una pausa configurable y no responde a ruido. Se activa o desactiva con el botón *Auto*. |
+| **Escribir** | Responde a tu mensaje con lo oído y, si hace falta, lo que se ve. |
+| **Botones rápidos** | *Responder, Resumir, Explicar, Acortar, Preguntas*: un clic, sin escribir. |
+| **Capturar** | Mira la pantalla junto con lo oído y responde. |
+
+El botón **Pantalla** (o *Configuración → Respuestas → Contexto de pantalla*) decide cuándo se usa la pantalla:
+
+- **Auto:** un primer fotograma al empezar, otro cuando la pantalla cambia de forma notable (diapositiva, código, documento) y otro cuando lo que se oye hace referencia a algo visible ("mira esto", "como ves en la diapositiva"). En los mensajes y botones rápidos solo se adjunta si hay una referencia visible.
+- **Siempre:** fotogramas más frecuentes mientras haya cambios.
+- **Nunca:** solo audio. El botón *Capturar* sigue funcionando cuando lo pulsas.
+
+Si la sesión en vivo se cae, las peticiones siguen respondiéndose por HTTP con la transcripción reciente (y la captura si hace falta).
+
+## Atajos
+
+
+Se editan en el menú *Atajos*. Los atajos globales solo están activos durante una sesión, para no quitarle teclas a otras aplicaciones.
+
+| Acción | Atajo por defecto |
+|---|---|
+| Mover la ventana | `Ctrl` + flechas |
+| Mostrar u ocultar | `Ctrl` + `\` |
+| Clic a través | `Ctrl` + `M` |
+| Analizar pantalla | `Ctrl` + `Enter` |
+| Respuesta anterior / siguiente | `Ctrl` + `[` / `]` |
+| Desplazar la respuesta | `Ctrl` + `Shift` + `↑` / `↓` |
+| Borrado de emergencia | `Ctrl` + `Shift` + `E` |
+
+Un atajo nuevo necesita `Ctrl` o `Alt` (o ser una tecla `F`) y no puede repetir otro. Con *clic a través* activado, un clic en el icono de la bandeja devuelve el control.
+
+## Datos
+
+Todo se guarda en `%APPDATA%\copiar-config`: configuración, historial de sesiones, archivos adjuntos y la clave.
+
+La clave, tu contexto, los perfiles, los adjuntos y el historial se guardan **cifrados con tu cuenta de Windows** (DPAPI): no se leen desde otro usuario ni copiando la carpeta a otro equipo, pero sí desde un programa que se ejecute con tu usuario. Si un archivo se daña, se aparta como `.dañado` sin borrarlo.
+
+El audio y las capturas se envían a Google (Gemini) únicamente mientras hay una sesión activa; en modo *Nunca* no se envía ninguna captura salvo que pulses *Capturar*.
+
+"Borrar todos los datos" en Configuración elimina esa carpeta.
+
+## Nombre
+
+Para renombrar la app, cambia `NAME` y `SLUG` en `src/brand.rs` y el campo `name` de `Cargo.toml`.

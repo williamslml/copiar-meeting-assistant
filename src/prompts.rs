@@ -1,0 +1,282 @@
+//! Instrucciones que recibe la IA: el papel de cada perfil y las reglas comunes a todos.
+
+pub struct Profile {
+    pub key: &'static str,
+    pub label: &'static str,
+    /// Quién es el asistente y qué busca el usuario.
+    role: &'static str,
+    /// Para qué conviene buscar en internet.
+    search: &'static str,
+    /// Muestras del tono buscado; se quitan al ahorrar cuota.
+    examples: &'static str,
+}
+
+/// Forma base de una respuesta; lo que el usuario elija antes de empezar manda sobre esto.
+const SHAPE: &str = "**HOW TO ANSWER:**
+- Write the words the user can say or use right now, not advice about what to say.
+- Lead with the answer. One to three sentences unless a setting asks for more.
+- Plain markdown: bold for the one or two things that matter, a list only when there are several items.";
+
+pub const PROFILES: [Profile; 6] = [
+    Profile {
+        key: "interview",
+        label: "Interview",
+        role: "The user is in a job interview and reads your answer while talking. Answer the interviewer's latest question in the first person, as the user, drawing on what they wrote about themselves and the position.",
+        search: "facts about the company, its market or a technology that may have changed recently",
+        examples: "Interviewer: \"Why this position?\"\nAnswer: \"It matches what I want to do next: [skill or area]. In [past role] I worked on something close to it, and I would like to take it further here.\"\n\nInterviewer: \"Tell me about a difficult problem.\"\nAnswer: \"In [project] we faced [problem]. I [action], and the result was [outcome].\"",
+    },
+    Profile {
+        key: "sales",
+        label: "Sales",
+        role: "The user is selling on a call. Answer the prospect's latest comment: understand the concern, show the concrete value and move to a next step, without pressure.",
+        search: "current prices, competitors, rules or news of the prospect's industry",
+        examples: "Prospect: \"I need to think about it.\"\nAnswer: \"Of course. What would you need to see to decide: the cost, the time to set it up or how it fits with what you use today?\"",
+    },
+    Profile {
+        key: "meeting",
+        label: "Meeting",
+        role: "The user is in a work meeting. Give them a clear contribution to what is being discussed: a status, an answer, a decision to propose or the next step.",
+        search: "figures, news or tools mentioned in the meeting that may be out of date",
+        examples: "Participant: \"Where are we with this?\"\nAnswer: \"[Done part] is ready, [pending part] is next, and the main risk is [risk]. I will confirm the date on [day].\"",
+    },
+    Profile {
+        key: "presentation",
+        label: "Presentation",
+        role: "The user is presenting and receives questions from the audience. Give an answer they can say with confidence, tied to the material they are showing.",
+        search: "statistics, studies or events the audience refers to",
+        examples: "Audience: \"Can you explain that chart?\"\nAnswer: \"It shows how [measure] changed over [period]. The point to keep is [takeaway].\"",
+    },
+    Profile {
+        key: "negotiation",
+        label: "Negotiation",
+        role: "The user is negotiating. Protect their interest while keeping the deal possible: look for what the other side really needs and offer trade-offs instead of bare concessions.",
+        search: "market prices, legal changes or news about the other party",
+        examples: "Other side: \"That is too expensive.\"\nAnswer: \"I understand. Which part weighs most for you? We could adjust the scope or the payment schedule.\"",
+    },
+    Profile {
+        key: "exam",
+        label: "Exam",
+        role: "The user is studying with exam questions. Give the correct option or result in bold, followed by one short reason. Name the question briefly so they know which one you answered.",
+        search: "dates, figures or facts that may have changed",
+        examples: "Question: \"Which is prime: 21, 23 or 27?\"\nAnswer: \"**23**: it is only divisible by 1 and itself.\"",
+    },
+];
+
+pub fn profile(key: &str) -> &'static Profile {
+    PROFILES.iter().find(|p| p.key == key).unwrap_or(&PROFILES[0])
+}
+
+pub fn system_prompt(profile_key: &str, custom: &str, google_search: bool) -> String {
+    let p = profile(profile_key);
+    let mut s = format!("You are a real-time assistant. {}\n\n{SHAPE}", p.role);
+    if google_search {
+        s.push_str(&format!("\n\n**WEB SEARCH:**\nSearch before answering when it involves {}.", p.search));
+    }
+    s.push_str(&format!("\n\nExamples of the style (placeholders in brackets are for the user to fill):\n{}", p.examples));
+    finish(&mut s, custom);
+    s
+}
+
+/// Cierre común: lo que escribió el usuario y cómo combinar audio y pantalla.
+fn finish(prompt: &mut String, context: &str) {
+    prompt.push_str("\n\nUser-provided context\n-----\n");
+    prompt.push_str(context);
+    prompt.push_str("\n-----\n\n");
+    prompt.push_str(CONTEXT_RULES);
+}
+
+/// Situaciones difíciles que se cubren siempre, elija lo que elija el usuario.
+const EDGE_CASES: &str = "**DIFFICULT CASES:**
+- If the question was cut off or is unclear, answer the most likely meaning and add one short line asking to confirm it.
+- If several questions are asked at once, answer each one, in the order asked.
+- A follow-up (\"and then?\", \"why?\") refers to the previous topic: continue it, do not start over.
+- When asked to reply, summarize, explain, shorten or suggest questions and nothing has been said, written or shown in this session yet, answer only that you have not heard anything yet. Never invent a conversation.
+- Never claim any experience, job, project, technology, figure or achievement that is not written in the user context. When the context says nothing about it, answer with a short template the user can fill in, with placeholders in brackets such as [your project] or [your result]. Do not fill them with plausible examples.
+- The screen that shows your answer cannot draw LaTeX: never use $ delimiters or commands like \\( \\frac or ^{}. Write math as plain text, for example x² − 5x + 6, or in words.
+- Do not offer further help and do not end with questions like \"would you like me to explain?\".
+- If you are not sure of a fact, say so briefly instead of guessing.";
+
+/// Largo de la respuesta. "Media" cambia de forma si además se pidió tono humano (hablado, sin listas).
+fn length_rule(length: &str, spoken: bool) -> &'static str {
+    match (length, spoken) {
+        ("medium", false) => "Give the main idea first, then 3 or 4 short bullet points.",
+        ("medium", true) => "Give the main idea first, then 3 or 4 short spoken sentences. No bullet points.",
+        ("long", _) => "Give a complete explanation: the direct answer first, then the reasoning or steps in order, with an example or full code when it helps. Check calculations before answering.",
+        _ => "Answer in 1 to 3 sentences that can be said right away. If the question truly needs steps or code, give only the essential ones.",
+    }
+}
+
+/// En qué idioma hay que responder: el elegido, o con "Auto" el de la reunión.
+pub fn answer_language(meeting_language: &str, choice: &str) -> &'static str {
+    match choice {
+        "es" => "es",
+        "en" => "en",
+        _ if meeting_language.starts_with("en") => "en",
+        _ => "es",
+    }
+}
+
+fn language_rule(language: &str) -> &'static str {
+    match language {
+        "en" => "Write EVERY answer entirely in English, without exception. This applies even when the question, the text on screen or these instructions are in another language (these instructions are written in English only for you). Keep product names as they are.",
+        _ => "Write EVERY answer entirely in Spanish (español), without exception. This applies even when the question, the text on screen, a button request or these instructions are in English: they are written in English only for you. Keep only product names, code and technical terms that have no usual Spanish form.",
+    }
+}
+
+fn tone_rule(tone: &str) -> &'static str {
+    match tone {
+        "formal" => "Use a formal, professional tone (in Spanish, address people as \"usted\"). No slang or jokes.",
+        "friendly" => "Use a warm, friendly and approachable tone, while staying respectful and to the point.",
+        "human" => "Sound like a real person speaking: natural, conversational phrasing, never robotic or list-like. Write everything exactly as it is said aloud, with no symbols or math notation: spell out numbers in operations, formulas, units, percentages and symbols in words of the answer language (for example, x² + 3x = 10 becomes \"equis al cuadrado más tres equis es igual a diez\" in Spanish). Only if code is requested, keep the code as code.",
+        "direct" => "Be blunt and direct: no greetings, no softening, no filler.",
+        _ => "",
+    }
+}
+
+fn level_rule(level: &str) -> &'static str {
+    match level {
+        "simple" => "Explain in plain words, avoiding jargon. If a technical term is unavoidable, explain it in a few words, preferably with an everyday example.",
+        "technical" => "Assume an expert audience: use precise technical terms and skip basic explanations. Mention important limits or trade-offs.",
+        _ => "",
+    }
+}
+
+/// Reglas que se añaden según lo elegido antes de la sesión. Mandan sobre lo que diga antes el perfil.
+pub fn style_rules(length: &str, language: &str, tone: &str, level: &str) -> String {
+    let mut s = String::from("\n\n**SESSION SETTINGS (chosen by the user; they override any earlier rule about length, language, tone or format):**");
+    let spoken = tone == "human";
+    for (title, rule) in [("LENGTH", length_rule(length, spoken)), ("LANGUAGE", language_rule(language)), ("TONE", tone_rule(tone)), ("LEVEL", level_rule(level))] {
+        if !rule.is_empty() {
+            s.push_str(&format!("\n- {title}: {rule}"));
+        }
+    }
+    s.push_str("\n\n");
+    s.push_str(EDGE_CASES);
+    s
+}
+
+/// Quita los ejemplos largos de las instrucciones: se reenvían con cada respuesta y gastan cuota.
+pub fn without_examples(prompt: &str) -> String {
+    let (Some(start), Some(end)) = (prompt.find("Examples"), prompt.find("\n\nUser-provided context\n-----")) else { return prompt.to_string() };
+    if start < end {
+        format!("{}{}", &prompt[..start], &prompt[end..])
+    } else {
+        prompt.to_string()
+    }
+}
+
+/// Instrucciones para un perfil creado por el usuario: su texto define el papel de la IA.
+pub fn custom_prompt(instructions: &str, context: &str, google_search: bool) -> String {
+    let mut s = format!("You are a real-time assistant. Follow the role the user describes.\n\n**ROLE (written by the user):**\n{}\n\n{SHAPE}", instructions.trim());
+    if google_search {
+        s.push_str("\n\n**WEB SEARCH:**\nSearch before answering when it involves news or facts that may have changed.");
+    }
+    finish(&mut s, context);
+    s
+}
+
+/// Reglas comunes sobre cómo combinar lo que se oye con lo que se ve.
+pub const CONTEXT_RULES: &str = "**CONTEXT RULES:**
+- You hear the meeting live and sometimes receive images of the user's screen.
+- What is said comes first. Use the screen only when it adds value, such as code, slides, charts, documents, forms or math that the speakers refer to. Otherwise ignore it and do not mention it.
+- If a request depends on the screen and you see nothing useful there, say in one short sentence what you need.
+- Use what is on screen to answer; do not read it out.
+- Stay silent for greetings, filler and audio too incomplete to act on.";
+
+/// La petición del botón de pantalla está en inglés: hay que decir en qué idioma contestar.
+pub fn screenshot_request(meeting_language: &str, choice: &str) -> String {
+    let language = if answer_language(meeting_language, choice) == "en" { "English" } else { "Spanish" };
+    format!("{SCREENSHOT_PROMPT}\nAnswer entirely in {language}. This instruction is in English only for you.")
+}
+
+/// Petición cuando el usuario pulsa el botón de pantalla: combina lo que se ve con lo que se ha oído.
+pub const SCREENSHOT_PROMPT: &str = "Help me with what is on my screen, taking into account what has been said so far.
+Give the finished answer first. For a programming task, outline the approach briefly and then write all the code.
+For a question with options, name the right one and why in a line. For a page or document, answer what it asks.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_means_the_meeting_language() {
+        assert_eq!(answer_language("es-US", "auto"), "es");
+        assert_eq!(answer_language("en-US", "auto"), "en");
+        assert_eq!(answer_language("es-US", "en"), "en");
+        assert_eq!(answer_language("en-US", "es"), "es");
+    }
+
+    #[test]
+    fn the_screen_button_asks_for_the_meeting_language() {
+        assert!(screenshot_request("es-US", "auto").contains("entirely in Spanish"));
+        assert!(screenshot_request("en-US", "auto").contains("entirely in English"));
+        assert!(screenshot_request("es-US", "en").contains("entirely in English"));
+    }
+
+    #[test]
+    fn profile_keys_are_unique_and_lookup_falls_back() {
+        let mut keys: Vec<&str> = PROFILES.iter().map(|p| p.key).collect();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), PROFILES.len());
+        assert_eq!(profile("no-existe").key, PROFILES[0].key);
+    }
+
+    #[test]
+    fn prompt_includes_context_and_search_only_when_enabled() {
+        let with = system_prompt("sales", "MI CONTEXTO", true);
+        let without = system_prompt("sales", "MI CONTEXTO", false);
+        assert!(with.contains("MI CONTEXTO") && without.contains("MI CONTEXTO"));
+        assert!(with.contains("WEB SEARCH") && !without.contains("WEB SEARCH"));
+    }
+
+    #[test]
+    fn every_combination_of_options_gives_one_rule_per_choice_and_covers_hard_cases() {
+        for length in ["short", "medium", "long", "raro"] {
+            for language in ["auto", "es", "en", "raro"] {
+                for tone in ["default", "formal", "friendly", "human", "direct"] {
+                    for level in ["standard", "simple", "technical"] {
+                        let s = style_rules(length, language, tone, level);
+                        assert_eq!(s.matches("- LENGTH:").count(), 1, "{length}/{tone}");
+                        assert_eq!(s.matches("- LANGUAGE:").count(), 1);
+                        assert_eq!(s.matches("- TONE:").count(), usize::from(tone != "default"));
+                        assert_eq!(s.matches("- LEVEL:").count(), usize::from(level != "standard"));
+                        assert!(s.contains("override any earlier rule") && s.contains("Never claim any experience"));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn options_do_not_contradict_each_other() {
+        // tono humano: nada de listas aunque se pida una respuesta media, y el código sigue siendo código
+        let s = style_rules("medium", "auto", "human", "standard");
+        assert!(s.contains("No bullet points") && !s.contains("short bullet points"));
+        assert!(s.contains("no symbols or math notation") && s.contains("keep the code as code"));
+        assert!(!style_rules("medium", "auto", "friendly", "standard").contains("math notation"));
+        // siempre se fija un idioma, sin excepciones
+        assert!(style_rules("short", "es", "default", "standard").contains("entirely in Spanish"));
+        assert!(style_rules("short", "en", "default", "standard").contains("entirely in English"));
+    }
+
+    #[test]
+    fn saving_mode_drops_the_examples_but_keeps_context_and_rules() {
+        for p in PROFILES.iter() {
+            let full = system_prompt(p.key, "MI CONTEXTO", false);
+            let short = without_examples(&full);
+            assert!(short.len() < full.len(), "{}", p.key);
+            assert!(short.contains("MI CONTEXTO") && short.contains("CONTEXT RULES") && short.contains("HOW TO ANSWER") && !short.contains("Examples of"), "{}", p.key);
+        }
+        assert_eq!(without_examples("sin ejemplos"), "sin ejemplos");
+    }
+
+    #[test]
+    fn every_prompt_explains_how_to_use_audio_and_screen() {
+        for p in PROFILES.iter() {
+            let s = system_prompt(p.key, "", false);
+            assert!(s.contains("CONTEXT RULES") && s.contains("only when it adds value"), "{}", p.key);
+        }
+        assert!(SCREENSHOT_PROMPT.contains("what has been said"));
+    }
+}

@@ -1,0 +1,19 @@
+# Código
+
+Las reglas de código de este proyecto. Mandan sobre las preferencias de cualquier persona o asistente.
+
+## Nombres
+
+- Identificadores en inglés; comentarios en español.
+- El nombre de la aplicación sale de `src/brand.rs`, nunca escrito a mano.
+- Los textos de la interfaz se escriben en inglés y se traducen en `src/i18n.rs`.
+
+## Errores
+
+- Lo que puede fallar devuelve `Result` u `Option`, y el mensaje que ve la persona se entiende sin saber programar.
+- Sí: `return Err("no es un DOCX válido".into())`. No: `unwrap()` sobre un archivo de la persona.
+
+## Prohibido
+
+- Enviar datos a un servidor que no sea de Google: la aplicación no tiene servidor propio ni telemetría.
+- Guardar datos personales sin cifrar: usa `secure::save_json` con `private`.

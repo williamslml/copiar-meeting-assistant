@@ -1,0 +1,27 @@
+# Seguridad
+
+Las reglas de seguridad de este proyecto.
+
+## Secretos
+
+- Nunca en el código ni en el repositorio. La clave de Gemini la escribe cada persona en la aplicación.
+- Un secreto que llegó a un commit se da por expuesto y se cambia.
+
+## Entradas
+
+- Adjuntos: 30 MB por archivo como máximo, y se envían los primeros 60 000 caracteres (`src/attachments.rs`).
+- Perfiles: se validan con `profiles::validate`.
+
+## Acceso
+
+- No hay cuentas. El acceso a Gemini usa la clave propia de cada persona.
+
+## Dependencias
+
+Cómo se eligen y se actualizan, con las de seguridad primero: [dependencies.md](dependencies.md).
+
+## Datos
+
+- La clave, el contexto, los perfiles, los adjuntos y el historial se guardan cifrados con DPAPI en `%APPDATA%\copiar-config`.
+- El audio y las capturas se envían a Google solo durante una sesión activa.
+- Se protege de otro usuario y de la copia a otro equipo, no de un programa que se ejecute con el mismo usuario.

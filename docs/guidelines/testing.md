@@ -1,0 +1,22 @@
+# Pruebas
+
+Qué se prueba en este proyecto y cómo.
+
+## Qué se prueba
+
+- Lógica: turnos, visión, datos, cifrado, instrucciones, atajos y cliente de Gemini contra un servidor local.
+- Las pruebas marcadas con `#[ignore]` necesitan equipo o servicios reales y no corren en la CI.
+
+## Tipos
+
+| Tipo | Carpeta | Herramienta |
+|---|---|---|
+| Unitarias | En cada archivo de `src/` (`mod tests`) | `cargo test` |
+| De extremo a extremo, a mano | `src/e2e.rs` | `cargo test -- --ignored`, con `COPIAR_E2E` y una clave real |
+
+## Reglas
+
+- Cada cambio lleva su prueba, y cada error corregido una prueba que lo reproduce.
+- Una prueba por comportamiento, con un nombre que lo describa.
+- Sin red real ni servicios externos en las unitarias.
+- Comando: `cargo test`.

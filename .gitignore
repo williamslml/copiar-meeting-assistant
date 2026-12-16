@@ -1,0 +1,10 @@
+/target
+.env
+.env.*
+!.env.example
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/*.local.*
+Thumbs.db
+.DS_Store
+*.log

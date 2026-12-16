@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Pruebas
+    runs-on: windows-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Instalar dependencias
+        run: |
+          cargo fetch --locked
+
+      - name: Ejecutar las pruebas con cobertura
+        run: |
+          cargo install cargo-llvm-cov --locked
+          cargo llvm-cov --locked
