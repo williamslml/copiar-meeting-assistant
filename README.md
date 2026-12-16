@@ -5,11 +5,12 @@
   <img src="docs/images/logo-light.svg" alt="copIAr" width="320">
 </picture>
 
-**Una aplicación de Windows que escucha tu reunión y te responde en texto al momento con Gemini.**
+**Tu copiloto de IA en tiempo real que escucha, observa y te ofrece claridad y respuestas al momento, adaptándose a cualquier situación.**
 
 <p>
 <img src="https://img.shields.io/badge/Windows-10%20y%2011-0078D4?style=for-the-badge" alt="Windows 10 y 11">
 <img src="https://img.shields.io/badge/Rust-estable-000000?style=for-the-badge" alt="Rust estable">
+<img src="https://img.shields.io/badge/Google-Gemini-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Google Gemini">
 </p>
 
 [Instalación](#instalación) · [Funcionamiento](#funcionamiento) · [Seguridad](#seguridad) · [Desarrollo](#desarrollo)
@@ -33,13 +34,13 @@ La primera vez, pega tu clave en **Conexión** y pulsa *Probar conexión*. Para 
 
 ## Funcionamiento
 
-En una entrevista, la otra persona termina de preguntar y ves la respuesta en una ventana arriba a la derecha.
+Durante una reunión, una presentación o una sesión de estudio, copIAr sigue la conversación y muestra sugerencias en una ventana compacta, como apoyo para responder con claridad.
 
-![Pantalla de inicio de copIAr](docs/images/inicio.png)
+<p align="center">
+  <img src="docs/images/pantallas.gif" alt="Pantallas de copIAr: inicio, sesión en vivo, perfiles, conexión e historial" width="100%">
+</p>
 
-![Sesión en vivo de copIAr con una respuesta](docs/images/sesion.png)
-
-| Parte | Contenido |
+| Características | Contenido |
 |---|---|
 | Comenzar | Perfil, modo de audio o audio y pantalla, idioma, contexto y archivos. |
 | Sesión | Pregunta detectada, respuesta y botones para responder, resumir, explicar, acortar o sugerir. |
