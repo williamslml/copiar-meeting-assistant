@@ -63,16 +63,25 @@ pub const PROFILES: [Profile; 6] = [
 ];
 
 pub fn profile(key: &str) -> &'static Profile {
-    PROFILES.iter().find(|p| p.key == key).unwrap_or(&PROFILES[0])
+    PROFILES
+        .iter()
+        .find(|p| p.key == key)
+        .unwrap_or(&PROFILES[0])
 }
 
 pub fn system_prompt(profile_key: &str, custom: &str, google_search: bool) -> String {
     let p = profile(profile_key);
     let mut s = format!("You are a real-time assistant. {}\n\n{SHAPE}", p.role);
     if google_search {
-        s.push_str(&format!("\n\n**WEB SEARCH:**\nSearch before answering when it involves {}.", p.search));
+        s.push_str(&format!(
+            "\n\n**WEB SEARCH:**\nSearch before answering when it involves {}.",
+            p.search
+        ));
     }
-    s.push_str(&format!("\n\nExamples of the style (placeholders in brackets are for the user to fill):\n{}", p.examples));
+    s.push_str(&format!(
+        "\n\nExamples of the style (placeholders in brackets are for the user to fill):\n{}",
+        p.examples
+    ));
     finish(&mut s, custom);
     s
 }
@@ -145,7 +154,12 @@ fn level_rule(level: &str) -> &'static str {
 pub fn style_rules(length: &str, language: &str, tone: &str, level: &str) -> String {
     let mut s = String::from("\n\n**SESSION SETTINGS (chosen by the user; they override any earlier rule about length, language, tone or format):**");
     let spoken = tone == "human";
-    for (title, rule) in [("LENGTH", length_rule(length, spoken)), ("LANGUAGE", language_rule(language)), ("TONE", tone_rule(tone)), ("LEVEL", level_rule(level))] {
+    for (title, rule) in [
+        ("LENGTH", length_rule(length, spoken)),
+        ("LANGUAGE", language_rule(language)),
+        ("TONE", tone_rule(tone)),
+        ("LEVEL", level_rule(level)),
+    ] {
         if !rule.is_empty() {
             s.push_str(&format!("\n- {title}: {rule}"));
         }
@@ -157,7 +171,12 @@ pub fn style_rules(length: &str, language: &str, tone: &str, level: &str) -> Str
 
 /// Quita los ejemplos largos de las instrucciones: se reenvían con cada respuesta y gastan cuota.
 pub fn without_examples(prompt: &str) -> String {
-    let (Some(start), Some(end)) = (prompt.find("Examples"), prompt.find("\n\nUser-provided context\n-----")) else { return prompt.to_string() };
+    let (Some(start), Some(end)) = (
+        prompt.find("Examples"),
+        prompt.find("\n\nUser-provided context\n-----"),
+    ) else {
+        return prompt.to_string();
+    };
     if start < end {
         format!("{}{}", &prompt[..start], &prompt[end..])
     } else {
@@ -185,7 +204,11 @@ pub const CONTEXT_RULES: &str = "**CONTEXT RULES:**
 
 /// La petición del botón de pantalla está en inglés: hay que decir en qué idioma contestar.
 pub fn screenshot_request(meeting_language: &str, choice: &str) -> String {
-    let language = if answer_language(meeting_language, choice) == "en" { "English" } else { "Spanish" };
+    let language = if answer_language(meeting_language, choice) == "en" {
+        "English"
+    } else {
+        "Spanish"
+    };
     format!("{SCREENSHOT_PROMPT}\nAnswer entirely in {language}. This instruction is in English only for you.")
 }
 
@@ -240,8 +263,14 @@ mod tests {
                         assert_eq!(s.matches("- LENGTH:").count(), 1, "{length}/{tone}");
                         assert_eq!(s.matches("- LANGUAGE:").count(), 1);
                         assert_eq!(s.matches("- TONE:").count(), usize::from(tone != "default"));
-                        assert_eq!(s.matches("- LEVEL:").count(), usize::from(level != "standard"));
-                        assert!(s.contains("override any earlier rule") && s.contains("Never claim any experience"));
+                        assert_eq!(
+                            s.matches("- LEVEL:").count(),
+                            usize::from(level != "standard")
+                        );
+                        assert!(
+                            s.contains("override any earlier rule")
+                                && s.contains("Never claim any experience")
+                        );
                     }
                 }
             }
@@ -266,7 +295,14 @@ mod tests {
             let full = system_prompt(p.key, "MI CONTEXTO", false);
             let short = without_examples(&full);
             assert!(short.len() < full.len(), "{}", p.key);
-            assert!(short.contains("MI CONTEXTO") && short.contains("CONTEXT RULES") && short.contains("HOW TO ANSWER") && !short.contains("Examples of"), "{}", p.key);
+            assert!(
+                short.contains("MI CONTEXTO")
+                    && short.contains("CONTEXT RULES")
+                    && short.contains("HOW TO ANSWER")
+                    && !short.contains("Examples of"),
+                "{}",
+                p.key
+            );
         }
         assert_eq!(without_examples("sin ejemplos"), "sin ejemplos");
     }
@@ -275,7 +311,11 @@ mod tests {
     fn every_prompt_explains_how_to_use_audio_and_screen() {
         for p in PROFILES.iter() {
             let s = system_prompt(p.key, "", false);
-            assert!(s.contains("CONTEXT RULES") && s.contains("only when it adds value"), "{}", p.key);
+            assert!(
+                s.contains("CONTEXT RULES") && s.contains("only when it adds value"),
+                "{}",
+                p.key
+            );
         }
         assert!(SCREENSHOT_PROMPT.contains("what has been said"));
     }

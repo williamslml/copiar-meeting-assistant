@@ -9,12 +9,25 @@ const MAGIC: &[u8] = b"DPAPI1\n";
 #[cfg(windows)]
 fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
     use windows::Win32::Foundation::{LocalFree, HLOCAL};
-    use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB};
-    let input = CRYPT_INTEGER_BLOB { cbData: u32::try_from(data.len()).ok()?, pbData: data.as_ptr() as *mut u8 };
+    use windows::Win32::Security::Cryptography::{
+        CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB,
+    };
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: u32::try_from(data.len()).ok()?,
+        pbData: data.as_ptr() as *mut u8,
+    };
     let mut output = CRYPT_INTEGER_BLOB::default();
     unsafe {
         let done = if protect {
-            CryptProtectData(&input, windows::core::PCWSTR::null(), None, None, None, 0, &mut output)
+            CryptProtectData(
+                &input,
+                windows::core::PCWSTR::null(),
+                None,
+                None,
+                None,
+                0,
+                &mut output,
+            )
         } else {
             CryptUnprotectData(&input, None, None, None, None, 0, &mut output)
         };
@@ -45,10 +58,14 @@ fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
 
 /// Guarda como JSON; con `private`, cifrado para que solo lo lea esta cuenta de Windows.
 pub fn save_json<T: Serialize + ?Sized>(path: &Path, value: &T, private: bool) {
-    let Ok(json) = serde_json::to_vec_pretty(value) else { return };
+    let Ok(json) = serde_json::to_vec_pretty(value) else {
+        return;
+    };
     let data = if private {
         // Sin cifrado no se escribe: mejor no guardar que dejar datos personales al descubierto.
-        let Some(sealed) = dpapi(&json, true) else { return };
+        let Some(sealed) = dpapi(&json, true) else {
+            return;
+        };
         [MAGIC, &sealed].concat()
     } else {
         json
@@ -58,9 +75,16 @@ pub fn save_json<T: Serialize + ?Sized>(path: &Path, value: &T, private: bool) {
 
 /// Aparta un archivo dañado sin dejarlo legible ni pisar uno apartado antes.
 fn set_aside(path: &Path, data: &[u8]) {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
     let kept = path.with_extension(format!("{now}.dañado"));
-    let sealed = if data.starts_with(MAGIC) { Some(data.to_vec()) } else { dpapi(data, true).map(|s| [MAGIC, &s].concat()) };
+    let sealed = if data.starts_with(MAGIC) {
+        Some(data.to_vec())
+    } else {
+        dpapi(data, true).map(|s| [MAGIC, &s].concat())
+    };
     match sealed {
         Some(sealed) if write_atomic(&kept, &sealed).is_ok() => {
             let _ = std::fs::remove_file(path);
@@ -73,7 +97,9 @@ fn set_aside(path: &Path, data: &[u8]) {
 
 /// Cifra un archivo que una versión anterior dejó en claro, sin tocar su contenido.
 pub fn seal_existing(path: &Path) {
-    let Ok(data) = std::fs::read(path) else { return };
+    let Ok(data) = std::fs::read(path) else {
+        return;
+    };
     let plain = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&data);
     if data.starts_with(MAGIC) || serde_json::from_slice::<serde_json::Value>(plain).is_err() {
         return;
@@ -114,7 +140,10 @@ mod tests {
         let raw = std::fs::read(&p).unwrap();
         assert!(raw.starts_with(MAGIC));
         assert!(!raw.windows(5).any(|w| w == b"clave"));
-        assert_eq!(load_json::<Vec<String>>(&p).unwrap(), vec!["clave-secreta".to_string()]);
+        assert_eq!(
+            load_json::<Vec<String>>(&p).unwrap(),
+            vec!["clave-secreta".to_string()]
+        );
     }
 
     #[test]
@@ -124,19 +153,33 @@ mod tests {
         seal_existing(&p);
         assert!(std::fs::read(&p).unwrap().starts_with(MAGIC));
         seal_existing(&p); // repetirlo no lo cifra dos veces
-        assert_eq!(load_json::<Vec<String>>(&p).unwrap(), vec!["hola".to_string()]);
+        assert_eq!(
+            load_json::<Vec<String>>(&p).unwrap(),
+            vec!["hola".to_string()]
+        );
     }
 
     #[test]
     fn old_plain_files_still_load_and_damaged_ones_are_kept_aside() {
         let old = temp("vieja.json");
         std::fs::write(&old, "\u{feff}[\"a\"]").unwrap();
-        assert_eq!(load_json::<Vec<String>>(&old).unwrap(), vec!["a".to_string()]);
+        assert_eq!(
+            load_json::<Vec<String>>(&old).unwrap(),
+            vec!["a".to_string()]
+        );
         let bad = temp("rota.json");
         std::fs::write(&bad, "[\"a").unwrap();
         assert!(load_json::<Vec<String>>(&bad).is_none());
         assert!(!bad.exists());
-        let kept = std::fs::read_dir(bad.parent().unwrap()).unwrap().flatten().map(|e| e.path()).find(|p| p.to_string_lossy().ends_with(".dañado")).unwrap();
-        assert!(std::fs::read(kept).unwrap().starts_with(MAGIC), "tampoco queda en claro");
+        let kept = std::fs::read_dir(bad.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.to_string_lossy().ends_with(".dañado"))
+            .unwrap();
+        assert!(
+            std::fs::read(kept).unwrap().starts_with(MAGIC),
+            "tampoco queda en claro"
+        );
     }
 }

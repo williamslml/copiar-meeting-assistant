@@ -31,7 +31,8 @@ pub fn palette(key: &str) -> Palette {
         _ => ("#101010", "#e0e0e0", "#2a2a2a", "#ffffff"),
     };
     let (bg, text, border, accent) = (hex(bg), hex(text), hex(border), hex(accent));
-    let light = (0.299 * bg.r() as f32 + 0.587 * bg.g() as f32 + 0.114 * bg.b() as f32) / 255.0 > 0.5;
+    let light =
+        (0.299 * bg.r() as f32 + 0.587 * bg.g() as f32 + 0.114 * bg.b() as f32) / 255.0 > 0.5;
     Palette {
         bg,
         text,
@@ -46,7 +47,11 @@ pub fn palette(key: &str) -> Palette {
 }
 
 pub fn apply(ctx: &egui::Context, p: &Palette) {
-    let mut v = if p.light { egui::Visuals::light() } else { egui::Visuals::dark() };
+    let mut v = if p.light {
+        egui::Visuals::light()
+    } else {
+        egui::Visuals::dark()
+    };
     v.panel_fill = Color32::TRANSPARENT;
     v.window_fill = p.bg;
     v.extreme_bg_color = p.elevated;
@@ -62,5 +67,3 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     v.selection.bg_fill = mix(p.bg, p.accent, 0.5);
     ctx.set_visuals(v);
 }
-
-

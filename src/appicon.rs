@@ -17,7 +17,15 @@ pub enum Style {
     ControlPanel,
 }
 
-const ALL: [Style; 7] = [Style::Brand, Style::Explorer, Style::Settings, Style::Notepad, Style::TaskManager, Style::Security, Style::ControlPanel];
+const ALL: [Style; 7] = [
+    Style::Brand,
+    Style::Explorer,
+    Style::Settings,
+    Style::Notepad,
+    Style::TaskManager,
+    Style::Security,
+    Style::ControlPanel,
+];
 
 /// Dónde se aplica el icono elegido.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -46,7 +54,9 @@ impl Target {
 
 impl Style {
     pub fn from_key(k: &str) -> Self {
-        ALL.into_iter().find(|s| s.key() == k).unwrap_or(Style::Brand)
+        ALL.into_iter()
+            .find(|s| s.key() == k)
+            .unwrap_or(Style::Brand)
     }
 
     pub fn key(self) -> &'static str {
@@ -105,13 +115,25 @@ impl Style {
 /// Los iconos que se pueden ofrecer en este equipo (la marca y los programas de Windows que existen).
 pub fn available() -> &'static [Style] {
     static LIST: OnceLock<Vec<Style>> = OnceLock::new();
-    LIST.get_or_init(|| ALL.into_iter().filter(|s| *s == Style::Brand || system_icon(*s, 32).is_some()).collect())
+    LIST.get_or_init(|| {
+        ALL.into_iter()
+            .filter(|s| *s == Style::Brand || system_icon(*s, 32).is_some())
+            .collect()
+    })
 }
 
 /// Icono y nombre que corresponden a cada lugar según lo elegido en Ajustes.
 pub fn effective(style: Style, target: Target) -> (Style, Style) {
-    let taskbar = if target == Target::Tray { Style::Brand } else { style };
-    let tray = if target == Target::Taskbar { Style::Brand } else { style };
+    let taskbar = if target == Target::Tray {
+        Style::Brand
+    } else {
+        style
+    };
+    let tray = if target == Target::Taskbar {
+        Style::Brand
+    } else {
+        style
+    };
     (taskbar, tray)
 }
 
@@ -121,13 +143,16 @@ pub fn rgba(style: Style, size: u32) -> Vec<u8> {
 }
 
 fn brand_icon(size: u32) -> Vec<u8> {
-    let img = image::load_from_memory(include_bytes!("../assets/icon-256.png")).expect("icono válido").into_rgba8();
+    let img = image::load_from_memory(include_bytes!("../assets/icon-256.png"))
+        .expect("icono válido")
+        .into_rgba8();
     image::imageops::resize(&img, size, size, image::imageops::FilterType::Lanczos3).into_raw()
 }
 
 /// Lee (y guarda en memoria) el icono real de un programa de Windows.
 fn system_icon(style: Style, size: u32) -> Option<Vec<u8>> {
-    static CACHE: OnceLock<Mutex<HashMap<(Style, u32), Option<Vec<u8>>>>> = OnceLock::new();
+    type Cache = Mutex<HashMap<(Style, u32), Option<Vec<u8>>>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
     if style == Style::Brand {
         return Some(brand_icon(size));
     }
@@ -146,8 +171,13 @@ fn system_icon(style: Style, size: u32) -> Option<Vec<u8>> {
 #[cfg(windows)]
 fn extract(path: &str, size: u32) -> Option<Vec<u8>> {
     use std::ffi::c_void;
-    use windows::Win32::Graphics::Gdi::{DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ};
-    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, PrivateExtractIconsW, HICON, ICONINFO};
+    use windows::Win32::Graphics::Gdi::{
+        DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, GetIconInfo, PrivateExtractIconsW, HICON, ICONINFO,
+    };
 
     let mut name = [0u16; 260];
     for (i, c) in path.encode_utf16().take(259).enumerate() {
@@ -155,7 +185,15 @@ fn extract(path: &str, size: u32) -> Option<Vec<u8>> {
     }
     unsafe {
         let mut icons = [HICON::default()];
-        let found = PrivateExtractIconsW(&name, 0, size as i32, size as i32, Some(&mut icons), None, 0);
+        let found = PrivateExtractIconsW(
+            &name,
+            0,
+            size as i32,
+            size as i32,
+            Some(&mut icons),
+            None,
+            0,
+        );
         let hicon = icons[0];
         if found == 0 || found == u32::MAX || hicon.is_invalid() {
             return None;
@@ -166,7 +204,11 @@ fn extract(path: &str, size: u32) -> Option<Vec<u8>> {
             return None;
         }
         let mut bm = BITMAP::default();
-        GetObjectW(HGDIOBJ(info.hbmColor.0), std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut c_void));
+        GetObjectW(
+            HGDIOBJ(info.hbmColor.0),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as *mut c_void),
+        );
         let (w, h) = (bm.bmWidth, bm.bmHeight);
         let mut pixels = vec![0u8; (w.max(0) * h.max(0) * 4) as usize];
         let mut header = BITMAPINFO {
@@ -182,7 +224,15 @@ fn extract(path: &str, size: u32) -> Option<Vec<u8>> {
             ..Default::default()
         };
         let hdc = GetDC(None);
-        let lines = GetDIBits(hdc, info.hbmColor, 0, h as u32, Some(pixels.as_mut_ptr() as *mut c_void), &mut header, DIB_RGB_COLORS);
+        let lines = GetDIBits(
+            hdc,
+            info.hbmColor,
+            0,
+            h as u32,
+            Some(pixels.as_mut_ptr() as *mut c_void),
+            &mut header,
+            DIB_RGB_COLORS,
+        );
         ReleaseDC(None, hdc);
         let _ = DeleteObject(HGDIOBJ(info.hbmColor.0));
         let _ = DeleteObject(HGDIOBJ(info.hbmMask.0));
@@ -202,7 +252,10 @@ fn extract(path: &str, size: u32) -> Option<Vec<u8>> {
         if w as u32 == size && h as u32 == size {
             Some(img.into_raw())
         } else {
-            Some(image::imageops::resize(&img, size, size, image::imageops::FilterType::Lanczos3).into_raw())
+            Some(
+                image::imageops::resize(&img, size, size, image::imageops::FilterType::Lanczos3)
+                    .into_raw(),
+            )
         }
     }
 }
@@ -227,7 +280,10 @@ mod tests {
         // El Explorador existe en cualquier Windows: debe salir con imagen real y transparencia.
         let px = rgba(Style::Explorer, 48);
         assert_eq!(px.len(), 48 * 48 * 4);
-        assert!(px.chunks(4).filter(|p| p[3] > 200).count() > 300, "icono casi vacío");
+        assert!(
+            px.chunks(4).filter(|p| p[3] > 200).count() > 300,
+            "icono casi vacío"
+        );
         assert!(available().contains(&Style::Explorer));
         // y es distinto del de la marca
         assert_ne!(px, rgba(Style::Brand, 48));
@@ -245,8 +301,17 @@ mod tests {
 
     #[test]
     fn target_decides_where_the_icon_applies() {
-        assert_eq!(effective(Style::Notepad, Target::Both), (Style::Notepad, Style::Notepad));
-        assert_eq!(effective(Style::Notepad, Target::Taskbar), (Style::Notepad, Style::Brand));
-        assert_eq!(effective(Style::Notepad, Target::Tray), (Style::Brand, Style::Notepad));
+        assert_eq!(
+            effective(Style::Notepad, Target::Both),
+            (Style::Notepad, Style::Notepad)
+        );
+        assert_eq!(
+            effective(Style::Notepad, Target::Taskbar),
+            (Style::Notepad, Style::Brand)
+        );
+        assert_eq!(
+            effective(Style::Notepad, Target::Tray),
+            (Style::Brand, Style::Notepad)
+        );
     }
 }

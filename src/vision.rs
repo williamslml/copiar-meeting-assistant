@@ -64,11 +64,51 @@ impl ScreenMode {
 /// Palabras que indican que lo que se dice hace referencia a algo que se ve en pantalla.
 const CUES: [&str; 44] = [
     // español
-    "pantalla", "mira ", "mirá", "miren", "como ves", "como ven", "como pueden ver", "lo que ves", "te muestro", "les muestro", "comparto", "compartir", "diapositiva",
-    "gráfico", "grafico", "esta imagen", "en la imagen", "este código", "este codigo", "el código", "el codigo", "este ejercicio", "este problema", "esta tabla", "esta ecuación",
-    "esta ecuacion", "este documento", "este formulario", "aquí", "aqui", "esto de acá", "como se ve",
+    "pantalla",
+    "mira ",
+    "mirá",
+    "miren",
+    "como ves",
+    "como ven",
+    "como pueden ver",
+    "lo que ves",
+    "te muestro",
+    "les muestro",
+    "comparto",
+    "compartir",
+    "diapositiva",
+    "gráfico",
+    "grafico",
+    "esta imagen",
+    "en la imagen",
+    "este código",
+    "este codigo",
+    "el código",
+    "el codigo",
+    "este ejercicio",
+    "este problema",
+    "esta tabla",
+    "esta ecuación",
+    "esta ecuacion",
+    "este documento",
+    "este formulario",
+    "aquí",
+    "aqui",
+    "esto de acá",
+    "como se ve",
     // inglés
-    "screen", "look at", "as you can see", "i'm sharing", "this slide", "this chart", "this code", "this image", "this table", "this problem", "this document", "can you see",
+    "screen",
+    "look at",
+    "as you can see",
+    "i'm sharing",
+    "this slide",
+    "this chart",
+    "this code",
+    "this image",
+    "this table",
+    "this problem",
+    "this document",
+    "can you see",
 ];
 
 /// ¿Lo dicho (o escrito) hace referencia a algo visible?
@@ -102,9 +142,18 @@ impl FrameState {
     }
 
     /// ¿Conviene enviar ahora este fotograma? (lógica pura, sin E/S)
-    pub fn should_send(&self, mode: ScreenMode, cue: bool, hash: u64, now: Instant, saving: bool) -> bool {
+    pub fn should_send(
+        &self,
+        mode: ScreenMode,
+        cue: bool,
+        hash: u64,
+        now: Instant,
+        saving: bool,
+    ) -> bool {
         let since = self.last_sent.map(|t| now.saturating_duration_since(t));
-        let changed = self.last_hash.map_or(true, |h| screen::hamming(h, hash) >= CHANGE_BITS);
+        let changed = self
+            .last_hash
+            .is_none_or(|h| screen::hamming(h, hash) >= CHANGE_BITS);
         let secs = since.map(|d| d.as_secs());
         match mode {
             ScreenMode::Never => false,
@@ -124,7 +173,14 @@ impl FrameState {
 }
 
 /// Tarea de fondo: vigila la pantalla y envía fotogramas a la sesión cuando la política lo indica.
-pub async fn run(tx: UnboundedSender<Cmd>, heard: SharedHeard, mode: Arc<AtomicU8>, paused: Arc<AtomicBool>, em: Emitter, saving: bool) {
+pub async fn run(
+    tx: UnboundedSender<Cmd>,
+    heard: SharedHeard,
+    mode: Arc<AtomicU8>,
+    paused: Arc<AtomicBool>,
+    em: Emitter,
+    saving: bool,
+) {
     let mut state = FrameState::default();
     // Espera inicial para no capturar mientras la sesión todavía se está conectando.
     tokio::time::sleep(Duration::from_secs(3)).await;
@@ -172,16 +228,36 @@ mod tests {
     #[test]
     fn requests_include_the_screen_only_when_it_helps() {
         // texto o botón sin referencias visibles: solo audio
-        assert!(!wants_screen(ScreenMode::Auto, false, "Resume la conversación", "háblame de tu experiencia"));
+        assert!(!wants_screen(
+            ScreenMode::Auto,
+            false,
+            "Resume la conversación",
+            "háblame de tu experiencia"
+        ));
         // el usuario escribe algo sobre lo que ve
-        assert!(wants_screen(ScreenMode::Auto, false, "¿qué dice este código?", ""));
+        assert!(wants_screen(
+            ScreenMode::Auto,
+            false,
+            "¿qué dice este código?",
+            ""
+        ));
         // lo que se acaba de oír hace referencia a la pantalla
-        assert!(wants_screen(ScreenMode::Auto, false, "Explicar", "como pueden ver en la diapositiva"));
+        assert!(wants_screen(
+            ScreenMode::Auto,
+            false,
+            "Explicar",
+            "como pueden ver en la diapositiva"
+        ));
         // el botón de pantalla siempre la usa, incluso en modo Nunca
         assert!(wants_screen(ScreenMode::Never, true, "x", ""));
         // los ajustes fijos mandan sobre las pistas
         assert!(wants_screen(ScreenMode::Always, false, "hola", ""));
-        assert!(!wants_screen(ScreenMode::Never, false, "mira esto", "mira la pantalla"));
+        assert!(!wants_screen(
+            ScreenMode::Never,
+            false,
+            "mira esto",
+            "mira la pantalla"
+        ));
     }
 
     #[test]
@@ -194,18 +270,33 @@ mod tests {
     fn saving_mode_only_sends_again_when_the_screen_is_mentioned() {
         let t0 = Instant::now();
         let mut s = FrameState::default();
-        assert!(s.should_send(ScreenMode::Auto, false, 0xAAAA, t0, true), "contexto inicial");
+        assert!(
+            s.should_send(ScreenMode::Auto, false, 0xAAAA, t0, true),
+            "contexto inicial"
+        );
         s.mark_sent(0xAAAA, t0);
-        assert!(!s.should_send(ScreenMode::Auto, false, !0xAAAA, at(t0, 120), true), "un cambio solo no basta");
-        assert!(s.should_send(ScreenMode::Auto, true, !0xAAAA, at(t0, 5), true), "hablan de la pantalla y cambió");
-        assert!(!s.should_send(ScreenMode::Auto, true, 0xAAAA, at(t0, 12), true), "la misma imagen no se repite tan pronto");
+        assert!(
+            !s.should_send(ScreenMode::Auto, false, !0xAAAA, at(t0, 120), true),
+            "un cambio solo no basta"
+        );
+        assert!(
+            s.should_send(ScreenMode::Auto, true, !0xAAAA, at(t0, 5), true),
+            "hablan de la pantalla y cambió"
+        );
+        assert!(
+            !s.should_send(ScreenMode::Auto, true, 0xAAAA, at(t0, 12), true),
+            "la misma imagen no se repite tan pronto"
+        );
     }
 
     #[test]
     fn auto_sends_context_first_then_only_on_change_or_cue() {
         let t0 = Instant::now();
         let mut s = FrameState::default();
-        assert!(s.should_send(ScreenMode::Auto, false, 0xAAAA, t0, false), "contexto inicial");
+        assert!(
+            s.should_send(ScreenMode::Auto, false, 0xAAAA, t0, false),
+            "contexto inicial"
+        );
         s.mark_sent(0xAAAA, t0);
         // pantalla igual y sin referencias: no envía, ni siquiera pasado el tiempo
         assert!(!s.should_send(ScreenMode::Auto, false, 0xAAAA, at(t0, 30), false));

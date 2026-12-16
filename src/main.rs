@@ -46,13 +46,34 @@ fn main() -> eframe::Result {
     // Recupera el tamaño y la posición de la última vez (si son razonables).
     let prefs = store::load_prefs();
     // Icono y nombre de la ventana según lo elegido en Ajustes.
-    let lang = if prefs.ui_language == "en" { i18n::Lang::En } else { i18n::Lang::Es };
-    let (taskbar, _) = appicon::effective(appicon::Style::from_key(&prefs.app_icon), appicon::Target::from_key(&prefs.icon_target));
-    let icon = egui::IconData { rgba: appicon::rgba(taskbar, 64), width: 64, height: 64 };
-    let size = prefs.window_size.filter(|s| s[0] >= 800.0 && s[1] >= 460.0 && s[0] < 4000.0 && s[1] < 3000.0).unwrap_or([1000.0, 640.0]);
+    let lang = if prefs.ui_language == "en" {
+        i18n::Lang::En
+    } else {
+        i18n::Lang::Es
+    };
+    let (taskbar, _) = appicon::effective(
+        appicon::Style::from_key(&prefs.app_icon),
+        appicon::Target::from_key(&prefs.icon_target),
+    );
+    let icon = egui::IconData {
+        rgba: appicon::rgba(taskbar, 64),
+        width: 64,
+        height: 64,
+    };
+    let size = prefs
+        .window_size
+        .filter(|s| s[0] >= 800.0 && s[1] >= 460.0 && s[0] < 4000.0 && s[1] < 3000.0)
+        .unwrap_or([1000.0, 640.0]);
     // Solo para revisar la interfaz: COPIAR_SIZE="ancho,alto" (no se guarda).
-    let size = dev_var("COPIAR_SIZE").and_then(|v| { let (w, h) = v.split_once(',')?; Some([w.trim().parse().ok()?, h.trim().parse().ok()?]) }).unwrap_or(size);
-    let mut viewport = egui::ViewportBuilder::default().with_title(taskbar.label(lang)).with_inner_size(size);
+    let size = dev_var("COPIAR_SIZE")
+        .and_then(|v| {
+            let (w, h) = v.split_once(',')?;
+            Some([w.trim().parse().ok()?, h.trim().parse().ok()?])
+        })
+        .unwrap_or(size);
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(taskbar.label(lang))
+        .with_inner_size(size);
     if let Some(p) = prefs.window_pos.filter(|p| platform::on_screen(p[0], p[1])) {
         viewport = viewport.with_position(p);
     }
@@ -66,5 +87,9 @@ fn main() -> eframe::Result {
             .with_icon(Arc::new(icon)),
         ..Default::default()
     };
-    eframe::run_native(brand::NAME, options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+    eframe::run_native(
+        brand::NAME,
+        options,
+        Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
+    )
 }

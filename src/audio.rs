@@ -17,7 +17,10 @@ pub const VOICE_RMS: f32 = 0.01;
 const HANGOVER_CHUNKS: u32 = 9;
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// Resultado de la prueba de audio previa a la reunión.
@@ -102,7 +105,14 @@ pub fn hangover_chunks(silence_ms: u32) -> u32 {
 impl Resampler {
     /// Decide si un bloque de 100 ms se envía: respeta los silencios y avisa del fin del audio.
     fn emit_chunk(&mut self, samples: &[i16]) {
-        let energy: f32 = samples.iter().map(|&s| { let f = s as f32 / 32768.0; f * f }).sum::<f32>() / samples.len().max(1) as f32;
+        let energy: f32 = samples
+            .iter()
+            .map(|&s| {
+                let f = s as f32 / 32768.0;
+                f * f
+            })
+            .sum::<f32>()
+            / samples.len().max(1) as f32;
         let rms = energy.sqrt();
         let mut bytes = Vec::with_capacity(samples.len() * 2);
         for s in samples {
@@ -113,7 +123,11 @@ impl Resampler {
             self.recent.pop_front();
         }
         // Con un ruido constante de fondo el umbral sube (con tope), para que las frases sí terminen.
-        let noise = if self.recent.len() == NOISE_WINDOW { self.recent.iter().copied().fold(f32::MAX, f32::min) } else { 0.0 };
+        let noise = if self.recent.len() == NOISE_WINDOW {
+            self.recent.iter().copied().fold(f32::MAX, f32::min)
+        } else {
+            0.0
+        };
         if rms > VOICE_RMS.max((noise * 1.8).min(0.04)) {
             self.silent_chunks = 0;
             if !self.gate_open {
@@ -164,7 +178,7 @@ impl Resampler {
             let v = self.prev + (mono - self.prev) * self.pos;
             self.chunk.push((v.clamp(-1.0, 1.0) * 32767.0) as i16);
             if self.chunk.len() >= CHUNK_SAMPLES {
-                let block: Vec<i16> = self.chunk.drain(..).collect();
+                let block: Vec<i16> = std::mem::take(&mut self.chunk);
                 self.emit_chunk(&block);
             }
             self.pos += self.ratio;
@@ -198,13 +212,19 @@ impl Resampler {
 type Shared = Arc<std::sync::Mutex<(Resampler, std::time::Instant)>>;
 
 fn default_device_id() -> String {
-    cpal::default_host().default_output_device().and_then(|d| d.id().ok()).map(|id| id.to_string()).unwrap_or_default()
+    cpal::default_host()
+        .default_output_device()
+        .and_then(|d| d.id().ok())
+        .map(|id| id.to_string())
+        .unwrap_or_default()
 }
 
 /// Abre la captura del audio que suena por la salida predeterminada. `broken` avisa si el flujo muere.
 fn open_stream(shared: &Shared, broken: &Arc<AtomicBool>) -> Result<cpal::Stream, String> {
     let host = cpal::default_host();
-    let device = host.default_output_device().ok_or("no hay dispositivo de salida de audio")?;
+    let device = host
+        .default_output_device()
+        .ok_or("no hay dispositivo de salida de audio")?;
     let supported = device.default_output_config().map_err(|e| e.to_string())?;
     let format = supported.sample_format();
     let rate = supported.sample_rate() as f32;
@@ -230,9 +250,24 @@ fn open_stream(shared: &Shared, broken: &Arc<AtomicBool>) -> Result<cpal::Stream
     let feed = shared.clone();
     // En WASAPI, abrir un dispositivo de salida como entrada activa el modo loopback.
     let stream = match format {
-        SampleFormat::F32 => device.build_input_stream(config, move |d: &[f32], _| run(&feed, d, |s| s), err_fn, None),
-        SampleFormat::I16 => device.build_input_stream(config, move |d: &[i16], _| run(&feed, d, |s| s as f32 / 32768.0), err_fn, None),
-        SampleFormat::I32 => device.build_input_stream(config, move |d: &[i32], _| run(&feed, d, |s| s as f32 / 2_147_483_648.0), err_fn, None),
+        SampleFormat::F32 => device.build_input_stream(
+            config,
+            move |d: &[f32], _| run(&feed, d, |s| s),
+            err_fn,
+            None,
+        ),
+        SampleFormat::I16 => device.build_input_stream(
+            config,
+            move |d: &[i16], _| run(&feed, d, |s| s as f32 / 32768.0),
+            err_fn,
+            None,
+        ),
+        SampleFormat::I32 => device.build_input_stream(
+            config,
+            move |d: &[i32], _| run(&feed, d, |s| s as f32 / 2_147_483_648.0),
+            err_fn,
+            None,
+        ),
         other => return Err(format!("formato de audio no soportado: {other:?}")),
     }
     .map_err(|e| e.to_string())?;
@@ -255,7 +290,22 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
 
     std::thread::spawn(move || {
         use std::time::{Duration, Instant};
-        let rs = Resampler { channels: 2, ratio: 2.0, pos: 0.0, prev: 0.0, chunk: Vec::with_capacity(CHUNK_SAMPLES), tx, paused: paused_thread, level: level_thread, last_sound: last_sound_thread, gate_open: false, silent_chunks: 0, pre_roll: None, hangover, recent: Default::default() };
+        let rs = Resampler {
+            channels: 2,
+            ratio: 2.0,
+            pos: 0.0,
+            prev: 0.0,
+            chunk: Vec::with_capacity(CHUNK_SAMPLES),
+            tx,
+            paused: paused_thread,
+            level: level_thread,
+            last_sound: last_sound_thread,
+            gate_open: false,
+            silent_chunks: 0,
+            pre_roll: None,
+            hangover,
+            recent: Default::default(),
+        };
         // Compartido con el vigilante de silencios, con la hora del último dato recibido.
         let shared: Shared = Arc::new(std::sync::Mutex::new((rs, Instant::now())));
         let broken = Arc::new(AtomicBool::new(false));
@@ -293,7 +343,15 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
     });
 
     let problem = ready_rx.recv().unwrap_or_else(|e| Err(e.to_string())).err();
-    (Capture { stop, paused, level, last_sound }, problem)
+    (
+        Capture {
+            stop,
+            paused,
+            level,
+            last_sound,
+        },
+        problem,
+    )
 }
 
 #[cfg(test)]
@@ -303,7 +361,22 @@ mod tests {
     #[test]
     fn when_windows_stops_delivering_audio_the_sentence_is_still_closed() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut rs = Resampler { channels: 1, ratio: 1.0, pos: 0.0, prev: 0.0, chunk: Vec::new(), tx, paused: Default::default(), level: Default::default(), last_sound: Default::default(), gate_open: false, silent_chunks: 0, pre_roll: None, hangover: HANGOVER_CHUNKS, recent: Default::default() };
+        let mut rs = Resampler {
+            channels: 1,
+            ratio: 1.0,
+            pos: 0.0,
+            prev: 0.0,
+            chunk: Vec::new(),
+            tx,
+            paused: Default::default(),
+            level: Default::default(),
+            last_sound: Default::default(),
+            gate_open: false,
+            silent_chunks: 0,
+            pre_roll: None,
+            hangover: HANGOVER_CHUNKS,
+            recent: Default::default(),
+        };
         rs.emit_chunk(&[8000i16; CHUNK_SAMPLES]); // voz
         for _ in 0..HANGOVER_CHUNKS * 2 {
             rs.idle(); // ya no llega ningún dato
@@ -317,13 +390,32 @@ mod tests {
             }
         }
         assert_eq!(ends, 1, "se avisa del final una sola vez");
-        assert_eq!(audio, 1 + HANGOVER_CHUNKS as usize, "voz y el silencio de cola");
+        assert_eq!(
+            audio,
+            1 + HANGOVER_CHUNKS as usize,
+            "voz y el silencio de cola"
+        );
     }
 
     #[test]
     fn constant_background_noise_does_not_keep_the_sentence_open() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut rs = Resampler { channels: 1, ratio: 1.0, pos: 0.0, prev: 0.0, chunk: Vec::new(), tx, paused: Default::default(), level: Default::default(), last_sound: Default::default(), gate_open: false, silent_chunks: 0, pre_roll: None, hangover: hangover_chunks(2000), recent: Default::default() };
+        let mut rs = Resampler {
+            channels: 1,
+            ratio: 1.0,
+            pos: 0.0,
+            prev: 0.0,
+            chunk: Vec::new(),
+            tx,
+            paused: Default::default(),
+            level: Default::default(),
+            last_sound: Default::default(),
+            gate_open: false,
+            silent_chunks: 0,
+            pre_roll: None,
+            hangover: hangover_chunks(2000),
+            recent: Default::default(),
+        };
         let noise = [500i16; CHUNK_SAMPLES]; // RMS 0.015: por encima del umbral fijo
         for _ in 0..NOISE_WINDOW {
             rs.emit_chunk(&noise);
@@ -333,7 +425,9 @@ mod tests {
             rs.emit_chunk(&noise);
         }
         assert!(!rs.gate_open);
-        let ends = std::iter::from_fn(|| rx.try_recv().ok()).filter(|c| matches!(c, Cmd::AudioEnd)).count();
+        let ends = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|c| matches!(c, Cmd::AudioEnd))
+            .count();
         assert!(ends >= 1);
         assert_eq!(hangover_chunks(2000), 23);
         assert_eq!(hangover_chunks(500), HANGOVER_CHUNKS);
@@ -370,7 +464,10 @@ mod tests {
         assert_eq!(check_level(0.0), AudioCheck::Silent);
     }
 
-    fn resampler(channels: usize, rate: f32) -> (Resampler, tokio::sync::mpsc::UnboundedReceiver<Cmd>) {
+    fn resampler(
+        channels: usize,
+        rate: f32,
+    ) -> (Resampler, tokio::sync::mpsc::UnboundedReceiver<Cmd>) {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let r = Resampler {
             channels,
@@ -396,7 +493,9 @@ mod tests {
         let (mut r, mut rx) = resampler(2, 48_000.0);
         let frames = vec![0.5f32; 2 * 4_800]; // 100 ms estéreo a 48 kHz con voz
         r.process(&frames, |s| s);
-        let Cmd::Audio(bytes) = rx.try_recv().expect("debe salir un bloque") else { panic!("se esperaba audio") };
+        let Cmd::Audio(bytes) = rx.try_recv().expect("debe salir un bloque") else {
+            panic!("se esperaba audio")
+        };
         assert_eq!(bytes.len(), CHUNK_SAMPLES * 2); // 2400 muestras de 16 bits
         assert!(rx.try_recv().is_err());
     }

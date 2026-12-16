@@ -30,9 +30,17 @@ pub fn save(list: &[Attachment]) {
 
 /// Lee un archivo y devuelve su texto. Admite PDF, DOCX y cualquier archivo de texto (MD, TXT, CSV, JSON...).
 pub fn add_from_path(path: &Path) -> Result<Attachment, String> {
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "archivo".into());
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let bytes = std::fs::metadata(path).map(|m| m.len()).map_err(|e| e.to_string())?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "archivo".into());
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let bytes = std::fs::metadata(path)
+        .map(|m| m.len())
+        .map_err(|e| e.to_string())?;
     if bytes > MAX_FILE_BYTES {
         return Err("el archivo es demasiado grande (máximo 30 MB)".into());
     }
@@ -50,7 +58,8 @@ pub fn add_from_path(path: &Path) -> Result<Attachment, String> {
 
 fn text_file(path: &Path) -> Result<String, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    String::from_utf8(data).map_err(|_| "formato no soportado (no es un archivo de texto, PDF ni DOCX)".to_string())
+    String::from_utf8(data)
+        .map_err(|_| "formato no soportado (no es un archivo de texto, PDF ni DOCX)".to_string())
 }
 
 fn pdf_text(path: &Path) -> Result<String, String> {
@@ -66,8 +75,15 @@ fn docx_text(path: &Path) -> Result<String, String> {
     let mut zip = zip::ZipArchive::new(f).map_err(|_| "no es un DOCX válido".to_string())?;
     let mut xml = String::new();
     // Se limita lo que se descomprime: un DOCX malicioso podría ocupar gigas.
-    zip.by_name("word/document.xml").map_err(|_| "no es un DOCX válido".to_string())?.take(MAX_FILE_BYTES).read_to_string(&mut xml).map_err(|e| e.to_string())?;
-    let xml = xml.replace("</w:p>", "\n").replace("<w:tab/>", "\t").replace("<w:br/>", "\n");
+    zip.by_name("word/document.xml")
+        .map_err(|_| "no es un DOCX válido".to_string())?
+        .take(MAX_FILE_BYTES)
+        .read_to_string(&mut xml)
+        .map_err(|e| e.to_string())?;
+    let xml = xml
+        .replace("</w:p>", "\n")
+        .replace("<w:tab/>", "\t")
+        .replace("<w:br/>", "\n");
     let mut out = String::with_capacity(xml.len() / 2);
     let mut in_tag = false;
     for c in xml.chars() {
@@ -78,7 +94,12 @@ fn docx_text(path: &Path) -> Result<String, String> {
             _ => {}
         }
     }
-    Ok(out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'"))
+    Ok(out
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'"))
 }
 
 pub fn total_chars(list: &[Attachment]) -> usize {
@@ -135,7 +156,14 @@ mod tests {
 
     #[test]
     fn damaged_documents_are_rejected_without_closing_the_app() {
-        for (name, data) in [("roto.pdf", &b"%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj garbage"[..]), ("vacio.pdf", b""), ("roto.docx", b"PK\x03\x04 nada")] {
+        for (name, data) in [
+            (
+                "roto.pdf",
+                &b"%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj garbage"[..],
+            ),
+            ("vacio.pdf", b""),
+            ("roto.docx", b"PK\x03\x04 nada"),
+        ] {
             let p = temp(name);
             std::fs::write(&p, data).unwrap();
             assert!(add_from_path(&p).is_err(), "{name}");
@@ -147,17 +175,33 @@ mod tests {
         let p = temp("doc.docx");
         let f = std::fs::File::create(&p).unwrap();
         let mut z = zip::ZipWriter::new(f);
-        z.start_file("word/document.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        z.start_file(
+            "word/document.xml",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
         z.write_all(b"<w:document><w:body><w:p><w:r><w:t>Primera &amp; l\xc3\xadnea</w:t></w:r></w:p><w:p><w:r><w:t>Segunda</w:t></w:r></w:p></w:body></w:document>").unwrap();
         z.finish().unwrap();
         let a = add_from_path(&p).unwrap();
-        assert!(a.text.contains("Primera & línea") && a.text.contains("Segunda"), "texto: {}", a.text);
+        assert!(
+            a.text.contains("Primera & línea") && a.text.contains("Segunda"),
+            "texto: {}",
+            a.text
+        );
     }
 
     #[test]
     fn prompt_section_respects_the_budget() {
-        let big = Attachment { name: "grande.txt".into(), text: "x".repeat(BUDGET_CHARS + 5000), ..Default::default() };
-        let other = Attachment { name: "otro.txt".into(), text: "no debe entrar".into(), ..Default::default() };
+        let big = Attachment {
+            name: "grande.txt".into(),
+            text: "x".repeat(BUDGET_CHARS + 5000),
+            ..Default::default()
+        };
+        let other = Attachment {
+            name: "otro.txt".into(),
+            text: "no debe entrar".into(),
+            ..Default::default()
+        };
         let s = prompt_section(&[big, other]);
         assert!(s.contains("grande.txt") && !s.contains("no debe entrar"));
         assert!(s.chars().count() < BUDGET_CHARS + 500);

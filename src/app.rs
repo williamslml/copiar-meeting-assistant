@@ -1,7 +1,7 @@
 use crate::{
-    appicon, attachments, bench,
-    vision::{self, ScreenMode},
+    appicon, attachments,
     audio::{self, Capture},
+    bench,
     core::{Action, Emitter, Ev, SharedHeard},
     gemini::{self, Cmd, Session, SessionParams},
     i18n::Lang,
@@ -10,16 +10,20 @@ use crate::{
     platform, profiles, prompts, screen, store,
     theme::{self, Palette},
     tray,
+    vision::{self, ScreenMode},
 };
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
-use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use futures_util::StreamExt;
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tray_icon::{menu::{MenuEvent, MenuId}, MouseButton, MouseButtonState, TrayIcon, TrayIconEvent};
+use tray_icon::{
+    menu::{MenuEvent, MenuId},
+    MouseButton, MouseButtonState, TrayIcon, TrayIconEvent,
+};
 
 pub const SIDEBAR_W: f32 = 200.0;
 /// Alto de la cabecera (icono a la izquierda, minimizar y cerrar a la derecha).
@@ -161,7 +165,11 @@ impl App {
         let creds = store::load_credentials();
         let prefs = store::load_prefs();
         let keybinds = store::load_keybinds();
-        let lang = if prefs.ui_language == "en" { Lang::En } else { Lang::Es };
+        let lang = if prefs.ui_language == "en" {
+            Lang::En
+        } else {
+            Lang::Es
+        };
         let pal = theme::palette(&prefs.theme);
         crate::ui::setup(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx, &pal);
@@ -169,8 +177,15 @@ impl App {
 
         let (tx, rx) = channel();
         let em = Emitter::new(tx, cc.egui_ctx.clone());
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
-        let (_, tray_style) = appicon::effective(appicon::Style::from_key(&prefs.app_icon), appicon::Target::from_key(&prefs.icon_target));
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let (_, tray_style) = appicon::effective(
+            appicon::Style::from_key(&prefs.app_icon),
+            appicon::Target::from_key(&prefs.icon_target),
+        );
         let (tray, quit_id) = tray::create(lang, tray_style);
 
         spawn_tray_listener(quit_id.clone(), cc.egui_ctx.clone(), em.clone());
@@ -275,13 +290,39 @@ impl App {
         }
         if crate::dev_var("COPIAR_CONNECTED").is_some() {
             app.test = TestState::Ok;
-            app.models = vec!["modelo-de-ejemplo-a".into(), "modelo-de-ejemplo-b".into(), "modelo-de-ejemplo-c".into()];
+            app.models = vec![
+                "modelo-de-ejemplo-a".into(),
+                "modelo-de-ejemplo-b".into(),
+                "modelo-de-ejemplo-c".into(),
+            ];
             app.config.gemini_live_model = app.models[0].clone();
             if let Some(done) = crate::dev_var("COPIAR_PREP") {
                 app.evaluating = Some((done.parse().unwrap_or(0), 12));
             }
-            let sample = |m: &str, correct, hears, sees, ms, error: &str| bench::Eval { model: m.into(), version: bench::TEST_VERSION, compatible: error.is_empty(), correct, total: 4, hears, sees, latency_ms: ms, error: error.into(), replies: Vec::new() };
-            app.evals = vec![sample("modelo-de-ejemplo-a", 4, true, true, 850, ""), sample("modelo-de-ejemplo-b", 3, true, true, 1400, ""), sample("modelo-de-ejemplo-c", 0, false, false, 0, "el modelo no admite respuestas de audio")];
+            let sample = |m: &str, correct, hears, sees, ms, error: &str| bench::Eval {
+                model: m.into(),
+                version: bench::TEST_VERSION,
+                compatible: error.is_empty(),
+                correct,
+                total: 4,
+                hears,
+                sees,
+                latency_ms: ms,
+                error: error.into(),
+                replies: Vec::new(),
+            };
+            app.evals = vec![
+                sample("modelo-de-ejemplo-a", 4, true, true, 850, ""),
+                sample("modelo-de-ejemplo-b", 3, true, true, 1400, ""),
+                sample(
+                    "modelo-de-ejemplo-c",
+                    0,
+                    false,
+                    false,
+                    0,
+                    "el modelo no admite respuestas de audio",
+                ),
+            ];
         }
         if let Some(st) = crate::dev_var("COPIAR_STEP") {
             app.step = st.parse().unwrap_or(0);
@@ -346,22 +387,37 @@ impl App {
 
     pub fn set_lang(&mut self, lang: Lang) {
         self.lang = lang;
-        self.prefs.ui_language = if lang == Lang::En { "en".into() } else { "es".into() };
+        self.prefs.ui_language = if lang == Lang::En {
+            "en".into()
+        } else {
+            "es".into()
+        };
         self.save_prefs();
         self.icons_dirty = true; // el nombre de la ventana cambia con el idioma
     }
 
     /// Aplica el icono y el nombre elegidos a la barra de tareas y a la bandeja.
     pub fn apply_icons(&mut self, ctx: &egui::Context) {
-        let (taskbar, tray) = appicon::effective(appicon::Style::from_key(&self.prefs.app_icon), appicon::Target::from_key(&self.prefs.icon_target));
+        let (taskbar, tray) = appicon::effective(
+            appicon::Style::from_key(&self.prefs.app_icon),
+            appicon::Target::from_key(&self.prefs.icon_target),
+        );
         let big = appicon::rgba(taskbar, 64);
         let small = appicon::rgba(taskbar, 32);
         if !platform::set_window_icon((&big, 64), (&small, 32)) {
             self.icons_dirty = true; // la ventana aún no está lista: se reintenta en el siguiente fotograma
             ctx.request_repaint();
         }
-        ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(egui::IconData { rgba: big, width: 64, height: 64 }))));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(taskbar.label(self.lang).to_string()));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(
+            egui::IconData {
+                rgba: big,
+                width: 64,
+                height: 64,
+            },
+        ))));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(
+            taskbar.label(self.lang).to_string(),
+        ));
         let _ = self.tray.set_icon(Some(tray::icon_for(tray)));
         let _ = self.tray.set_tooltip(Some(tray.label(self.lang)));
     }
@@ -379,7 +435,9 @@ impl App {
         }
         let mut failed = false;
         for (name, combo) in &self.keybinds {
-            let (Some(action), Some(hk)) = (Action::from_key(name), keys::parse(combo)) else { continue };
+            let (Some(action), Some(hk)) = (Action::from_key(name), keys::parse(combo)) else {
+                continue;
+            };
             if self.hotkeys.register(hk).is_ok() {
                 map.insert(hk.id(), action);
                 self.registered.push(hk);
@@ -400,7 +458,11 @@ impl App {
         if let Some(live) = &self.live {
             live.session.set_realtime(self.prefs.realtime);
         }
-        let msg = if self.prefs.realtime { self.lang.tr("Automatic answers on") } else { self.lang.tr("Automatic answers off") };
+        let msg = if self.prefs.realtime {
+            self.lang.tr("Automatic answers on")
+        } else {
+            self.lang.tr("Automatic answers off")
+        };
         self.show_toast(msg);
     }
 
@@ -472,7 +534,8 @@ impl App {
     /// Usa el mejor modelo según las pruebas, salvo que el usuario haya elegido otro que siga sirviendo.
     fn apply_recommendation(&mut self) {
         let current = &self.config.gemini_live_model;
-        let still_valid = bench::usable(&self.evals, &self.models).contains(current) || bench::pending(&self.evals, &self.models).contains(current);
+        let still_valid = bench::usable(&self.evals, &self.models).contains(current)
+            || bench::pending(&self.evals, &self.models).contains(current);
         if self.config.model_chosen_by_user && still_valid {
             return;
         }
@@ -487,7 +550,12 @@ impl App {
 
     /// Reglas de estilo elegidas en el paso 1 (tipo, idioma, tono y nivel).
     fn style_rules(&self) -> String {
-        prompts::style_rules(&self.prefs.reply_length, prompts::answer_language(&self.prefs.selected_language, &self.prefs.answer_language), &self.prefs.tone, &self.prefs.level)
+        prompts::style_rules(
+            &self.prefs.reply_length,
+            prompts::answer_language(&self.prefs.selected_language, &self.prefs.answer_language),
+            &self.prefs.tone,
+            &self.prefs.level,
+        )
     }
 
     // ---------- Prueba de audio ----------
@@ -501,7 +569,12 @@ impl App {
             capture.stop();
             self.audio_result = Some(audio::AudioCheck::NoDevice);
         } else {
-            self.audio_test = Some(AudioTest { capture, rx, started: Instant::now(), peak: 0.0 });
+            self.audio_test = Some(AudioTest {
+                capture,
+                rx,
+                started: Instant::now(),
+                peak: 0.0,
+            });
         }
     }
 
@@ -514,7 +587,9 @@ impl App {
 
     fn tick_audio_test(&mut self, ctx: &egui::Context) {
         let on_screen = self.view == View::Home && self.step == 0;
-        let Some(t) = &mut self.audio_test else { return };
+        let Some(t) = &mut self.audio_test else {
+            return;
+        };
         while t.rx.try_recv().is_ok() {} // el audio se descarta: solo interesa el nivel
         t.peak = t.peak.max(t.capture.level());
         if !on_screen || t.started.elapsed() > Duration::from_secs(10) {
@@ -530,7 +605,12 @@ impl App {
         for p in paths {
             match attachments::add_from_path(&p) {
                 Ok(a) => self.attachments.push(a),
-                Err(e) => errors.push(format!("{}: {e}", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())),
+                Err(e) => errors.push(format!(
+                    "{}: {e}",
+                    p.file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default()
+                )),
             }
         }
         attachments::save(&self.attachments);
@@ -556,7 +636,10 @@ impl App {
             task.abort();
             self.evaluating = None;
         }
-        let em = self.em.for_session(self.session_no.clone(), self.session_no.load(Ordering::SeqCst));
+        let em = self.em.for_session(
+            self.session_no.clone(),
+            self.session_no.load(Ordering::SeqCst),
+        );
         let saving = self.prefs.saving_mode;
         let params = SessionParams {
             base_url: gemini::live_base(),
@@ -571,16 +654,32 @@ impl App {
         self.stop_audio_test();
         let heard_log = SharedHeard::default();
         self.heard_log = heard_log.clone();
-        let session = Session::start(self.rt.handle(), em.clone(), params, self.prefs.realtime, heard_log.clone());
+        let session = Session::start(
+            self.rt.handle(),
+            em.clone(),
+            params,
+            self.prefs.realtime,
+            heard_log.clone(),
+        );
         self.status = "Connecting...".into();
         let (capture, problem) = audio::start(session.sender(), self.prefs.reply_delay_ms);
         if problem.is_some() {
             self.show_toast(self.lang.tr("Could not open the audio output; retrying"));
         }
         // Vigila la pantalla y envía fotogramas a la sesión cuando conviene (según el modo elegido).
-        self.screen_mode.store(ScreenMode::from_pref(&self.prefs.screen_mode).to_u8(), std::sync::atomic::Ordering::Relaxed);
+        self.screen_mode.store(
+            ScreenMode::from_pref(&self.prefs.screen_mode).to_u8(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let paused = capture.paused_handle();
-        self.rt.spawn(vision::run(session.sender(), heard_log, self.screen_mode.clone(), paused, em, saving));
+        self.rt.spawn(vision::run(
+            session.sender(),
+            heard_log,
+            self.screen_mode.clone(),
+            paused,
+            em,
+            saving,
+        ));
         let id = store::now_ms();
         let s = store::Session {
             session_id: id.to_string(),
@@ -598,7 +697,11 @@ impl App {
         self.heard.clear();
         self.cur = 0;
         self.analyzing = false;
-        self.live = Some(Live { session, capture: Some(capture), started: Instant::now() });
+        self.live = Some(Live {
+            session,
+            capture: Some(capture),
+            started: Instant::now(),
+        });
         self.view = View::Assistant;
         self.register_hotkeys();
     }
@@ -616,7 +719,11 @@ impl App {
         self.analyzing = false;
         self.heard.clear();
         self.status = "Listening...".into();
-        self.questions.push(if es { "Cuéntame sobre tu experiencia con proyectos en la nube.".into() } else { "Tell me about your experience with cloud projects.".into() });
+        self.questions.push(if es {
+            "Cuéntame sobre tu experiencia con proyectos en la nube.".into()
+        } else {
+            "Tell me about your experience with cloud projects.".into()
+        });
         self.responses.push(if es {
             "**Resumen breve**\n\n- Trabajé 4 años migrando aplicaciones a la nube\n- Reduje los costos de infraestructura en un **30 %**\n- Lideré un equipo de 5 personas\n\nPuedo dar un ejemplo concreto si lo desean.".into()
         } else {
@@ -627,7 +734,11 @@ impl App {
 
     fn simulated_reply(&mut self, what: &str) {
         let es = self.lang == Lang::Es;
-        let text = if es { format!("**Respuesta simulada**\n\nAquí aparecería la respuesta a «{what}».") } else { format!("**Simulated reply**\n\nThe answer to “{what}” would appear here.") };
+        let text = if es {
+            format!("**Respuesta simulada**\n\nAquí aparecería la respuesta a «{what}».")
+        } else {
+            format!("**Simulated reply**\n\nThe answer to “{what}” would appear here.")
+        };
         self.questions.push(what.to_string());
         self.responses.push(text);
         self.cur = self.responses.len() - 1;
@@ -669,8 +780,13 @@ impl App {
         if self.analyzing && !self.simulating {
             return;
         }
-        let label = if self.lang == Lang::Es { "Pantalla" } else { "Screen" };
-        let prompt = prompts::screenshot_request(&self.prefs.selected_language, &self.prefs.answer_language);
+        let label = if self.lang == Lang::Es {
+            "Pantalla"
+        } else {
+            "Screen"
+        };
+        let prompt =
+            prompts::screenshot_request(&self.prefs.selected_language, &self.prefs.answer_language);
         self.ask(label, prompt, true);
     }
 
@@ -683,7 +799,11 @@ impl App {
         }
         let Some(live) = &self.live else { return };
         let mode = ScreenMode::from_pref(&self.prefs.screen_mode);
-        let recent = self.heard_log.lock().map(|h| h.recent(30)).unwrap_or_default();
+        let recent = self
+            .heard_log
+            .lock()
+            .map(|h| h.recent(30))
+            .unwrap_or_default();
         let want_screen = vision::wants_screen(mode, force_screen, &prompt, &recent);
         self.heard = label.to_string();
         self.status = "Message sent...".into();
@@ -698,14 +818,19 @@ impl App {
             let em = self.session_emitter();
             self.rt.spawn(async move {
                 if want_screen {
-                    if let Ok(Ok(shot)) = tokio::task::spawn_blocking(|| screen::capture(1024, 65)).await {
+                    if let Ok(Ok(shot)) =
+                        tokio::task::spawn_blocking(|| screen::capture(1024, 65)).await
+                    {
                         let _ = tx.send(Cmd::Frame(shot.jpeg_b64));
                         em.emit(Ev::FrameSent);
                         tokio::time::sleep(gemini::FRAME_SETTLE).await;
                     }
                     // Si no se pudo capturar, se responde solo con el audio.
                 }
-                let _ = tx.send(Cmd::Text { label: shown, text: prompt });
+                let _ = tx.send(Cmd::Text {
+                    label: shown,
+                    text: prompt,
+                });
             });
         } else {
             // Respaldo: la sesión se está reconectando. Se responde por HTTP con lo oído (y la pantalla si hace falta).
@@ -722,24 +847,59 @@ impl App {
         // El modelo sale de la lista de Google; sin ella no se inventa ninguno.
         let Some(model) = self.vision_model.clone() else {
             self.analyzing = false;
-            let msg = self.lang.tr("No model available. Test the connection again.").to_string();
+            let msg = self
+                .lang
+                .tr("No model available. Test the connection again.")
+                .to_string();
             self.add_response(crate::core::next_id(), msg);
             return;
         };
         let system = self.system_prompt(false);
-        let transcript = self.heard_log.lock().map(|h| h.transcript(4000)).unwrap_or_default();
-        let full = if transcript.is_empty() { prompt.clone() } else { format!("{prompt}\n\nWhat has been said in the conversation recently:\n{transcript}") };
+        let transcript = self
+            .heard_log
+            .lock()
+            .map(|h| h.transcript(4000))
+            .unwrap_or_default();
+        let full = if transcript.is_empty() {
+            prompt.clone()
+        } else {
+            format!("{prompt}\n\nWhat has been said in the conversation recently:\n{transcript}")
+        };
         let label = label.to_string();
         let others = self.vision_models.clone();
         let id = crate::core::next_id();
         self.rt.spawn(async move {
-            let image = if with_screen { tokio::task::spawn_blocking(move || screen::capture_jpeg_b64(&quality)).await.ok().and_then(|r| r.ok()) } else { None };
+            let image = if with_screen {
+                tokio::task::spawn_blocking(move || screen::capture_jpeg_b64(&quality))
+                    .await
+                    .ok()
+                    .and_then(|r| r.ok())
+            } else {
+                None
+            };
             // Si un modelo está saturado o sin cuota, se prueba el siguiente (hasta tres).
             let mut failure = String::new();
-            for model in std::iter::once(model.clone()).chain(others.into_iter().filter(|m| *m != model)).take(3) {
-                match gemini::analyze_image(&key, &model, image.clone(), Some(&system), &full, id, &em).await {
+            for model in std::iter::once(model.clone())
+                .chain(others.into_iter().filter(|m| *m != model))
+                .take(3)
+            {
+                match gemini::analyze_image(
+                    &key,
+                    &model,
+                    image.clone(),
+                    Some(&system),
+                    &full,
+                    id,
+                    &em,
+                )
+                .await
+                {
                     Ok(text) => {
-                        em.emit(Ev::ScreenAnalysis { prompt: label.clone(), response: text, model });
+                        em.emit(Ev::ScreenAnalysis {
+                            prompt: label.clone(),
+                            response: text,
+                            model,
+                        });
                         failure.clear();
                         break;
                     }
@@ -753,7 +913,10 @@ impl App {
                 }
             }
             if !failure.is_empty() {
-                em.emit(Ev::Response { id, text: format!("Error: {failure}") });
+                em.emit(Ev::Response {
+                    id,
+                    text: format!("Error: {failure}"),
+                });
             }
             em.emit(Ev::AnalysisDone);
         });
@@ -761,8 +924,17 @@ impl App {
 
     /// Instrucciones completas para el modelo: perfil, contexto del usuario, adjuntos, ahorro y estilo.
     fn system_prompt(&self, search: bool) -> String {
-        let context = format!("{}{}", self.prefs.custom_prompt, attachments::prompt_section(&self.attachments));
-        let mut prompt = profiles::system_prompt(&self.profiles, &self.prefs.selected_profile, &context, search);
+        let context = format!(
+            "{}{}",
+            self.prefs.custom_prompt,
+            attachments::prompt_section(&self.attachments)
+        );
+        let mut prompt = profiles::system_prompt(
+            &self.profiles,
+            &self.prefs.selected_profile,
+            &context,
+            search,
+        );
         if self.prefs.saving_mode {
             prompt = prompts::without_examples(&prompt);
         }
@@ -771,7 +943,10 @@ impl App {
     }
 
     fn session_emitter(&self) -> Emitter {
-        self.em.for_session(self.session_no.clone(), self.session_no.load(Ordering::SeqCst))
+        self.em.for_session(
+            self.session_no.clone(),
+            self.session_no.load(Ordering::SeqCst),
+        )
     }
 
     /// Borra los datos del disco y también todo lo que había en memoria, para que nada se vuelva a escribir.
@@ -781,13 +956,20 @@ impl App {
         }
         self.end_session();
         if !store::clear_all() {
-            self.show_toast(self.lang.tr("Some files are in use and could not be deleted"));
+            self.show_toast(
+                self.lang
+                    .tr("Some files are in use and could not be deleted"),
+            );
         }
         self.config = store::load_config();
         self.creds = store::load_credentials();
         self.prefs = store::load_prefs();
         self.keybinds = store::load_keybinds();
-        self.lang = if self.prefs.ui_language == "en" { Lang::En } else { Lang::Es };
+        self.lang = if self.prefs.ui_language == "en" {
+            Lang::En
+        } else {
+            Lang::Es
+        };
         self.sessions.clear();
         self.selected_session = None;
         self.profiles.clear();
@@ -831,7 +1013,8 @@ impl App {
     pub fn set_screen_mode(&mut self, mode: ScreenMode) {
         self.prefs.screen_mode = mode.as_pref().to_string();
         store::save_prefs(&self.prefs);
-        self.screen_mode.store(mode.to_u8(), std::sync::atomic::Ordering::Relaxed);
+        self.screen_mode
+            .store(mode.to_u8(), std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Actualiza la respuesta con ese identificador o agrega una nueva.
@@ -871,17 +1054,33 @@ impl App {
                 self.click_through = false;
                 platform::show_window();
             }
-            Ev::Turn { transcription, response } => {
+            Ev::Turn {
+                transcription,
+                response,
+            } => {
                 if let Some(s) = &mut self.current_session {
-                    s.conversation_history.push(store::Turn { timestamp: store::now_ms(), transcription: transcription.trim().into(), ai_response: response.trim().into() });
+                    s.conversation_history.push(store::Turn {
+                        timestamp: store::now_ms(),
+                        transcription: transcription.trim().into(),
+                        ai_response: response.trim().into(),
+                    });
                     s.last_updated = store::now_ms();
                     store::save_session(s);
                 }
             }
-            Ev::ScreenAnalysis { prompt, response, model } => {
+            Ev::ScreenAnalysis {
+                prompt,
+                response,
+                model,
+            } => {
                 self.vision_model = Some(model.clone()); // el que funcionó va primero la próxima vez
                 if let Some(s) = &mut self.current_session {
-                    s.screen_analysis_history.push(store::ScreenAnalysis { timestamp: store::now_ms(), prompt, response: response.trim().into(), model });
+                    s.screen_analysis_history.push(store::ScreenAnalysis {
+                        timestamp: store::now_ms(),
+                        prompt,
+                        response: response.trim().into(),
+                        model,
+                    });
                     s.last_updated = store::now_ms();
                     store::save_session(s);
                 }
@@ -905,7 +1104,11 @@ impl App {
             Ev::Heard(t) => self.heard = t,
             Ev::Models { key, .. } if key != self.creds.api_key.trim() => {} // respuesta de una clave anterior
             // Sin conexión y con la lista de la última vez: se conserva y solo se avisa.
-            Ev::Models { found: Err(e), .. } if gemini::is_transient(&e) && !self.models.is_empty() && self.test != TestState::Testing => {
+            Ev::Models { found: Err(e), .. }
+                if gemini::is_transient(&e)
+                    && !self.models.is_empty()
+                    && self.test != TestState::Testing =>
+            {
                 self.show_toast(self.lang.tr("No connection to check your key"));
             }
             Ev::Models { found: r, .. } => match r {
@@ -915,7 +1118,9 @@ impl App {
                     self.vision_model = gemini::pick_vision_model(&found.vision);
                     self.vision_models = gemini::vision_candidates(&found.vision);
                     if !list.contains(&self.config.gemini_live_model) {
-                        if let Some(rec) = bench::best(&self.evals, &list).or_else(|| gemini::provisional_model(&list)) {
+                        if let Some(rec) = bench::best(&self.evals, &list)
+                            .or_else(|| gemini::provisional_model(&list))
+                        {
                             self.config.gemini_live_model = rec;
                             self.config.model_chosen_by_user = false;
                             store::save_config(&self.config);
@@ -925,7 +1130,11 @@ impl App {
                     self.test = TestState::Ok;
                     self.evaluate_models(); // solo los que aún no se han probado
                 }
-                Ok(_) => self.test = TestState::Err("No hay modelos compatibles con Gemini Live para esta clave".into()),
+                Ok(_) => {
+                    self.test = TestState::Err(
+                        "No hay modelos compatibles con Gemini Live para esta clave".into(),
+                    )
+                }
                 Err(e) => {
                     // Si la clave dejó de valer se olvida la lista; un fallo de red no la borra.
                     if !bench::is_transient(&e) {
@@ -936,7 +1145,13 @@ impl App {
                 }
             },
             Ev::ReconnectFailed(reason) => {
-                let text = if reason == "quota" { self.lang.tr("Gemini quota exhausted. Try again later or choose another model.") } else { self.lang.tr("The connection was lost. Start the session again.") };
+                let text = if reason == "quota" {
+                    self.lang
+                        .tr("Gemini quota exhausted. Try again later or choose another model.")
+                } else {
+                    self.lang
+                        .tr("The connection was lost. Start the session again.")
+                };
                 self.add_response(crate::core::next_id(), text.to_string());
             }
             Ev::Shortcut(a) => self.handle_action(ctx, a),
@@ -944,11 +1159,17 @@ impl App {
     }
 
     fn handle_action(&mut self, ctx: &egui::Context, a: Action) {
-        let step = ctx.input(|i| i.viewport().monitor_size).map(|s| s.x.min(s.y) * 0.1).unwrap_or(80.0);
+        let step = ctx
+            .input(|i| i.viewport().monitor_size)
+            .map(|s| s.x.min(s.y) * 0.1)
+            .unwrap_or(80.0);
         let pos = ctx.input(|i| i.viewport().outer_rect).map(|r| r.min);
         let mv = |dx: f32, dy: f32| {
             if let Some(p) = pos {
-                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(p.x + dx, p.y + dy)));
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(
+                    p.x + dx,
+                    p.y + dy,
+                )));
             }
         };
         match a {
@@ -990,7 +1211,12 @@ fn spawn_tray_listener(quit_id: MenuId, ctx: egui::Context, em: Emitter) {
     std::thread::spawn(move || {
         let rx = TrayIconEvent::receiver();
         while let Ok(ev) = rx.recv() {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = ev
+            {
                 platform::show_window();
                 em.emit(Ev::ClickThroughOff);
                 ctx.request_repaint();
@@ -1045,7 +1271,11 @@ impl eframe::App for App {
         if self.live.is_some() || self.simulating {
             ctx.request_repaint_after(Duration::from_millis(120)); // temporizador y medidor de audio
         }
-        if self.analyzing && self.analyze_started.map_or(false, |t| t.elapsed() > Duration::from_secs(40)) {
+        if self.analyzing
+            && self
+                .analyze_started
+                .is_some_and(|t| t.elapsed() > Duration::from_secs(40))
+        {
             self.analyzing = false; // por si la respuesta no llega
         }
         if std::mem::take(&mut self.icons_dirty) {
@@ -1075,13 +1305,26 @@ impl eframe::App for App {
         let radius = if maximized { 0.0 } else { 10.0 };
 
         ui.painter().rect_filled(full, radius, self.pal.bg);
-        ui.painter().rect_stroke(full, radius, Stroke::new(1.0, self.pal.border), StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            full,
+            radius,
+            Stroke::new(1.0, self.pal.border),
+            StrokeKind::Inside,
+        );
 
         // En la sesión se puede mover la ventana arrastrando desde cualquier zona libre;
         // en las demás pantallas, desde la barra superior.
         let bar = Rect::from_min_size(full.min, Vec2::new(full.width(), TOP_BAR_H));
-        let drag_zone = if self.is_live() && !self.onboarding() { full } else { bar };
-        let drag = ui.interact(drag_zone, ui.make_persistent_id("top_bar"), Sense::click_and_drag());
+        let drag_zone = if self.is_live() && !self.onboarding() {
+            full
+        } else {
+            bar
+        };
+        let drag = ui.interact(
+            drag_zone,
+            ui.make_persistent_id("top_bar"),
+            Sense::click_and_drag(),
+        );
         if drag.drag_started() {
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
@@ -1093,12 +1336,26 @@ impl eframe::App for App {
             self.live_ui(ui, &ctx, full);
         } else {
             let header = Rect::from_min_size(full.min, Vec2::new(full.width(), TOP_BAR_H));
-            let sidebar = Rect::from_min_max(Pos2::new(full.min.x, header.max.y), Pos2::new(full.min.x + SIDEBAR_W, full.max.y));
-            ui.painter().line_segment([Pos2::new(sidebar.max.x, sidebar.min.y), Pos2::new(sidebar.max.x, sidebar.max.y)], Stroke::new(1.0, self.pal.border));
+            let sidebar = Rect::from_min_max(
+                Pos2::new(full.min.x, header.max.y),
+                Pos2::new(full.min.x + SIDEBAR_W, full.max.y),
+            );
+            ui.painter().line_segment(
+                [
+                    Pos2::new(sidebar.max.x, sidebar.min.y),
+                    Pos2::new(sidebar.max.x, sidebar.max.y),
+                ],
+                Stroke::new(1.0, self.pal.border),
+            );
             self.sidebar_ui(ui, sidebar);
             self.header_ui(ui, &ctx, header);
-            let body = Rect::from_min_max(Pos2::new(sidebar.max.x + 28.0, header.max.y + 14.0), Pos2::new(full.max.x - 28.0, full.max.y - 20.0));
-            ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| self.main_view_ui(ui, &ctx));
+            let body = Rect::from_min_max(
+                Pos2::new(sidebar.max.x + 28.0, header.max.y + 14.0),
+                Pos2::new(full.max.x - 28.0, full.max.y - 20.0),
+            );
+            ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+                self.main_view_ui(ui, &ctx)
+            });
         }
 
         self.draw_toast(ui, full);
@@ -1124,7 +1381,10 @@ impl App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(420.0, 260.0)));
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(560.0, 420.0)));
                 if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new((m.x - 590.0).max(0.0), 40.0)));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(
+                        (m.x - 590.0).max(0.0),
+                        40.0,
+                    )));
                 }
             } else {
                 ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(800.0, 460.0)));
@@ -1193,29 +1453,61 @@ impl App {
         ui.ctx().request_repaint_after(Duration::from_millis(60));
         let alpha = ((1.8 - age) / 0.4).clamp(0.0, 1.0);
         let font = egui::FontId::proportional(13.0);
-        let g = ui.painter().layout_no_wrap(msg.clone(), font, self.pal.text);
+        let g = ui
+            .painter()
+            .layout_no_wrap(msg.clone(), font, self.pal.text);
         let size = Vec2::new(g.size().x + 32.0, 34.0);
         let rect = Rect::from_center_size(Pos2::new(full.center().x, full.max.y - 96.0), size);
-        ui.painter().rect_filled(rect, 17.0, self.pal.hover.gamma_multiply(alpha));
-        ui.painter().rect_stroke(rect, 17.0, Stroke::new(1.0, self.pal.border.gamma_multiply(alpha)), StrokeKind::Inside);
-        ui.painter().galley(Pos2::new(rect.min.x + 16.0, rect.center().y - g.size().y / 2.0), g, self.pal.text.gamma_multiply(alpha));
+        ui.painter()
+            .rect_filled(rect, 17.0, self.pal.hover.gamma_multiply(alpha));
+        ui.painter().rect_stroke(
+            rect,
+            17.0,
+            Stroke::new(1.0, self.pal.border.gamma_multiply(alpha)),
+            StrokeKind::Inside,
+        );
+        ui.painter().galley(
+            Pos2::new(rect.min.x + 16.0, rect.center().y - g.size().y / 2.0),
+            g,
+            self.pal.text.gamma_multiply(alpha),
+        );
     }
 }
 
 /// Marca discreta en la esquina inferior derecha que indica que se puede estirar la ventana.
 fn paint_resize_grip(ui: &egui::Ui, full: Rect, pal: &Palette) {
-    let hovering = ui.ctx().pointer_hover_pos().map_or(false, |p| p.x > full.max.x - RESIZE_CORNER && p.y > full.max.y - RESIZE_CORNER);
-    let color = if hovering { pal.text } else { pal.secondary.gamma_multiply(0.8) };
+    let hovering = ui
+        .ctx()
+        .pointer_hover_pos()
+        .is_some_and(|p| p.x > full.max.x - RESIZE_CORNER && p.y > full.max.y - RESIZE_CORNER);
+    let color = if hovering {
+        pal.text
+    } else {
+        pal.secondary.gamma_multiply(0.8)
+    };
     for k in [5.0_f32, 9.0, 13.0] {
-        ui.painter().line_segment([Pos2::new(full.max.x - k - 2.0, full.max.y - 3.0), Pos2::new(full.max.x - 3.0, full.max.y - k - 2.0)], Stroke::new(1.3, color));
+        ui.painter().line_segment(
+            [
+                Pos2::new(full.max.x - k - 2.0, full.max.y - 3.0),
+                Pos2::new(full.max.x - 3.0, full.max.y - k - 2.0),
+            ],
+            Stroke::new(1.3, color),
+        );
     }
 }
 
 fn resize_grips(ctx: &egui::Context, full: Rect) {
     use egui::viewport::ResizeDirection as D;
-    let Some(p) = ctx.pointer_hover_pos() else { return };
+    let Some(p) = ctx.pointer_hover_pos() else {
+        return;
+    };
     let (m, c) = (RESIZE_MARGIN, RESIZE_CORNER);
-    let (near_l, near_r, near_t, near_b) = (p.x < full.min.x + c, p.x > full.max.x - c, p.y < full.min.y + c, p.y > full.max.y - c);
+    let (near_l, near_r, near_t, near_b) = (
+        p.x < full.min.x + c,
+        p.x > full.max.x - c,
+        p.y < full.min.y + c,
+        p.y > full.max.y - c,
+    );
     let left = p.x < full.min.x + m || (near_l && (near_t || near_b));
     let right = p.x > full.max.x - m || (near_r && (near_t || near_b));
     let top = p.y < full.min.y + m || (near_t && (near_l || near_r));
@@ -1240,7 +1532,8 @@ fn resize_grips(ctx: &egui::Context, full: Rect) {
 /// Sesiones de ejemplo para revisar el historial (solo con la variable COPIAR_DEMO).
 fn demo_sessions() -> Vec<store::Session> {
     let now = store::now_ms();
-    let mk = |id: u64, ago_min: u64, profile: &str, turns: usize, shots: usize| store::Session {
+    let mk = |id: u64, ago_min: u64, profile: &str, turns: usize, shots: usize| {
+        store::Session {
         session_id: id.to_string(),
         created_at: now - ago_min * 60_000,
         last_updated: now,
@@ -1252,6 +1545,11 @@ fn demo_sessions() -> Vec<store::Session> {
         screen_analysis_history: (0..shots)
             .map(|i| store::ScreenAnalysis { timestamp: now - ago_min * 60_000 + i as u64 * 45_000, prompt: "Pantalla".into(), response: "La pantalla muestra un ejercicio de código. Usa un mapa para contar frecuencias.".into(), model: "modelo-de-ejemplo".into() })
             .collect(),
+    }
     };
-    vec![mk(1, 12, "interview", 3, 1), mk(2, 1500, "sales", 5, 0), mk(3, 4000, "meeting", 0, 0)]
+    vec![
+        mk(1, 12, "interview", 3, 1),
+        mk(2, 1500, "sales", 5, 0),
+        mk(3, 4000, "meeting", 0, 0),
+    ]
 }

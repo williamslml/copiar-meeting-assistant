@@ -18,7 +18,11 @@ const STABLE_AFTER: Duration = Duration::from_secs(60);
 /// Reintentos ya gastados antes de decidir sobre un corte. Google cierra las conexiones largas cada pocos
 /// minutos, así que solo cuentan los cortes seguidos; si no, una reunión larga acabaría cerrándose.
 fn attempts_after(attempts: u32, was_ready: bool, lasted: Duration) -> u32 {
-    if was_ready && lasted >= STABLE_AFTER { 0 } else { attempts }
+    if was_ready && lasted >= STABLE_AFTER {
+        0
+    } else {
+        attempts
+    }
 }
 /// Cada respuesta vuelve a cobrar toda la memoria de la conversación: al llegar a TRIGGER se recorta a TARGET.
 const SAVING_TRIGGER_TOKENS: u32 = 16_000;
@@ -35,7 +39,10 @@ pub enum Cmd {
     /// Fotograma de la pantalla (JPEG en base64) como contexto visual de la sesión.
     Frame(String),
     /// Petición escrita o de un botón: `label` es lo que ve el usuario; `text`, lo que se envía al modelo.
-    Text { label: String, text: String },
+    Text {
+        label: String,
+        text: String,
+    },
     Close,
 }
 
@@ -63,12 +70,25 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn start(rt: &tokio::runtime::Handle, em: Emitter, params: SessionParams, realtime: bool, heard: SharedHeard) -> Self {
+    pub fn start(
+        rt: &tokio::runtime::Handle,
+        em: Emitter,
+        params: SessionParams,
+        realtime: bool,
+        heard: SharedHeard,
+    ) -> Self {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let realtime = Arc::new(AtomicBool::new(realtime));
         let ready = Arc::new(AtomicBool::new(false));
-        let task = rt.spawn(run(params, rx, em, realtime.clone(), ready.clone(), heard)).abort_handle();
-        Self { tx, realtime, ready, task }
+        let task = rt
+            .spawn(run(params, rx, em, realtime.clone(), ready.clone(), heard))
+            .abort_handle();
+        Self {
+            tx,
+            realtime,
+            ready,
+            task,
+        }
     }
     /// ¿La sesión está conectada y lista para recibir audio, imágenes y mensajes?
     pub fn is_ready(&self) -> bool {
@@ -123,13 +143,24 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// ¿El fallo se debe a la búsqueda de Google (sin cuota o sin permiso) y no a la red o a la clave?
 fn is_search_error(error: &str) -> bool {
     let e = error.to_lowercase();
-    ["quota", "search", "grounding", "tool"].iter().any(|w| e.contains(w))
+    ["quota", "search", "grounding", "tool"]
+        .iter()
+        .any(|w| e.contains(w))
 }
 
 /// ¿Se agotó la cuota o el límite de peticiones?
 pub fn is_quota_error(error: &str) -> bool {
     let e = error.to_lowercase();
-    ["quota", "429", "resource_exhausted", "resource exhausted", "rate limit", "too many requests"].iter().any(|w| e.contains(w))
+    [
+        "quota",
+        "429",
+        "resource_exhausted",
+        "resource exhausted",
+        "rate limit",
+        "too many requests",
+    ]
+    .iter()
+    .any(|w| e.contains(w))
 }
 
 /// ¿El fallo afectaría a todos los modelos (cuota o red)? Un modelo lento no detiene las pruebas.
@@ -142,12 +173,34 @@ pub fn stops_model_tests(error: &str) -> bool {
 pub fn is_transient(error: &str) -> bool {
     let e = error.to_lowercase();
     is_quota_error(&e)
-        || ["500", "503", "unavailable", "overloaded", "high demand", "timed out", "tiempo de espera", "error sending request", "dns", "network", "os error", "io error", "connection reset", "connection refused"]
-            .iter()
-            .any(|w| e.contains(w))
+        || [
+            "500",
+            "503",
+            "unavailable",
+            "overloaded",
+            "high demand",
+            "timed out",
+            "tiempo de espera",
+            "error sending request",
+            "dns",
+            "network",
+            "os error",
+            "io error",
+            "connection reset",
+            "connection refused",
+        ]
+        .iter()
+        .any(|w| e.contains(w))
 }
 
-async fn run(mut params: SessionParams, mut rx: UnboundedReceiver<Cmd>, em: Emitter, realtime: Arc<AtomicBool>, ready: Arc<AtomicBool>, heard: SharedHeard) {
+async fn run(
+    mut params: SessionParams,
+    mut rx: UnboundedReceiver<Cmd>,
+    em: Emitter,
+    realtime: Arc<AtomicBool>,
+    ready: Arc<AtomicBool>,
+    heard: SharedHeard,
+) {
     let mut history: Vec<(String, String)> = Vec::new();
     let mut waiting = Waiting::default();
     let mut attempts = 0u32;
@@ -155,7 +208,19 @@ async fn run(mut params: SessionParams, mut rx: UnboundedReceiver<Cmd>, em: Emit
     loop {
         let started = tokio::time::Instant::now();
         let mut turns = Turns::default();
-        let outcome = serve(&params, &mut rx, &em, &mut turns, &mut history, &mut waiting, reconnecting, &realtime, &ready, &heard).await;
+        let outcome = serve(
+            &params,
+            &mut rx,
+            &em,
+            &mut turns,
+            &mut history,
+            &mut waiting,
+            reconnecting,
+            &realtime,
+            &ready,
+            &heard,
+        )
+        .await;
         // Si se cortó a media respuesta, lo que ya se vio se guarda.
         emit(&em, &mut history, turns.interrupted());
         let was_ready = ready.swap(false, Ordering::Relaxed);
@@ -247,7 +312,10 @@ pub(crate) fn setup_message(p: &SessionParams) -> Value {
     json!({ "setup": setup })
 }
 
-type Sink = futures_util::stream::SplitSink<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, Message>;
+type Sink = futures_util::stream::SplitSink<
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    Message,
+>;
 
 async fn send(sink: &mut Sink, value: Value) -> bool {
     sink.send(Message::text(value.to_string())).await.is_ok()
@@ -258,9 +326,22 @@ fn frame_message(b64: &str) -> Value {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn serve(p: &SessionParams, rx: &mut UnboundedReceiver<Cmd>, em: &Emitter, turns: &mut Turns, history: &mut Vec<(String, String)>, waiting: &mut Waiting, is_reconnect: bool, realtime: &Arc<AtomicBool>, ready_flag: &Arc<AtomicBool>, heard: &SharedHeard) -> Outcome {
+async fn serve(
+    p: &SessionParams,
+    rx: &mut UnboundedReceiver<Cmd>,
+    em: &Emitter,
+    turns: &mut Turns,
+    history: &mut Vec<(String, String)>,
+    waiting: &mut Waiting,
+    is_reconnect: bool,
+    realtime: &Arc<AtomicBool>,
+    ready_flag: &Arc<AtomicBool>,
+    heard: &SharedHeard,
+) -> Outcome {
     let url = live_url(&p.base_url, &p.api_key);
-    let (ws, _) = match tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url)).await {
+    let (ws, _) = match tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url))
+        .await
+    {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => return Outcome::NeverConnected(scrub(&e.to_string(), &p.api_key)),
         Err(_) => return Outcome::NeverConnected("tiempo de espera agotado al conectar".into()),
@@ -279,7 +360,13 @@ async fn serve(p: &SessionParams, rx: &mut UnboundedReceiver<Cmd>, em: &Emitter,
     let mut ready = false;
     let mut leaving = false;
     let setup_deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
-    let dropped = |ready: bool, why: String| if ready { Outcome::Dropped(why) } else { Outcome::NeverConnected(why) };
+    let dropped = |ready: bool, why: String| {
+        if ready {
+            Outcome::Dropped(why)
+        } else {
+            Outcome::NeverConnected(why)
+        }
+    };
 
     loop {
         let out = tokio::select! {
@@ -417,19 +504,35 @@ fn emit(em: &Emitter, history: &mut Vec<(String, String)>, out: Vec<Out>) {
                 if history.len() > keep {
                     history.drain(..history.len() - keep); // no crece sin límite en reuniones largas
                 }
-                em.emit(Ev::Turn { transcription: question, response: answer });
+                em.emit(Ev::Turn {
+                    transcription: question,
+                    response: answer,
+                });
             }
         }
     }
 }
 
 fn context_message(history: &[(String, String)], turns: usize) -> Option<String> {
-    let last: Vec<_> = history.iter().rev().take(turns).collect::<Vec<_>>().into_iter().rev().collect();
+    let last: Vec<_> = history
+        .iter()
+        .rev()
+        .take(turns)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     if last.is_empty() {
         return None;
     }
-    let lines: Vec<String> = last.iter().map(|(q, a)| format!("[Interviewer]: {q}\n[Your answer]: {a}")).collect();
-    Some(format!("Session reconnected. Here's the conversation so far:\n\n{}\n\nContinue from here.", lines.join("\n\n")))
+    let lines: Vec<String> = last
+        .iter()
+        .map(|(q, a)| format!("[Interviewer]: {q}\n[Your answer]: {a}"))
+        .collect();
+    Some(format!(
+        "Session reconnected. Here's the conversation so far:\n\n{}\n\nContinue from here.",
+        lines.join("\n\n")
+    ))
 }
 
 /// Quita la clave de los mensajes de error antes de mostrarlos.
@@ -443,7 +546,15 @@ fn scrub(msg: &str, key: &str) -> String {
 
 /// Respuesta por HTTP (en streaming) con texto y, si se da, una captura. Es el respaldo cuando la sesión
 /// en vivo no está disponible: incluye lo oído en el prompt. Devuelve el texto final.
-pub async fn analyze_image(api_key: &str, model: &str, jpeg_b64: Option<String>, system: Option<&str>, prompt: &str, id: u64, em: &Emitter) -> Result<String, String> {
+pub async fn analyze_image(
+    api_key: &str,
+    model: &str,
+    jpeg_b64: Option<String>,
+    system: Option<&str>,
+    prompt: &str,
+    id: u64,
+    em: &Emitter,
+) -> Result<String, String> {
     let url = format!("https://{HOST}/v1beta/models/{model}:streamGenerateContent?alt=sse");
     let mut parts = Vec::new();
     if let Some(img) = jpeg_b64 {
@@ -454,8 +565,17 @@ pub async fn analyze_image(api_key: &str, model: &str, jpeg_b64: Option<String>,
     if let Some(sys) = system {
         body["systemInstruction"] = json!({ "parts": [{ "text": sys }] });
     }
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(25)).build().map_err(|e| e.to_string())?;
-    let resp = client.post(url).header("x-goog-api-key", api_key).json(&body).send().await.map_err(|e| scrub(&e.to_string(), api_key))?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(25))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .post(url)
+        .header("x-goog-api-key", api_key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| scrub(&e.to_string(), api_key))?;
     if !resp.status().is_success() {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
@@ -469,13 +589,23 @@ pub async fn analyze_image(api_key: &str, model: &str, jpeg_b64: Option<String>,
         pending.push_str(&String::from_utf8_lossy(&chunk));
         while let Some(pos) = pending.find('\n') {
             let line: String = pending.drain(..=pos).collect();
-            let Some(data) = line.trim().strip_prefix("data:") else { continue };
-            let Ok(v) = serde_json::from_str::<Value>(data.trim()) else { continue };
-            if let Some(parts) = v.pointer("/candidates/0/content/parts").and_then(Value::as_array) {
+            let Some(data) = line.trim().strip_prefix("data:") else {
+                continue;
+            };
+            let Ok(v) = serde_json::from_str::<Value>(data.trim()) else {
+                continue;
+            };
+            if let Some(parts) = v
+                .pointer("/candidates/0/content/parts")
+                .and_then(Value::as_array)
+            {
                 for part in parts {
                     if let Some(t) = part.get("text").and_then(Value::as_str) {
                         full.push_str(t);
-                        em.emit(Ev::Response { id, text: full.clone() });
+                        em.emit(Ev::Response {
+                            id,
+                            text: full.clone(),
+                        });
                     }
                 }
             }
@@ -496,25 +626,52 @@ pub struct ModelList {
 
 /// Consulta a Google los modelos disponibles. También sirve para probar la clave.
 pub async fn list_models(api_key: &str) -> Result<ModelList, String> {
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
-    let mut out = ModelList { live: Vec::new(), vision: Vec::new() };
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut out = ModelList {
+        live: Vec::new(),
+        vision: Vec::new(),
+    };
     let mut token: Option<String> = None;
     loop {
         let mut url = format!("https://{HOST}/v1beta/models?pageSize=1000");
         if let Some(t) = &token {
             url.push_str(&format!("&pageToken={t}"));
         }
-        let resp = client.get(url).header("x-goog-api-key", api_key).send().await.map_err(|e| scrub(&e.to_string(), api_key))?;
+        let resp = client
+            .get(url)
+            .header("x-goog-api-key", api_key)
+            .send()
+            .await
+            .map_err(|e| scrub(&e.to_string(), api_key))?;
         let status = resp.status();
         let v: Value = resp.json().await.map_err(|e| e.to_string())?;
         if !status.is_success() {
-            let msg = v.pointer("/error/message").and_then(Value::as_str).unwrap_or("error");
+            let msg = v
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .unwrap_or("error");
             return Err(format!("{status}: {}", scrub(msg, api_key)));
         }
-        for m in v.get("models").and_then(Value::as_array).into_iter().flatten() {
-            let methods = m.get("supportedGenerationMethods").and_then(Value::as_array);
-            let has = |name: &str| methods.map_or(false, |a| a.iter().any(|x| x == name));
-            let Some(n) = m.get("name").and_then(Value::as_str).map(|n| n.trim_start_matches("models/").to_string()) else { continue };
+        for m in v
+            .get("models")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let methods = m
+                .get("supportedGenerationMethods")
+                .and_then(Value::as_array);
+            let has = |name: &str| methods.is_some_and(|a| a.iter().any(|x| x == name));
+            let Some(n) = m
+                .get("name")
+                .and_then(Value::as_str)
+                .map(|n| n.trim_start_matches("models/").to_string())
+            else {
+                continue;
+            };
             if has("bidiGenerateContent") {
                 out.live.push(n.clone());
             }
@@ -522,7 +679,10 @@ pub async fn list_models(api_key: &str) -> Result<ModelList, String> {
                 out.vision.push(n);
             }
         }
-        token = v.get("nextPageToken").and_then(Value::as_str).map(String::from);
+        token = v
+            .get("nextPageToken")
+            .and_then(Value::as_str)
+            .map(String::from);
         if token.is_none() {
             break;
         }
@@ -534,12 +694,27 @@ pub async fn list_models(api_key: &str) -> Result<ModelList, String> {
 
 /// Modelos de texto/visión generales (descarta audio, imágenes generadas, embeddings, etc.).
 fn is_vision_candidate(name: &str) -> bool {
-    name.starts_with("gemini-") && name.contains("flash") && !["live", "tts", "image", "audio", "embedding", "native", "robotics", "computer"].iter().any(|w| name.contains(w))
+    name.starts_with("gemini-")
+        && name.contains("flash")
+        && ![
+            "live",
+            "tts",
+            "image",
+            "audio",
+            "embedding",
+            "native",
+            "robotics",
+            "computer",
+        ]
+        .iter()
+        .any(|w| name.contains(w))
 }
 
 /// Versión que aparece en el nombre ("gemini-3.1-flash-…" → 310). Sin número, 0.
 fn version_of(name: &str) -> u32 {
-    name.split('-').find_map(|part| part.parse::<f32>().ok()).map_or(0, |v| (v * 100.0) as u32)
+    name.split('-')
+        .find_map(|part| part.parse::<f32>().ok())
+        .map_or(0, |v| (v * 100.0) as u32)
 }
 
 fn is_stable(name: &str) -> bool {
@@ -554,14 +729,33 @@ pub fn pick_vision_model(vision: &[String]) -> Option<String> {
 /// Los modelos para capturas, del preferido al último recurso.
 pub fn vision_candidates(vision: &[String]) -> Vec<String> {
     let mut list = vision.to_vec();
-    list.sort_by(|a, b| (!b.contains("lite"), is_stable(b), version_of(b), b.as_str()).cmp(&(!a.contains("lite"), is_stable(a), version_of(a), a.as_str())));
+    list.sort_by(|a, b| {
+        (!b.contains("lite"), is_stable(b), version_of(b), b.as_str()).cmp(&(
+            !a.contains("lite"),
+            is_stable(a),
+            version_of(a),
+            a.as_str(),
+        ))
+    });
     list
 }
 
 /// Elección provisional mientras no hay pruebas (no se muestra como recomendado), sin nombres fijos: de la lista de Google se prefiere la familia Flash
 /// (respuesta rápida), no "lite", la versión más alta y, a igual versión, la estable.
 pub fn provisional_model(models: &[String]) -> Option<String> {
-    models.iter().max_by_key(|m| (m.contains("flash"), !m.contains("lite"), version_of(m), is_stable(m), m.contains("live"), m.as_str())).cloned()
+    models
+        .iter()
+        .max_by_key(|m| {
+            (
+                m.contains("flash"),
+                !m.contains("lite"),
+                version_of(m),
+                is_stable(m),
+                m.contains("live"),
+                m.as_str(),
+            )
+        })
+        .cloned()
 }
 
 #[cfg(test)]
@@ -594,8 +788,23 @@ mod session_tests {
     fn start(base: String, search: bool) -> (Session, std::sync::mpsc::Receiver<Ev>) {
         let (tx, rx) = std::sync::mpsc::channel();
         let em = Emitter::new(tx, eframe::egui::Context::default());
-        let params = SessionParams { base_url: base, api_key: "x".into(), model: "m".into(), system_prompt: "s".into(), language: "es-ES".into(), google_search: search, silence_ms: 1200, saving: false };
-        let session = Session::start(&tokio::runtime::Handle::current(), em, params, false, SharedHeard::default());
+        let params = SessionParams {
+            base_url: base,
+            api_key: "x".into(),
+            model: "m".into(),
+            system_prompt: "s".into(),
+            language: "es-ES".into(),
+            google_search: search,
+            silence_ms: 1200,
+            saving: false,
+        };
+        let session = Session::start(
+            &tokio::runtime::Handle::current(),
+            em,
+            params,
+            false,
+            SharedHeard::default(),
+        );
         (session, rx)
     }
 
@@ -618,8 +827,15 @@ mod session_tests {
         let mut first = accept(&listener).await;
         read(&mut first).await; // configuración
         say(&mut first, json!({ "setupComplete": {} })).await;
-        wait_for(&rx, |e| matches!(e, Ev::Status(s) if s == "Live session connected")).await;
-        let _ = session.sender().send(Cmd::Text { label: "Resumir".into(), text: "resume".into() });
+        wait_for(
+            &rx,
+            |e| matches!(e, Ev::Status(s) if s == "Live session connected"),
+        )
+        .await;
+        let _ = session.sender().send(Cmd::Text {
+            label: "Resumir".into(),
+            text: "resume".into(),
+        });
         assert_eq!(read(&mut first).await["realtimeInput"]["text"], "resume");
         drop(first); // se cae la red antes de responder
 
@@ -628,8 +844,12 @@ mod session_tests {
         say(&mut second, json!({ "setupComplete": {} })).await;
         assert_eq!(read(&mut second).await["realtimeInput"]["text"], "resume");
         say(&mut second, json!({ "serverContent": { "outputTranscription": { "text": "hecho" }, "generationComplete": true } })).await;
-        assert!(matches!(wait_for(&rx, |e| matches!(e, Ev::Response { .. })).await, Ev::Response { text, .. } if text == "hecho"));
-        assert!(matches!(wait_for(&rx, |e| matches!(e, Ev::Turn { .. })).await, Ev::Turn { transcription, .. } if transcription == "Resumir"));
+        assert!(
+            matches!(wait_for(&rx, |e| matches!(e, Ev::Response { .. })).await, Ev::Response { text, .. } if text == "hecho")
+        );
+        assert!(
+            matches!(wait_for(&rx, |e| matches!(e, Ev::Turn { .. })).await, Ev::Turn { transcription, .. } if transcription == "Resumir")
+        );
         session.close();
     }
 
@@ -639,11 +859,19 @@ mod session_tests {
         let (session, rx) = start(format!("ws://{}", listener.local_addr().unwrap()), true);
         let mut first = accept(&listener).await;
         assert!(read(&mut first).await["setup"]["tools"].is_array());
-        say(&mut first, json!({ "error": { "message": "You exceeded your current quota" } })).await;
+        say(
+            &mut first,
+            json!({ "error": { "message": "You exceeded your current quota" } }),
+        )
+        .await;
         let mut second = accept(&listener).await;
         assert!(read(&mut second).await["setup"].get("tools").is_none());
         say(&mut second, json!({ "setupComplete": {} })).await;
-        wait_for(&rx, |e| matches!(e, Ev::Status(s) if s == "Live session connected")).await;
+        wait_for(
+            &rx,
+            |e| matches!(e, Ev::Status(s) if s == "Live session connected"),
+        )
+        .await;
         session.close();
     }
 
@@ -658,7 +886,11 @@ mod session_tests {
         let mut second = accept(&listener).await;
         read(&mut second).await;
         say(&mut second, json!({ "setupComplete": {} })).await;
-        wait_for(&rx, |e| matches!(e, Ev::Status(s) if s == "Reconnected! Listening...")).await;
+        wait_for(
+            &rx,
+            |e| matches!(e, Ev::Status(s) if s == "Reconnected! Listening..."),
+        )
+        .await;
         session.close();
     }
 
@@ -694,41 +926,108 @@ mod tests {
 
     #[test]
     fn saving_mode_caps_the_conversation_memory() {
-        let mut p = SessionParams { base_url: live_base(), api_key: String::new(), model: "m".into(), system_prompt: String::new(), language: "es-US".into(), google_search: false, silence_ms: 1200, saving: true };
+        let mut p = SessionParams {
+            base_url: live_base(),
+            api_key: String::new(),
+            model: "m".into(),
+            system_prompt: String::new(),
+            language: "es-US".into(),
+            google_search: false,
+            silence_ms: 1200,
+            saving: true,
+        };
         let saving = setup_message(&p);
-        assert_eq!(saving.pointer("/setup/contextWindowCompression/triggerTokens").unwrap(), "16000");
-        assert_eq!(saving.pointer("/setup/contextWindowCompression/slidingWindow/targetTokens").unwrap(), "8000");
+        assert_eq!(
+            saving
+                .pointer("/setup/contextWindowCompression/triggerTokens")
+                .unwrap(),
+            "16000"
+        );
+        assert_eq!(
+            saving
+                .pointer("/setup/contextWindowCompression/slidingWindow/targetTokens")
+                .unwrap(),
+            "8000"
+        );
         p.saving = false;
-        assert!(setup_message(&p).pointer("/setup/contextWindowCompression/triggerTokens").is_none());
+        assert!(setup_message(&p)
+            .pointer("/setup/contextWindowCompression/triggerTokens")
+            .is_none());
     }
 
     #[test]
     fn a_busy_vision_model_is_replaced_by_the_next_one() {
-        let list: Vec<String> = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.8-flash"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(vision_candidates(&list), vec!["gemini-3.8-flash".to_string(), "gemini-2.5-flash".into(), "gemini-2.5-flash-lite".into()]);
+        let list: Vec<String> = [
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-flash",
+            "gemini-3.8-flash",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(
+            vision_candidates(&list),
+            vec![
+                "gemini-3.8-flash".to_string(),
+                "gemini-2.5-flash".into(),
+                "gemini-2.5-flash-lite".into()
+            ]
+        );
         assert!(is_transient("503 Service Unavailable: high demand"));
-        assert!(is_transient("error sending request for url") && is_transient("tiempo de espera agotado"));
-        assert!(!is_transient("400 invalid argument") && is_search_error("quota exceeded") && !is_search_error("dns error"));
+        assert!(
+            is_transient("error sending request for url")
+                && is_transient("tiempo de espera agotado")
+        );
+        assert!(
+            !is_transient("400 invalid argument")
+                && is_search_error("quota exceeded")
+                && !is_search_error("dns error")
+        );
     }
 
     #[test]
     fn screen_frames_sent_during_silence_are_part_of_the_turn() {
-        let p = SessionParams { base_url: live_base(), api_key: String::new(), model: "m".into(), system_prompt: String::new(), language: "es-US".into(), google_search: false, silence_ms: 1200, saving: false };
+        let p = SessionParams {
+            base_url: live_base(),
+            api_key: String::new(),
+            model: "m".into(),
+            system_prompt: String::new(),
+            language: "es-US".into(),
+            google_search: false,
+            silence_ms: 1200,
+            saving: false,
+        };
         let setup = setup_message(&p);
-        assert_eq!(setup.pointer("/setup/realtimeInputConfig/turnCoverage").unwrap(), "TURN_INCLUDES_ALL_INPUT");
+        assert_eq!(
+            setup
+                .pointer("/setup/realtimeInputConfig/turnCoverage")
+                .unwrap(),
+            "TURN_INCLUDES_ALL_INPUT"
+        );
     }
 
     #[test]
     fn recommends_the_newest_flash_from_the_list() {
-        let list = v(&["gemini-2.5-flash-live", "gemini-3.1-flash-live-preview", "gemini-3.5-pro-live", "gemini-3.5-flash-lite-live"]);
-        assert_eq!(provisional_model(&list).as_deref(), Some("gemini-3.1-flash-live-preview"));
+        let list = v(&[
+            "gemini-2.5-flash-live",
+            "gemini-3.1-flash-live-preview",
+            "gemini-3.5-pro-live",
+            "gemini-3.5-flash-lite-live",
+        ]);
+        assert_eq!(
+            provisional_model(&list).as_deref(),
+            Some("gemini-3.1-flash-live-preview")
+        );
         assert_eq!(provisional_model(&[]), None);
     }
 
     #[test]
     fn same_version_prefers_the_stable_one() {
         let list = v(&["gemini-3.0-flash-live-preview", "gemini-3.0-flash-live"]);
-        assert_eq!(provisional_model(&list).as_deref(), Some("gemini-3.0-flash-live"));
+        assert_eq!(
+            provisional_model(&list).as_deref(),
+            Some("gemini-3.0-flash-live")
+        );
     }
 
     #[test]
@@ -738,35 +1037,83 @@ mod tests {
         assert!(!is_vision_candidate("gemini-2.5-flash-image"));
         assert!(!is_vision_candidate("gemini-2.5-flash-preview-tts"));
         assert!(!is_vision_candidate("gemini-2.5-pro"));
-        let list = v(&["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.0-flash-preview"]);
-        assert_eq!(pick_vision_model(&list).as_deref(), Some("gemini-2.5-flash"));
-        assert_eq!(pick_vision_model(&v(&["gemini-3.0-flash-preview"])).as_deref(), Some("gemini-3.0-flash-preview"));
+        let list = v(&[
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-3.0-flash-preview",
+        ]);
+        assert_eq!(
+            pick_vision_model(&list).as_deref(),
+            Some("gemini-2.5-flash")
+        );
+        assert_eq!(
+            pick_vision_model(&v(&["gemini-3.0-flash-preview"])).as_deref(),
+            Some("gemini-3.0-flash-preview")
+        );
     }
 
     #[test]
     fn setup_message_is_well_formed() {
-        let p = SessionParams { base_url: live_base(), api_key: "k".into(), model: "m".into(), system_prompt: "sys".into(), language: "es-US".into(), google_search: false, silence_ms: 1200, saving: false };
+        let p = SessionParams {
+            base_url: live_base(),
+            api_key: "k".into(),
+            model: "m".into(),
+            system_prompt: "sys".into(),
+            language: "es-US".into(),
+            google_search: false,
+            silence_ms: 1200,
+            saving: false,
+        };
         let m = setup_message(&p);
         assert_eq!(m["setup"]["model"], "models/m");
-        assert_eq!(m["setup"]["generationConfig"]["speechConfig"]["languageCode"], "es-US");
+        assert_eq!(
+            m["setup"]["generationConfig"]["speechConfig"]["languageCode"],
+            "es-US"
+        );
         assert!(m["setup"].get("tools").is_none());
-        let with_search = setup_message(&SessionParams { google_search: true, ..p });
-        assert!(with_search["setup"]["tools"][0].get("googleSearch").is_some());
+        let with_search = setup_message(&SessionParams {
+            google_search: true,
+            ..p
+        });
+        assert!(with_search["setup"]["tools"][0]
+            .get("googleSearch")
+            .is_some());
     }
 
     #[test]
     fn setup_respects_silences() {
-        let p = SessionParams { base_url: live_base(), api_key: "k".into(), model: "m".into(), system_prompt: "s".into(), language: "es-US".into(), google_search: false, silence_ms: 1200, saving: false };
+        let p = SessionParams {
+            base_url: live_base(),
+            api_key: "k".into(),
+            model: "m".into(),
+            system_prompt: "s".into(),
+            language: "es-US".into(),
+            google_search: false,
+            silence_ms: 1200,
+            saving: false,
+        };
         let cfg = &setup_message(&p)["setup"]["realtimeInputConfig"];
         assert_eq!(cfg["automaticActivityDetection"]["silenceDurationMs"], 1200);
-        assert_eq!(cfg["automaticActivityDetection"]["endOfSpeechSensitivity"], "END_SENSITIVITY_LOW");
+        assert_eq!(
+            cfg["automaticActivityDetection"]["endOfSpeechSensitivity"],
+            "END_SENSITIVITY_LOW"
+        );
         assert_eq!(cfg["activityHandling"], "START_OF_ACTIVITY_INTERRUPTS");
         assert_eq!(cfg["turnCoverage"], "TURN_INCLUDES_ALL_INPUT");
         // los valores extremos se limitan
-        let low = &setup_message(&SessionParams { silence_ms: 10, ..p.clone() })["setup"]["realtimeInputConfig"];
+        let low = &setup_message(&SessionParams {
+            silence_ms: 10,
+            ..p.clone()
+        })["setup"]["realtimeInputConfig"];
         assert_eq!(low["automaticActivityDetection"]["silenceDurationMs"], 500);
-        let high = &setup_message(&SessionParams { silence_ms: 99_999, ..p })["setup"]["realtimeInputConfig"];
-        assert_eq!(high["automaticActivityDetection"]["silenceDurationMs"], 4000);
+        let high = &setup_message(&SessionParams {
+            silence_ms: 99_999,
+            ..p
+        })["setup"]["realtimeInputConfig"];
+        assert_eq!(
+            high["automaticActivityDetection"]["silenceDurationMs"],
+            4000
+        );
     }
 
     #[test]
@@ -784,14 +1131,19 @@ mod tests {
 
     #[test]
     fn scrub_hides_the_key() {
-        assert_eq!(scrub("error con KEY123 en la URL", "KEY123"), "error con *** en la URL");
+        assert_eq!(
+            scrub("error con KEY123 en la URL", "KEY123"),
+            "error con *** en la URL"
+        );
         assert_eq!(scrub("sin clave", ""), "sin clave");
     }
 
     #[test]
     fn context_message_keeps_last_turns() {
         assert!(context_message(&[], 20).is_none());
-        let hist: Vec<(String, String)> = (0..30).map(|i| (format!("q{i}"), format!("a{i}"))).collect();
+        let hist: Vec<(String, String)> = (0..30)
+            .map(|i| (format!("q{i}"), format!("a{i}")))
+            .collect();
         let m = context_message(&hist, 20).unwrap();
         assert!(m.contains("q29") && m.contains("q10") && !m.contains("[Interviewer]: q9\n"));
     }

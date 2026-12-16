@@ -6,7 +6,9 @@ use std::fs;
 use std::path::PathBuf;
 
 pub fn config_dir() -> PathBuf {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
     base.join(format!("{}-config", brand::SLUG))
 }
 
@@ -28,19 +30,13 @@ pub fn write_private<T: Serialize + ?Sized>(name: &str, value: &T) {
     crate::secure::save_json(&config_dir().join(name), value, true);
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
     pub onboarded: bool,
     pub gemini_live_model: String,
     /// true si el usuario eligió el modelo a mano: la recomendación ya no lo cambia.
     pub model_chosen_by_user: bool,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self { onboarded: false, gemini_live_model: String::new(), model_chosen_by_user: false }
-    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -120,8 +116,18 @@ impl Default for Preferences {
 pub type Keybinds = HashMap<String, String>;
 
 pub const KEYBIND_ACTIONS: [&str; 12] = [
-    "moveUp", "moveDown", "moveLeft", "moveRight", "toggleVisibility", "toggleClickThrough", "nextStep", "previousResponse", "nextResponse", "scrollUp",
-    "scrollDown", "emergencyErase",
+    "moveUp",
+    "moveDown",
+    "moveLeft",
+    "moveRight",
+    "toggleVisibility",
+    "toggleClickThrough",
+    "nextStep",
+    "previousResponse",
+    "nextResponse",
+    "scrollUp",
+    "scrollDown",
+    "emergencyErase",
 ];
 
 pub fn default_keybinds() -> Keybinds {
@@ -172,7 +178,10 @@ pub struct Session {
 }
 
 pub fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 pub fn load_config() -> Config {
@@ -187,10 +196,19 @@ pub fn load_credentials() -> Credentials {
 
 /// Cifra lo personal que una versión anterior guardó en claro.
 pub fn seal_old_files() {
-    for name in ["credentials.json", "preferences.json", "profiles.json", "attachments.json"] {
+    for name in [
+        "credentials.json",
+        "preferences.json",
+        "profiles.json",
+        "attachments.json",
+    ] {
         crate::secure::seal_existing(&config_dir().join(name));
     }
-    let history = fs::read_dir(history_dir()).into_iter().flatten().flatten().map(|e| e.path());
+    let history = fs::read_dir(history_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path());
     for path in history.filter(|p| p.extension().is_some_and(|x| x == "json")) {
         crate::secure::seal_existing(&path);
     }
@@ -220,14 +238,24 @@ pub fn reset_keybinds() {
 }
 
 pub fn save_session(s: &Session) {
-    crate::secure::save_json(&history_dir().join(format!("{}.json", s.session_id)), s, true);
+    crate::secure::save_json(
+        &history_dir().join(format!("{}.json", s.session_id)),
+        s,
+        true,
+    );
 }
 
 pub fn load_sessions() -> Vec<Session> {
     let mut out: Vec<Session> = fs::read_dir(history_dir())
-        .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).filter_map(|p| crate::secure::load_json::<Session>(&p)).collect())
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "json"))
+                .filter_map(|p| crate::secure::load_json::<Session>(&p))
+                .collect()
+        })
         .unwrap_or_default();
-    out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    out.sort_by_key(|s| std::cmp::Reverse(s.created_at));
     out
 }
 
@@ -251,7 +279,12 @@ pub fn forget_models() {
 pub fn clear_all() -> bool {
     let dir = config_dir();
     // Primero lo personal: si otro programa retiene algún archivo, que no sea uno de estos.
-    for name in ["credentials.json", "preferences.json", "profiles.json", "attachments.json"] {
+    for name in [
+        "credentials.json",
+        "preferences.json",
+        "profiles.json",
+        "attachments.json",
+    ] {
         let _ = fs::remove_file(dir.join(name));
     }
     let _ = fs::remove_dir_all(history_dir());
@@ -264,7 +297,10 @@ pub fn clear_all() -> bool {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     let _ = fs::create_dir_all(history_dir());
-    save_config(&Config { onboarded: false, ..Config::default() });
+    save_config(&Config {
+        onboarded: false,
+        ..Config::default()
+    });
     gone
 }
 
@@ -290,7 +326,8 @@ mod tests {
 
     #[test]
     fn partial_preferences_fill_in_defaults() {
-        let p: Preferences = serde_json::from_str(r#"{"theme":"light","customPrompt":"hola"}"#).unwrap();
+        let p: Preferences =
+            serde_json::from_str(r#"{"theme":"light","customPrompt":"hola"}"#).unwrap();
         assert_eq!(p.theme, "light");
         assert_eq!(p.custom_prompt, "hola");
         assert_eq!(p.selected_profile, "interview");
@@ -302,7 +339,9 @@ mod tests {
         // Un archivo puede traer campos que esta versión ya no usa.
         let p: Preferences = serde_json::from_str(r#"{"providerMode":"byok","audioMode":"speaker_only","whisperModel":"tiny.en","fontSize":20}"#).unwrap();
         assert_eq!(p.font_size, 20.0);
-        let c: Config = serde_json::from_str(r#"{"configVersion":1,"onboarded":true,"groqModel":"x"}"#).unwrap();
+        let c: Config =
+            serde_json::from_str(r#"{"configVersion":1,"onboarded":true,"groqModel":"x"}"#)
+                .unwrap();
         assert!(c.onboarded);
     }
 }
