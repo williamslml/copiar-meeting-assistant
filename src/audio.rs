@@ -229,6 +229,11 @@ impl Resampler {
 
 type Shared = Arc<std::sync::Mutex<(Resampler, std::time::Instant)>>;
 
+/// La captura sigue mientras no se pida parar y alguien espere el audio.
+fn keep_capturing(stop: &AtomicBool, tx: &UnboundedSender<Cmd>) -> bool {
+    !stop.load(Ordering::SeqCst) && !tx.is_closed()
+}
+
 fn default_device_id() -> String {
     cpal::default_host()
         .default_output_device()
@@ -308,6 +313,7 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
 
     std::thread::spawn(move || {
         use std::time::{Duration, Instant};
+        let listener = tx.clone();
         let rs = Resampler {
             channels: 2,
             ratio: 2.0,
@@ -339,7 +345,7 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
             }
         };
         let mut last_check = Instant::now();
-        while !stop_thread.load(Ordering::SeqCst) {
+        while keep_capturing(&stop_thread, &listener) {
             std::thread::sleep(Duration::from_millis(100));
             if let Ok(mut s) = shared.lock() {
                 if s.1.elapsed() > Duration::from_millis(150) {
@@ -358,6 +364,10 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
             }
         }
         drop(stream);
+        // Sin captura, el medidor no debe quedarse con el último nivel.
+        if let Ok(s) = shared.lock() {
+            s.0.level.store(0.0f32.to_bits(), Ordering::Relaxed);
+        };
     });
 
     let problem = ready_rx.recv().unwrap_or_else(|e| Err(e.to_string())).err();
@@ -610,6 +620,15 @@ mod tests {
         assert_eq!(bytes.len(), CHUNK_SAMPLES * 2);
         assert!(bytes[1_000..1_100].iter().any(|&b| b != 0), "lleva la voz");
         assert!(bytes[4_000..].iter().all(|&b| b == 0), "y relleno de silencio");
+    }
+
+    #[test]
+    fn capture_ends_when_the_session_stops_listening() {
+        let stop = AtomicBool::new(false);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        assert!(keep_capturing(&stop, &tx));
+        drop(rx); // la sesión terminó sola (cuota, red o clave)
+        assert!(!keep_capturing(&stop, &tx));
     }
 
     #[test]
