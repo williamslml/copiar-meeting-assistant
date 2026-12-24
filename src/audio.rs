@@ -633,7 +633,10 @@ mod tests {
         };
         assert_eq!(bytes.len(), CHUNK_SAMPLES * 2);
         assert!(bytes[1_000..1_100].iter().any(|&b| b != 0), "lleva la voz");
-        assert!(bytes[4_000..].iter().all(|&b| b == 0), "y relleno de silencio");
+        assert!(
+            bytes[4_000..].iter().all(|&b| b == 0),
+            "y relleno de silencio"
+        );
     }
 
     #[test]
