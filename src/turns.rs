@@ -134,6 +134,10 @@ impl Turns {
     }
 
     pub fn generation_complete(&mut self) -> Vec<Out> {
+        // Un turno mudo no tiene texto que cerrar: lo resuelve `turn_complete`.
+        if self.answer.is_empty() {
+            return Vec::new();
+        }
         self.closing = true;
         self.finish()
     }
@@ -324,6 +328,16 @@ mod tests {
         t.request("Resumir".into());
         t.request("Explicar".into());
         t.interrupted();
+        t.turn_complete();
+        assert!(matches!(t.output("x", false)[..], [Out::Show { .. }]));
+    }
+
+    #[test]
+    fn a_silent_turn_that_reports_generation_complete_keeps_the_pending_request() {
+        let mut t = Turns::default();
+        t.input("un momento");
+        t.request("Resumir".into());
+        t.generation_complete(); // el modelo calla ante la frase
         t.turn_complete();
         assert!(matches!(t.output("x", false)[..], [Out::Show { .. }]));
     }
