@@ -140,10 +140,12 @@ impl Turns {
 
     /// El servidor cortó la respuesta porque entró otra pregunta: se guarda lo respondido hasta aquí.
     pub fn interrupted(&mut self) -> Vec<Out> {
+        // El `turnComplete` que sigue es el del turno cortado: aunque aún no hubiera texto, no debe
+        // borrar lo oído ni lo pedido.
+        self.closing = true;
         if self.answer.is_empty() {
             return Vec::new();
         }
-        self.closing = true;
         self.finish()
     }
 
@@ -307,6 +309,23 @@ mod tests {
             &t.output("y el resto", false)[..],
             [Out::Show { text, .. }] if text == "primera parte, y el resto"
         ));
+    }
+
+    #[test]
+    fn a_cut_before_the_first_word_keeps_what_was_heard_and_asked() {
+        // Seguía hablando cuando el modelo ya había empezado, aún sin texto.
+        let mut t = Turns::default();
+        t.input("¿Qué es un puntero?");
+        t.interrupted();
+        t.turn_complete();
+        assert!(matches!(t.output("Es…", true)[..], [Out::Show { .. }]));
+        // Dos botones seguidos, antes de la primera palabra del primero.
+        let mut t = Turns::default();
+        t.request("Resumir".into());
+        t.request("Explicar".into());
+        t.interrupted();
+        t.turn_complete();
+        assert!(matches!(t.output("x", false)[..], [Out::Show { .. }]));
     }
 
     #[test]
