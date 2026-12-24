@@ -49,12 +49,15 @@ pub struct Capture {
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
     level: Arc<AtomicU32>,
+    peak: Arc<AtomicU32>,
     last_sound: Arc<AtomicU64>,
 }
 
 impl Capture {
-    pub fn stop(&self) {
+    /// Detiene la captura y devuelve el nivel más alto que se oyó.
+    pub fn stop(&self) -> f32 {
         self.stop.store(true, Ordering::SeqCst);
+        f32::from_bits(self.peak.load(Ordering::Relaxed))
     }
     /// Indicador compartido de pausa (lo usa la tarea que vigila la pantalla).
     pub fn paused_handle(&self) -> Arc<AtomicBool> {
@@ -85,6 +88,8 @@ struct Resampler {
     tx: UnboundedSender<Cmd>,
     paused: Arc<AtomicBool>,
     level: Arc<AtomicU32>,
+    /// Nivel más alto de toda la captura: el medidor solo ve el último búfer.
+    peak: Arc<AtomicU32>,
     last_sound: Arc<AtomicU64>,
     /// Puerta de silencio: solo se envía audio cuando hay voz (más un colchón). Los silencios no se transmiten.
     gate_open: bool,
@@ -221,6 +226,8 @@ impl Resampler {
         }
         let rms = (sum / n.max(1) as f32).sqrt();
         self.level.store(rms.to_bits(), Ordering::Relaxed);
+        // Sin signo, los bits de un f32 se ordenan igual que su valor.
+        self.peak.fetch_max(rms.to_bits(), Ordering::Relaxed);
         if rms > 0.003 {
             self.last_sound.store(now_ms(), Ordering::Relaxed);
         }
@@ -307,6 +314,8 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
     let paused_thread = paused.clone();
     let level = Arc::new(AtomicU32::new(0));
     let level_thread = level.clone();
+    let peak = Arc::new(AtomicU32::new(0));
+    let peak_thread = peak.clone();
     let last_sound = Arc::new(AtomicU64::new(now_ms()));
     let last_sound_thread = last_sound.clone();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
@@ -323,6 +332,7 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
             tx,
             paused: paused_thread,
             level: level_thread,
+            peak: peak_thread,
             last_sound: last_sound_thread,
             gate_open: false,
             silent_chunks: 0,
@@ -376,6 +386,7 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
             stop,
             paused,
             level,
+            peak,
             last_sound,
         },
         problem,
@@ -398,6 +409,7 @@ mod tests {
             tx,
             paused: Default::default(),
             level: Default::default(),
+            peak: Default::default(),
             last_sound: Default::default(),
             gate_open: false,
             silent_chunks: 0,
@@ -437,6 +449,7 @@ mod tests {
             tx,
             paused: Default::default(),
             level: Default::default(),
+            peak: Default::default(),
             last_sound: Default::default(),
             gate_open: false,
             silent_chunks: 0,
@@ -506,6 +519,7 @@ mod tests {
             tx,
             paused: Arc::new(AtomicBool::new(false)),
             level: Arc::new(AtomicU32::new(0)),
+            peak: Default::default(),
             last_sound: Arc::new(AtomicU64::new(0)),
             gate_open: false,
             silent_chunks: 0,
@@ -629,6 +643,14 @@ mod tests {
         assert!(keep_capturing(&stop, &tx));
         drop(rx); // la sesión terminó sola (cuota, red o clave)
         assert!(!keep_capturing(&stop, &tx));
+    }
+
+    #[test]
+    fn a_short_sound_is_remembered_after_the_meter_drops() {
+        let (mut r, _rx) = resampler(1, 24_000.0);
+        r.process(&vec![0.5f32; 240], |s| s); // 10 ms
+        r.process(&vec![0.0f32; 240], |s| s);
+        assert!(f32::from_bits(r.peak.load(Ordering::Relaxed)) > 0.4);
     }
 
     #[test]
