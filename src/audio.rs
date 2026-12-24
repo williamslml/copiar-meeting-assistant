@@ -193,10 +193,23 @@ impl Resampler {
             self.close_gate();
             return;
         }
+        // En 5.1 y 7.1 la voz suele ir por dos canales (o solo el central): promediar también los
+        // mudos la dejaría por debajo del umbral. Mono y estéreo se promedian como siempre.
+        let mixed = if self.channels > 2 {
+            let sounding = (0..self.channels)
+                .filter(|&c| {
+                    let mut channel = data.iter().skip(c).step_by(self.channels);
+                    channel.any(|&s| to_f32(s).abs() > 0.001)
+                })
+                .count();
+            sounding.max(2)
+        } else {
+            self.channels
+        };
         let mut sum = 0.0f32;
         let mut n = 0usize;
         for frame in data.chunks(self.channels) {
-            let mono = frame.iter().map(|&s| to_f32(s)).sum::<f32>() / frame.len() as f32;
+            let mono = frame.iter().map(|&s| to_f32(s)).sum::<f32>() / mixed as f32;
             sum += mono * mono;
             n += 1;
             self.push_frame(mono);
@@ -551,6 +564,22 @@ mod tests {
         r.process(&vec![0.9f32; 24_000], |s| s);
         assert!(rx.try_recv().is_err());
         assert_eq!(f32::from_bits(r.level.load(Ordering::Relaxed)), 0.0);
+    }
+
+    #[test]
+    fn a_surround_output_does_not_dilute_a_voice_on_the_front_channels() {
+        // 100 ms a 24 kHz en 7.1: la llamada suena solo por los dos frontales, o solo por el central.
+        for speaking in [&[0usize, 1][..], &[2]] {
+            let (mut r, mut rx) = resampler(8, 24_000.0);
+            let mut frames = vec![0.0f32; 8 * 2_400];
+            for frame in frames.chunks_mut(8) {
+                for &c in speaking {
+                    frame[c] = 0.03;
+                }
+            }
+            r.process(&frames, |s| s);
+            assert_eq!(drain(&mut rx).0, 1, "canales {speaking:?}");
+        }
     }
 
     #[test]
