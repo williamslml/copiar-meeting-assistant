@@ -155,13 +155,15 @@ impl Resampler {
     /// Windows no entrega datos cuando nada suena: ese silencio hay que ponerlo aquí, o el final de la
     /// frase nunca se transmite y el modelo se queda esperando sin responder.
     fn idle(&mut self) {
-        self.chunk.clear();
+        let mut block = std::mem::take(&mut self.chunk);
         self.level.store(0.0f32.to_bits(), Ordering::Relaxed);
         if self.paused.load(Ordering::Relaxed) {
             self.close_gate();
         }
         if self.gate_open {
-            self.emit_chunk(&[0i16; CHUNK_SAMPLES]);
+            // El final de la frase que no llenó un bloque sale relleno de silencio, no se tira.
+            block.resize(CHUNK_SAMPLES, 0);
+            self.emit_chunk(&block);
         }
     }
 
@@ -594,6 +596,20 @@ mod tests {
         r.idle();
         r.idle();
         assert_eq!(drain(&mut rx), (0, 1));
+    }
+
+    #[test]
+    fn the_end_of_a_sentence_shorter_than_a_chunk_is_not_lost() {
+        let (mut r, mut rx) = resampler(1, 24_000.0);
+        r.process(&vec![0.4f32; 2_400 + 1_200], |s| s); // un bloque y medio de voz
+        drain(&mut rx);
+        r.idle(); // Windows deja de entregar datos
+        let Cmd::Audio(bytes) = rx.try_recv().expect("sale el final de la frase") else {
+            panic!("se esperaba audio")
+        };
+        assert_eq!(bytes.len(), CHUNK_SAMPLES * 2);
+        assert!(bytes[1_000..1_100].iter().any(|&b| b != 0), "lleva la voz");
+        assert!(bytes[4_000..].iter().all(|&b| b == 0), "y relleno de silencio");
     }
 
     #[test]
