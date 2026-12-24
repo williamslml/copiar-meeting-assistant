@@ -157,6 +157,9 @@ impl Resampler {
     fn idle(&mut self) {
         self.chunk.clear();
         self.level.store(0.0f32.to_bits(), Ordering::Relaxed);
+        if self.paused.load(Ordering::Relaxed) {
+            self.close_gate();
+        }
         if self.gate_open {
             self.emit_chunk(&[0i16; CHUNK_SAMPLES]);
         }
@@ -580,6 +583,17 @@ mod tests {
             r.process(&frames, |s| s);
             assert_eq!(drain(&mut rx).0, 1, "canales {speaking:?}");
         }
+    }
+
+    #[test]
+    fn pausing_while_windows_delivers_nothing_sends_only_the_end() {
+        let (mut r, mut rx) = resampler(1, 24_000.0);
+        r.process(&vec![0.4f32; 2_400], |s| s);
+        drain(&mut rx);
+        r.paused.store(true, Ordering::Relaxed);
+        r.idle();
+        r.idle();
+        assert_eq!(drain(&mut rx), (0, 1));
     }
 
     #[test]
