@@ -103,7 +103,8 @@ impl Turns {
         }
         self.realtime = realtime;
         self.answer.push_str(text);
-        if !should_show(self.asked.is_some(), realtime, &self.heard) {
+        // Una tarjeta ya visible se completa aunque se apague Auto a mitad.
+        if !self.shown && !should_show(self.asked.is_some(), realtime, &self.heard) {
             return Vec::new();
         }
         self.shown = true;
@@ -295,6 +296,17 @@ mod tests {
             done(&t.generation_complete()),
             Some(("¿Qué es un puntero?", "Es un dato."))
         );
+    }
+
+    #[test]
+    fn turning_auto_off_does_not_cut_the_answer_being_written() {
+        let mut t = Turns::default();
+        t.input("pregunta larga");
+        t.output("primera parte, ", true);
+        assert!(matches!(
+            &t.output("y el resto", false)[..],
+            [Out::Show { text, .. }] if text == "primera parte, y el resto"
+        ));
     }
 
     #[test]
