@@ -232,8 +232,11 @@ fn seal_history(dir: &Path) {
         .flatten()
         .map(|e| e.path());
     for path in history.filter(|p| p.extension().is_some_and(|x| x == "json")) {
-        let _history = history_lock();
+        let sealing = history_lock();
         crate::secure::seal_existing(&path);
+        drop(sealing);
+        // Deja pasar a quien espera para guardar o borrar: el candado no respeta el turno.
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }
 pub fn save_credentials(c: &Credentials) {

@@ -1428,6 +1428,14 @@ impl eframe::App for App {
         {
             self.flush_prefs();
         }
+        // Aquí y no al pintar: minimizada, la ventana se cierra sin volver a pintarse.
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.flush_prefs();
+            // Cerrar a media sesión guarda lo que ya se veía.
+            if self.is_live() {
+                self.end_session();
+            }
+        }
         self.tick_audio_test(ctx);
     }
 
@@ -1562,13 +1570,6 @@ impl App {
 
     fn window_housekeeping(&mut self, ctx: &egui::Context) {
         let closing = ctx.input(|i| i.viewport().close_requested());
-        if closing {
-            self.flush_prefs();
-            // Cerrar a media sesión guarda lo que ya se veía.
-            if self.is_live() {
-                self.end_session();
-            }
-        }
         let live_now = self.is_live();
         if live_now != self.was_live {
             self.was_live = live_now;
