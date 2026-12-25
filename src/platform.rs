@@ -274,6 +274,11 @@ pub fn remember_window(frame: &eframe::Frame) {
     }
 }
 
+/// ¿Se conoce ya la ventana de la app?
+pub fn has_window() -> bool {
+    HWND_VALUE.load(Ordering::Relaxed) != 0
+}
+
 #[cfg(windows)]
 fn hwnd() -> Option<windows::Win32::Foundation::HWND> {
     use windows::Win32::Foundation::HWND;
@@ -437,14 +442,14 @@ pub fn show_window() {}
 /// Pone el icono de la ventana: el grande (barra de tareas, Alt+Tab) y el pequeño (esquina de la ventana).
 /// La biblioteca de ventanas solo cambia el pequeño, por eso se hace aquí directamente.
 #[cfg(windows)]
-pub fn set_window_icon(big: (&[u8], u32), small: (&[u8], u32)) -> bool {
+pub fn set_window_icon(big: (&[u8], u32), small: (&[u8], u32)) {
     use std::sync::atomic::AtomicIsize;
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateIcon, DestroyIcon, SendMessageW, HICON, ICON_BIG, ICON_SMALL, WM_SETICON,
     };
     static LAST: [AtomicIsize; 2] = [AtomicIsize::new(0), AtomicIsize::new(0)];
-    let Some(h) = hwnd() else { return false };
+    let Some(h) = hwnd() else { return };
     for (slot, kind, (rgba, size)) in [(0usize, ICON_BIG, big), (1usize, ICON_SMALL, small)] {
         let mut bgra = rgba.to_vec();
         for p in bgra.chunks_mut(4) {
@@ -476,13 +481,10 @@ pub fn set_window_icon(big: (&[u8], u32), small: (&[u8], u32)) -> bool {
             }
         }
     }
-    true
 }
 
 #[cfg(not(windows))]
-pub fn set_window_icon(_big: (&[u8], u32), _small: (&[u8], u32)) -> bool {
-    true
-}
+pub fn set_window_icon(_big: (&[u8], u32), _small: (&[u8], u32)) {}
 
 #[cfg(test)]
 mod tests {

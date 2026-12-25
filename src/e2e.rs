@@ -140,7 +140,7 @@ fn run_case(
         &or(&case.level, "standard"),
     ));
     let params = SessionParams {
-        base_url: gemini::live_base(),
+        base_url: gemini::Endpoint::google().live,
         api_key: key.to_string(),
         model: model.to_string(),
         system_prompt: system.clone(),
@@ -247,13 +247,15 @@ fn run_case(
             "http" => {
                 let image = (!step.image.is_empty()).then(|| jpeg_b64(&dir.join(&step.image)));
                 let t0 = Instant::now();
+                let google = gemini::Endpoint::google();
                 let candidates = rt
-                    .block_on(gemini::list_models(key))
+                    .block_on(gemini::list_models(&google, key))
                     .map(|l| gemini::vision_candidates(&l.vision))
                     .unwrap_or_default();
                 for vision in candidates.into_iter().take(3) {
                     turn.status.push(format!("modelo de imagen: {vision}"));
                     match rt.block_on(gemini::analyze_any(
+                        &google,
                         &[key.to_string()],
                         std::slice::from_ref(&vision),
                         image.clone(),

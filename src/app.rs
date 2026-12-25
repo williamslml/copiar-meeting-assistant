@@ -5,25 +5,18 @@ use crate::{
     core::{Action, Emitter, Ev, SharedHeard},
     gemini::{self, Cmd, Session, SessionParams},
     i18n::Lang,
-    keys,
     logo::Logo,
     platform, profiles, prompts, screen, store,
+    system::System,
     theme::{self, Palette},
-    tray,
     vision::{self, ScreenMode},
 };
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use futures_util::StreamExt;
-use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tray_icon::{
-    menu::{MenuEvent, MenuId},
-    MouseButton, MouseButtonState, TrayIcon, TrayIconEvent,
-};
 
 pub const SIDEBAR_W: f32 = 200.0;
 /// Alto de la cabecera (icono a la izquierda, minimizar y cerrar a la derecha).
@@ -173,17 +166,18 @@ pub struct App {
     // Sistema
     applied_capture: Option<bool>,
     applied_click_through: bool,
-    tray: TrayIcon,
+    system: System,
     pub icon_tiles: Vec<(appicon::Style, egui::TextureHandle)>,
     pub header_icon: Option<(appicon::Style, egui::TextureHandle)>,
     icons_dirty: bool,
-    hotkeys: GlobalHotKeyManager,
-    registered: Vec<global_hotkey::hotkey::HotKey>,
-    hotkey_map: Arc<Mutex<HashMap<u32, Action>>>,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    /// `connect` crea lo que la app toma de fuera (`System::start`; las pruebas, uno simulado).
+    pub fn new(
+        ctx: &egui::Context,
+        connect: impl FnOnce(&egui::Context, &Emitter, Lang, appicon::Style) -> System,
+    ) -> Self {
         store::seal_old_files();
         let config = store::load_config();
         let creds = store::load_credentials();
@@ -197,12 +191,12 @@ impl App {
             Lang::Es
         };
         let pal = theme::palette(&prefs.theme);
-        crate::ui::setup(&cc.egui_ctx);
-        theme::apply(&cc.egui_ctx, &pal);
-        crate::ui::style(&cc.egui_ctx, &pal);
+        crate::ui::setup(ctx);
+        theme::apply(ctx, &pal);
+        crate::ui::style(ctx, &pal);
 
         let (tx, rx) = channel();
-        let em = Emitter::new(tx, cc.egui_ctx.clone());
+        let em = Emitter::new(tx, ctx.clone());
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -212,12 +206,7 @@ impl App {
             appicon::Style::from_key(&prefs.app_icon),
             appicon::Target::from_key(&prefs.icon_target),
         );
-        let (tray, quit_id) = tray::create(lang, tray_style);
-
-        spawn_tray_listener(quit_id.clone(), cc.egui_ctx.clone(), em.clone());
-        let hotkeys = GlobalHotKeyManager::new().expect("atajos globales");
-        let hotkey_map = Arc::new(Mutex::new(HashMap::new()));
-        spawn_hotkey_listener(hotkey_map.clone(), em.clone());
+        let system = connect(ctx, &em, lang, tray_style);
 
         let mut app = Self {
             rt,
@@ -300,13 +289,10 @@ impl App {
             settings_msg: String::new(),
             applied_capture: None,
             applied_click_through: false,
-            tray,
+            system,
             icon_tiles: Vec::new(),
             header_icon: None,
             icons_dirty: true, // al abrir también se aplica el icono elegido (el grande de la barra de tareas)
-            hotkeys,
-            registered: Vec::new(),
-            hotkey_map,
         };
         app.register_hotkeys();
         // Con una clave guardada se abre ya conectado (con la lista de la última vez) y se comprueba por detrás;
@@ -324,8 +310,8 @@ impl App {
         if let Some(t) = crate::dev_var("COPIAR_THEME") {
             app.prefs.theme = t;
             app.pal = theme::palette(&app.prefs.theme);
-            theme::apply(&cc.egui_ctx, &app.pal);
-            crate::ui::style(&cc.egui_ctx, &app.pal);
+            theme::apply(ctx, &app.pal);
+            crate::ui::style(ctx, &app.pal);
         }
         if crate::dev_var("COPIAR_CONNECTED").is_some() {
             app.test = TestState::Ok;
@@ -437,17 +423,18 @@ impl App {
 
     /// Aplica el icono y el nombre elegidos a la barra de tareas y a la bandeja.
     pub fn apply_icons(&mut self, ctx: &egui::Context) {
-        tray::set_lang(self.lang);
+        if !platform::has_window() {
+            self.icons_dirty = true; // la ventana aún no está lista: se reintenta en el siguiente fotograma
+            ctx.request_repaint();
+            return;
+        }
         let (taskbar, tray) = appicon::effective(
             appicon::Style::from_key(&self.prefs.app_icon),
             appicon::Target::from_key(&self.prefs.icon_target),
         );
         let big = appicon::rgba(taskbar, 64);
         let small = appicon::rgba(taskbar, 32);
-        if !platform::set_window_icon((&big, 64), (&small, 32)) {
-            self.icons_dirty = true; // la ventana aún no está lista: se reintenta en el siguiente fotograma
-            ctx.request_repaint();
-        }
+        platform::set_window_icon((&big, 64), (&small, 32));
         ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(
             egui::IconData {
                 rgba: big,
@@ -458,34 +445,17 @@ impl App {
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(
             taskbar.label(self.lang).to_string(),
         ));
-        let _ = self.tray.set_icon(Some(tray::icon_for(tray)));
-        let _ = self.tray.set_tooltip(Some(tray.label(self.lang)));
+        self.system.set_tray(self.lang, tray);
     }
 
     // ---------- Atajos globales ----------
     pub fn register_hotkeys(&mut self) {
-        for hk in self.registered.drain(..) {
-            let _ = self.hotkeys.unregister(hk);
-        }
-        let mut map = self.hotkey_map.lock().unwrap();
-        map.clear();
         // Los atajos globales solo existen durante una sesión: así no le quitan teclas (p. ej. Ctrl+Enter) a otras aplicaciones.
-        if self.live.is_none() {
-            return;
-        }
-        let mut busy = Vec::new();
-        for (name, combo) in &self.keybinds {
-            let (Some(action), Some(hk)) = (Action::from_key(name), keys::parse(combo)) else {
-                continue;
-            };
-            if self.hotkeys.register(hk).is_ok() {
-                map.insert(hk.id(), action);
-                self.registered.push(hk);
-            } else {
-                busy.push(combo.clone());
-            }
-        }
-        drop(map);
+        let busy = if self.live.is_some() {
+            self.system.set_shortcuts(&self.keybinds)
+        } else {
+            self.system.set_shortcuts(&store::Keybinds::new())
+        };
         if !busy.is_empty() {
             self.show_toast(&busy_shortcuts_message(self.lang, &busy));
         }
@@ -525,9 +495,9 @@ impl App {
     /// Pide la lista de modelos (comprueba la clave) sin cambiar lo que se ve mientras tanto.
     fn verify_key(&mut self) {
         let key = self.creds.api_key.trim().to_string();
-        let em = self.em.clone();
+        let (em, google) = (self.em.clone(), self.system.google.clone());
         self.rt.spawn(async move {
-            let found = gemini::list_models(&key).await;
+            let found = gemini::list_models(&google, &key).await;
             em.emit(Ev::Models { key, found });
         });
     }
@@ -546,10 +516,10 @@ impl App {
         self.evaluating = Some((0, targets.len()));
         self.eval_note.clear();
         let em = self.em.clone();
+        let base = self.system.google.live.clone();
         let task = self.rt.spawn(async move {
             // Varios modelos a la vez para terminar antes. Si se acaba la cuota o la red, no se empiezan más.
             let stop = std::sync::atomic::AtomicBool::new(false);
-            let base = gemini::live_base();
             let timeouts = bench::Timeouts::default();
             let current = std::sync::atomic::AtomicUsize::new(0);
             futures_util::stream::iter(targets)
@@ -606,7 +576,7 @@ impl App {
         self.stop_audio_test();
         self.audio_result = None;
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        let (capture, problem) = audio::start(tx, self.prefs.reply_delay_ms);
+        let (capture, problem) = (self.system.listen)(tx, self.prefs.reply_delay_ms);
         if problem.is_some() {
             capture.stop();
             self.audio_result = Some(audio::AudioCheck::NoDevice);
@@ -693,7 +663,7 @@ impl App {
         );
         let saving = self.prefs.saving_mode;
         let params = SessionParams {
-            base_url: gemini::live_base(),
+            base_url: self.system.google.live.clone(),
             saving,
             response_timeout: gemini::RESPONSE_TIMEOUT,
             spares: spares(
@@ -721,7 +691,7 @@ impl App {
             heard_log.clone(),
         );
         self.status = "Connecting...".into();
-        let (capture, problem) = audio::start(session.sender(), self.prefs.reply_delay_ms);
+        let (capture, problem) = (self.system.listen)(session.sender(), self.prefs.reply_delay_ms);
         if problem.is_some() {
             self.show_toast(self.lang.tr("Could not open the audio output; retrying"));
         }
@@ -739,7 +709,7 @@ impl App {
             session.ready_handle(),
             em,
             saving,
-            screen::grab,
+            self.system.grab,
         ));
         let id = store::now_ms();
         let s = store::Session {
@@ -900,13 +870,14 @@ impl App {
             let tx = live.session.sender();
             let em = self.session_emitter();
             let quality = screen::quality_of(&self.prefs.selected_image_quality);
-            let lang = self.lang;
+            let (lang, grab) = (self.lang, self.system.grab);
             spawn_in_order(self.rt.handle(), &mut self.request_task, async move {
                 // La captura se envía ya y va también con la petición, por si hay que repetirla tras un corte.
                 let mut frame = None;
                 if want_screen && em.is_current() {
                     let shot =
-                        tokio::task::spawn_blocking(move || screen::capture(1024, quality)).await;
+                        tokio::task::spawn_blocking(move || screen::capture(grab, 1024, quality))
+                            .await;
                     match screen_reply(force_screen, shot.ok().and_then(Result::ok)) {
                         Ok(Some(shot)) => {
                             frame = Some(shot.jpeg_b64.clone());
@@ -972,7 +943,8 @@ impl App {
         };
         let label = label.to_string();
         let others = self.vision_models.clone();
-        let lang = self.lang;
+        let (lang, grab) = (self.lang, self.system.grab);
+        let google = self.system.google.clone();
         let id = crate::core::next_id();
         let cut_note = self.lang.tr(gemini::CUT_NOTE);
         self.rt.spawn(async move {
@@ -981,7 +953,7 @@ impl App {
                 return;
             }
             let image = if with_screen {
-                tokio::task::spawn_blocking(move || screen::capture_jpeg_b64(&quality))
+                tokio::task::spawn_blocking(move || screen::capture_jpeg_b64(grab, &quality))
                     .await
                     .ok()
                     .and_then(|r| r.ok())
@@ -1004,6 +976,7 @@ impl App {
                 .chain(others.into_iter().filter(|m| *m != model))
                 .collect();
             match gemini::analyze_any(
+                &google,
                 &keys,
                 &models,
                 image,
@@ -1052,9 +1025,9 @@ impl App {
         }
         store::save_credentials(&self.creds);
         self.key_tests.insert(key.clone(), TestState::Testing);
-        let em = self.em.clone();
+        let (em, google) = (self.em.clone(), self.system.google.clone());
         self.rt.spawn(async move {
-            let error = gemini::list_models(&key).await.err();
+            let error = gemini::list_models(&google, &key).await.err();
             em.emit(Ev::KeyTested { key, error });
         });
     }
@@ -1423,55 +1396,6 @@ impl App {
     }
 }
 
-/// Atiende la bandeja en su propio hilo: así funciona aunque la ventana esté oculta.
-/// Clic izquierdo = mostrar la ventana; menú "Salir" = cerrar la app.
-fn spawn_tray_listener(quit_id: MenuId, ctx: egui::Context, em: Emitter) {
-    let quitter = em.clone();
-    std::thread::spawn(move || {
-        let rx = TrayIconEvent::receiver();
-        while let Ok(ev) = rx.recv() {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = ev
-            {
-                platform::show_window();
-                em.emit(Ev::ClickThroughOff);
-                ctx.request_repaint();
-            }
-        }
-    });
-    std::thread::spawn(move || {
-        let rx = MenuEvent::receiver();
-        while let Ok(ev) = rx.recv() {
-            if ev.id == quit_id {
-                // La app guarda lo que quedó a medias y sale; si no responde, se sale igual.
-                quitter.emit(Ev::Quit);
-                std::thread::sleep(Duration::from_secs(1));
-                std::process::exit(0);
-            }
-        }
-    });
-}
-
-fn spawn_hotkey_listener(map: Arc<Mutex<HashMap<u32, Action>>>, em: Emitter) {
-    std::thread::spawn(move || {
-        let rx = GlobalHotKeyEvent::receiver();
-        while let Ok(ev) = rx.recv() {
-            if ev.state != HotKeyState::Pressed {
-                continue;
-            }
-            let action = map.lock().unwrap().get(&ev.id).copied();
-            match action {
-                Some(Action::ToggleVisibility) => platform::toggle_window(),
-                Some(a) => em.emit(Ev::Shortcut(a)),
-                None => {}
-            }
-        }
-    });
-}
-
 impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0, 0.0, 0.0, 0.0]
@@ -1480,6 +1404,29 @@ impl eframe::App for App {
     /// Minimizada, eframe solo llama aquí: atender los eventos (también el borrado de emergencia)
     /// no puede depender de que la ventana se pinte.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.tick(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        platform::remember_window(frame);
+        if std::mem::take(&mut self.pick_files) {
+            // Con dueño, el diálogo sale delante de la app (que está siempre visible) y no detrás.
+            if let Some(paths) = rfd::FileDialog::new()
+                .add_filter("PDF, MD, DOCX, TXT", &["pdf", "md", "docx", "txt"])
+                .add_filter("*", &["*"])
+                .set_parent(&*frame)
+                .pick_files()
+            {
+                self.add_attachment_paths(paths);
+            }
+        }
+        self.paint(ui);
+    }
+}
+
+impl App {
+    /// Lo que no espera a que se pinte: eventos, guardados pendientes y cierre.
+    fn tick(&mut self, ctx: &egui::Context) {
         while let Ok(ev) = self.rx.try_recv() {
             self.handle_event(ctx, ev);
         }
@@ -1503,9 +1450,9 @@ impl eframe::App for App {
         self.tick_audio_test(ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    /// Un fotograma de toda la ventana.
+    fn paint(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        platform::remember_window(frame);
         // Toda la ventana (también el texto) con la transparencia elegida.
         platform::set_window_opacity(store::window_opacity(self.prefs.window_solidity));
         if self.applied_capture != Some(self.prefs.content_protection) {
@@ -1532,17 +1479,6 @@ impl eframe::App for App {
         if self.applied_click_through != self.click_through && platform::is_window_visible() {
             self.applied_click_through = self.click_through;
             ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(self.click_through));
-        }
-        if std::mem::take(&mut self.pick_files) {
-            // Con dueño, el diálogo sale delante de la app (que está siempre visible) y no detrás.
-            if let Some(paths) = rfd::FileDialog::new()
-                .add_filter("PDF, MD, DOCX, TXT", &["pdf", "md", "docx", "txt"])
-                .add_filter("*", &["*"])
-                .set_parent(&*frame)
-                .pick_files()
-            {
-                self.add_attachment_paths(paths);
-            }
         }
         self.window_housekeeping(&ctx);
         self.keyboard_shortcuts(&ctx);
@@ -1621,9 +1557,7 @@ impl eframe::App for App {
             resize_grips(&ctx, full);
         }
     }
-}
 
-impl App {
     /// Modo compacto durante la sesión y recuerdo del tamaño y la posición de la ventana.
     /// Guarda ya lo que estaba esperando a que se dejara de escribir.
     fn flush_prefs(&mut self) {
@@ -2003,6 +1937,9 @@ fn read_attachments(
     }
     (found, errors.join("\n"))
 }
+
+#[cfg(test)]
+mod flow_tests;
 
 #[cfg(test)]
 mod tests {

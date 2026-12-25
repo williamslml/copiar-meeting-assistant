@@ -54,6 +54,17 @@ pub struct Capture {
 }
 
 impl Capture {
+    /// Una captura que no abre ningún dispositivo.
+    #[cfg(test)]
+    pub fn silent() -> Self {
+        Self {
+            stop: Default::default(),
+            paused: Default::default(),
+            level: Default::default(),
+            peak: Default::default(),
+            last_sound: Arc::new(AtomicU64::new(now_ms())),
+        }
+    }
     /// Detiene la captura y devuelve el nivel más alto que se oyó.
     pub fn stop(&self) -> f32 {
         self.stop.store(true, Ordering::SeqCst);

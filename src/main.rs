@@ -20,6 +20,7 @@ mod prompts;
 mod screen;
 mod secure;
 mod store;
+mod system;
 #[cfg(test)]
 mod testing;
 mod theme;
@@ -103,7 +104,7 @@ fn main() -> eframe::Result {
             eframe::run_native(
                 brand::NAME,
                 options,
-                Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
+                Box::new(|cc| Ok(Box::new(app::App::new(&cc.egui_ctx, system::System::start)))),
             )
         },
         || {

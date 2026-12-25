@@ -513,11 +513,6 @@ pub(crate) fn live_url(base: &str, api_key: &str) -> String {
     format!("{base}/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key={api_key}")
 }
 
-/// Raíz del servicio en vivo de Google.
-pub(crate) fn live_base() -> String {
-    format!("wss://{HOST}")
-}
-
 pub(crate) fn setup_message(p: &SessionParams) -> Value {
     let mut setup = json!({
         "model": format!("models/{}", p.model),
@@ -873,25 +868,7 @@ fn http_error(status: reqwest::StatusCode, body: &str, api_key: &str) -> String 
 /// `keys` empieza por la principal. Devuelve la respuesta y el modelo que la dio.
 #[allow(clippy::too_many_arguments)]
 pub async fn analyze_any(
-    keys: &[String],
-    models: &[String],
-    jpeg_b64: Option<String>,
-    system: Option<&str>,
-    prompt: &str,
-    cut_note: &str,
-    id: u64,
-    em: &Emitter,
-) -> Result<(String, String), String> {
-    let endpoint = HttpEndpoint::google();
-    analyze_any_at(
-        &endpoint, keys, models, jpeg_b64, system, prompt, cut_note, id, em,
-    )
-    .await
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn analyze_any_at(
-    endpoint: &HttpEndpoint,
+    endpoint: &Endpoint,
     keys: &[String],
     models: &[String],
     jpeg_b64: Option<String>,
@@ -934,17 +911,22 @@ async fn analyze_any_at(
     Err(failure)
 }
 
-/// Dirección y plazo del servicio por HTTP (las pruebas usan un servidor local).
-struct HttpEndpoint {
-    base: String,
-    /// Tiempo máximo sin recibir nada.
-    idle: Duration,
+/// Direcciones y plazo del servicio (las pruebas usan un servidor local).
+#[derive(Clone)]
+pub struct Endpoint {
+    /// Raíz del servicio en vivo ("wss://…").
+    pub live: String,
+    /// Raíz del servicio por HTTP ("https://…").
+    pub http: String,
+    /// Tiempo máximo sin recibir nada por HTTP.
+    pub idle: Duration,
 }
 
-impl HttpEndpoint {
-    fn google() -> Self {
+impl Endpoint {
+    pub fn google() -> Self {
         Self {
-            base: format!("https://{HOST}"),
+            live: format!("wss://{HOST}"),
+            http: format!("https://{HOST}"),
             idle: HTTP_IDLE,
         }
     }
@@ -952,7 +934,7 @@ impl HttpEndpoint {
 
 #[allow(clippy::too_many_arguments)]
 async fn analyze_image_at(
-    endpoint: &HttpEndpoint,
+    endpoint: &Endpoint,
     api_key: &str,
     model: &str,
     jpeg_b64: Option<String>,
@@ -964,7 +946,7 @@ async fn analyze_image_at(
 ) -> Result<String, String> {
     let url = format!(
         "{}/v1beta/models/{model}:streamGenerateContent?alt=sse",
-        endpoint.base
+        endpoint.http
     );
     let mut parts = Vec::new();
     if let Some(img) = jpeg_b64 {
@@ -1068,11 +1050,8 @@ pub struct ModelList {
 }
 
 /// Consulta a Google los modelos disponibles. También sirve para probar la clave.
-pub async fn list_models(api_key: &str) -> Result<ModelList, String> {
-    list_models_at(&HttpEndpoint::google().base, api_key).await
-}
-
-async fn list_models_at(base: &str, api_key: &str) -> Result<ModelList, String> {
+pub async fn list_models(endpoint: &Endpoint, api_key: &str) -> Result<ModelList, String> {
+    let base = &endpoint.http;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
@@ -1212,44 +1191,7 @@ pub fn provisional_model(models: &[String]) -> Option<String> {
 mod session_tests {
     //! La sesión entera contra un servidor local que se comporta mal a propósito.
     use super::*;
-    use futures_util::{SinkExt, StreamExt};
-
-    type Server = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
-
-    /// Con plazo: si la sesión no vuelve a conectar, la prueba falla en vez de quedarse colgada.
-    async fn accept_tcp(
-        listener: &tokio::net::TcpListener,
-    ) -> (tokio::net::TcpStream, std::net::SocketAddr) {
-        tokio::time::timeout(Duration::from_secs(10), listener.accept())
-            .await
-            .expect("la sesión no volvió a conectar")
-            .unwrap()
-    }
-
-    async fn accept(listener: &tokio::net::TcpListener) -> Server {
-        let (stream, _) = accept_tcp(listener).await;
-        tokio_tungstenite::accept_async(stream).await.unwrap()
-    }
-
-    async fn read(ws: &mut Server) -> Value {
-        loop {
-            // Con plazo: un mensaje que no llega es un fallo, no una prueba colgada.
-            let next = tokio::time::timeout(Duration::from_secs(10), ws.next()).await;
-            match next
-                .expect("no llegó el mensaje")
-                .expect("mensaje")
-                .unwrap()
-            {
-                Message::Text(t) => return serde_json::from_str(&t).unwrap(),
-                Message::Binary(b) => return serde_json::from_slice(&b).unwrap(),
-                _ => {}
-            }
-        }
-    }
-
-    async fn say(ws: &mut Server, value: Value) {
-        ws.send(Message::text(value.to_string())).await.unwrap();
-    }
+    use crate::testing::{accept, accept_at, read, refuse, say, Server};
 
     fn start(base: String, search: bool) -> (Session, std::sync::mpsc::Receiver<Ev>) {
         start_with(base, search, SharedHeard::default(), RESPONSE_TIMEOUT)
@@ -1291,21 +1233,6 @@ mod session_tests {
         panic!("no llegó el evento esperado");
     }
 
-    /// Acepta y devuelve también la dirección pedida (lleva la clave).
-    async fn accept_at(listener: &tokio::net::TcpListener) -> (Server, String) {
-        use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
-        let (stream, _) = accept_tcp(listener).await;
-        let mut uri = String::new();
-        #[allow(clippy::result_large_err)] // lo fija la biblioteca
-        let ws = tokio_tungstenite::accept_hdr_async(stream, |req: &Request, res: Response| {
-            uri = req.uri().to_string();
-            Ok::<_, ErrorResponse>(res)
-        })
-        .await
-        .unwrap();
-        (ws, uri)
-    }
-
     fn spare(name: &str, key: &str) -> Spare {
         Spare {
             name: name.into(),
@@ -1332,18 +1259,6 @@ mod session_tests {
         let heard = SharedHeard::default();
         let session = Session::start(&tokio::runtime::Handle::current(), em, params, false, heard);
         (session, rx)
-    }
-
-    /// Cierra como lo hace Google: con el motivo en la trama de cierre.
-    async fn refuse(ws: &mut Server, reason: &str) {
-        use tokio_tungstenite::tungstenite::protocol::{frame::coding::CloseCode, CloseFrame};
-        let _ = ws
-            .close(Some(CloseFrame {
-                code: CloseCode::Error,
-                reason: reason.to_string().into(),
-            }))
-            .await;
-        while let Some(Ok(_)) = ws.next().await {}
     }
 
     const SPENT: &str = "You exceeded your current quota";
@@ -2086,7 +2001,7 @@ mod tests {
     #[test]
     fn saving_mode_caps_the_conversation_memory() {
         let mut p = SessionParams {
-            base_url: live_base(),
+            base_url: Endpoint::google().live,
             api_key: String::new(),
             model: "m".into(),
             system_prompt: String::new(),
@@ -2149,7 +2064,7 @@ mod tests {
     #[test]
     fn screen_frames_sent_during_silence_are_part_of_the_turn() {
         let p = SessionParams {
-            base_url: live_base(),
+            base_url: Endpoint::google().live,
             api_key: String::new(),
             model: "m".into(),
             system_prompt: String::new(),
@@ -2218,7 +2133,7 @@ mod tests {
     #[test]
     fn setup_message_is_well_formed() {
         let p = SessionParams {
-            base_url: live_base(),
+            base_url: Endpoint::google().live,
             api_key: "k".into(),
             model: "m".into(),
             system_prompt: "sys".into(),
@@ -2248,7 +2163,7 @@ mod tests {
     #[test]
     fn setup_respects_silences() {
         let p = SessionParams {
-            base_url: live_base(),
+            base_url: Endpoint::google().live,
             api_key: "k".into(),
             model: "m".into(),
             system_prompt: "s".into(),
@@ -2327,71 +2242,7 @@ mod tests {
 mod http_tests {
     //! El respaldo por HTTP contra un servidor local que responde a trozos, tarde o mal.
     use super::*;
-    use std::io::{Read, Write};
-    use std::sync::atomic::AtomicUsize;
-
-    /// Trozos de la respuesta y la pausa (ms) antes de cada uno.
-    type Script = Vec<(Vec<u8>, u64)>;
-
-    /// Atiende cada petición con lo que diga `script` (recibe el número de petición). Devuelve la base y el contador.
-    fn server(script: impl Fn(usize) -> Script + Send + 'static) -> (String, Arc<AtomicUsize>) {
-        let (base, count, _) = server_logged(script);
-        (base, count)
-    }
-
-    /// Como `server`, y además guarda las peticiones recibidas.
-    fn server_logged(
-        script: impl Fn(usize) -> Script + Send + 'static,
-    ) -> (String, Arc<AtomicUsize>, Arc<std::sync::Mutex<Vec<String>>>) {
-        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let received = log.clone();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let count = Arc::new(AtomicUsize::new(0));
-        let served = count.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { break };
-                let mut request = Vec::new();
-                let mut buf = [0u8; 4096];
-                // cabeceras y cuerpo completos antes de contestar
-                loop {
-                    let n = stream.read(&mut buf).unwrap_or(0);
-                    request.extend_from_slice(&buf[..n]);
-                    let text = String::from_utf8_lossy(&request).to_lowercase();
-                    let Some(end) = text.find("\r\n\r\n") else {
-                        if n == 0 {
-                            break;
-                        }
-                        continue;
-                    };
-                    let length = text
-                        .lines()
-                        .find_map(|l| l.strip_prefix("content-length:"))
-                        .and_then(|v| v.trim().parse::<usize>().ok())
-                        .unwrap_or(0);
-                    if n == 0 || request.len() >= end + 4 + length {
-                        break;
-                    }
-                }
-                received
-                    .lock()
-                    .unwrap()
-                    .push(String::from_utf8_lossy(&request).to_lowercase());
-                for (bytes, pause) in script(served.fetch_add(1, Ordering::SeqCst)) {
-                    std::thread::sleep(Duration::from_millis(pause));
-                    if stream
-                        .write_all(&bytes)
-                        .and_then(|()| stream.flush())
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            }
-        });
-        (base, count, log)
-    }
+    use crate::testing::{http_server as server, http_server_logged as server_logged, plain};
 
     const SSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
     const END: &[u8] = b"0\r\n\r\n";
@@ -2405,13 +2256,18 @@ mod http_tests {
         format!("data: {v}\r\n\r\n").into_bytes()
     }
 
+    fn endpoint(http: String, idle_ms: u64) -> Endpoint {
+        Endpoint {
+            http,
+            idle: Duration::from_millis(idle_ms),
+            ..Endpoint::google()
+        }
+    }
+
     async fn ask(base: String, idle_ms: u64) -> Result<String, String> {
         let (tx, _rx) = std::sync::mpsc::channel();
         let em = Emitter::new(tx, eframe::egui::Context::default());
-        let endpoint = HttpEndpoint {
-            base,
-            idle: Duration::from_millis(idle_ms),
-        };
+        let endpoint = endpoint(base, idle_ms);
         analyze_image_at(&endpoint, "k", "m", None, None, "p", "[cortada]", 1, &em).await
     }
 
@@ -2433,13 +2289,10 @@ mod http_tests {
         });
         let (tx, _rx) = std::sync::mpsc::channel();
         let em = Emitter::new(tx, eframe::egui::Context::default());
-        let endpoint = HttpEndpoint {
-            base,
-            idle: Duration::from_millis(800),
-        };
+        let endpoint = endpoint(base, 800);
         let keys = ["a".to_string(), "b".to_string()];
         let models = ["m1".to_string(), "m2".to_string()];
-        let out = analyze_any_at(&endpoint, &keys, &models, None, None, "p", "", 1, &em).await;
+        let out = analyze_any(&endpoint, &keys, &models, None, None, "p", "", 1, &em).await;
         assert_eq!(out, Ok(("con la segunda".to_string(), "m1".to_string())));
         assert_eq!(count.load(Ordering::SeqCst), 3);
         let log = log.lock().unwrap();
@@ -2459,11 +2312,6 @@ mod http_tests {
         assert_eq!(ask(base, 800).await.unwrap(), "uno dos tres cuatro cinco");
     }
 
-    fn plain(status: &str, kind: &str, body: &str) -> Script {
-        let head = format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-        vec![([head.as_bytes(), body.as_bytes()].concat(), 0)]
-    }
-
     #[tokio::test(flavor = "multi_thread")]
     async fn no_error_repeats_the_key_google_echoes_back() {
         // Cada respuesta repite la clave con la que se pidió.
@@ -2478,13 +2326,10 @@ mod http_tests {
         });
         let (tx, _rx) = std::sync::mpsc::channel();
         let em = Emitter::new(tx, eframe::egui::Context::default());
-        let endpoint = HttpEndpoint {
-            base,
-            idle: Duration::from_millis(800),
-        };
+        let endpoint = endpoint(base, 800);
         let keys = ["k-uno".to_string(), "k-dos".to_string()];
         let models = ["m1".to_string()];
-        let error = analyze_any_at(&endpoint, &keys, &models, None, None, "p", "", 1, &em)
+        let error = analyze_any(&endpoint, &keys, &models, None, None, "p", "", 1, &em)
             .await
             .unwrap_err();
         assert!(!error.contains("k-"), "{error}");
@@ -2493,14 +2338,14 @@ mod http_tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_proxy_error_page_keeps_its_status_and_counts_as_passing() {
         let (base, _) = server(|_| plain("502 Bad Gateway", "text/html", "<html>proxy</html>"));
-        let error = list_models_at(&base, "zz").await.err().unwrap();
+        let error = list_models(&endpoint(base, 800), "zz").await.err().unwrap();
         assert!(error.starts_with("502") && is_transient(&error), "{error}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_web_page_instead_of_the_list_is_a_network_problem_not_a_bad_key() {
         let (base, _) = server(|_| plain("200 OK", "text/html", "<html>portal</html>"));
-        let error = list_models_at(&base, "zz").await.err().unwrap();
+        let error = list_models(&endpoint(base, 800), "zz").await.err().unwrap();
         assert!(is_transient(&error), "{error}");
     }
 
@@ -2508,7 +2353,7 @@ mod http_tests {
     async fn a_rejected_key_says_why_and_is_not_passing() {
         let body = r#"{"error":{"code":400,"message":"API key not valid"}}"#;
         let (base, _) = server(move |_| plain("400 Bad Request", "application/json", body));
-        let error = list_models_at(&base, "zz").await.err().unwrap();
+        let error = list_models(&endpoint(base, 800), "zz").await.err().unwrap();
         assert_eq!(error, "400 Bad Request: API key not valid");
         assert!(!is_transient(&error));
         assert!(is_transient("504 Gateway Timeout: x") && is_transient("408 Request Timeout: x"));
@@ -2534,7 +2379,11 @@ mod http_tests {
     async fn the_model_list_cannot_page_for_ever() {
         let body = r#"{"models":[],"nextPageToken":"a"}"#;
         let (base, count) = server(move |_| plain("200 OK", "application/json", body));
-        let list = tokio::time::timeout(Duration::from_secs(15), list_models_at(&base, "k")).await;
+        let list = tokio::time::timeout(
+            Duration::from_secs(15),
+            list_models(&endpoint(base, 800), "k"),
+        )
+        .await;
         assert!(list.expect("debe parar").is_ok());
         assert_eq!(count.load(Ordering::SeqCst), 20);
     }

@@ -13,6 +13,9 @@ const FINE: (u32, u32) = (64, 36);
 const FINE_STEP: u8 = 8;
 const FINE_CELLS: usize = 96;
 
+/// De dónde sale la imagen: `grab`, salvo en las pruebas.
+pub type Grab = fn() -> Result<DynamicImage, String>;
+
 pub struct Shot {
     pub jpeg_b64: String,
 }
@@ -102,7 +105,7 @@ pub fn encode(img: &DynamicImage, max_width: u32, quality: u8) -> Result<String,
 }
 
 /// Captura reducida (la que pide la persona en la sesión en vivo).
-pub fn capture(max_width: u32, quality: u8) -> Result<Shot, String> {
+pub fn capture(grab: Grab, max_width: u32, quality: u8) -> Result<Shot, String> {
     Ok(Shot {
         jpeg_b64: encode(&grab()?, max_width, quality)?,
     })
@@ -118,7 +121,7 @@ pub fn quality_of(pref: &str) -> u8 {
 }
 
 /// Captura para el análisis detallado (respaldo por HTTP), con la calidad elegida en Ajustes.
-pub fn capture_jpeg_b64(quality: &str) -> Result<String, String> {
+pub fn capture_jpeg_b64(grab: Grab, quality: &str) -> Result<String, String> {
     encode(&grab()?, 1280, quality_of(quality))
 }
 
