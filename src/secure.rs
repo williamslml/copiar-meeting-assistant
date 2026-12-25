@@ -185,16 +185,11 @@ pub fn load_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn temp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("copiar-secure-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        d.join(name)
-    }
+    use crate::testing::temp_file;
 
     #[test]
     fn private_files_are_unreadable_on_disk_and_come_back_intact() {
-        let p = temp("clave.json");
+        let p = temp_file("clave.json");
         save_json(&p, &vec!["clave-secreta".to_string()], true);
         let raw = std::fs::read(&p).unwrap();
         assert!(raw.starts_with(MAGIC));
@@ -207,7 +202,7 @@ mod tests {
 
     #[test]
     fn files_from_earlier_versions_are_encrypted_without_changing_them() {
-        let p = temp("historial.json");
+        let p = temp_file("historial.json");
         std::fs::write(&p, "[\"hola\"]").unwrap();
         seal_existing(&p);
         assert!(std::fs::read(&p).unwrap().starts_with(MAGIC));
@@ -222,7 +217,7 @@ mod tests {
     #[test]
     fn a_file_held_for_a_moment_is_not_taken_as_missing() {
         use std::os::windows::fs::OpenOptionsExt;
-        let p = temp("ocupado.json");
+        let p = temp_file("ocupado.json");
         std::fs::write(&p, "[\"a\"]").unwrap();
         let lock = std::fs::OpenOptions::new()
             .read(true)
@@ -260,7 +255,7 @@ mod tests {
     #[test]
     fn a_file_that_could_not_be_read_is_not_overwritten() {
         use std::os::windows::fs::OpenOptionsExt;
-        let p = temp("sin-leer.json");
+        let p = temp_file("sin-leer.json");
         assert!(save_json(&p, &"lo guardado", true));
         let lock = std::fs::OpenOptions::new()
             .read(true)
@@ -287,19 +282,19 @@ mod tests {
 
     #[test]
     fn a_save_that_fails_says_so_and_leaves_no_temporary_file() {
-        let p = temp("ocupado-por-carpeta.json");
+        let p = temp_file("ocupado-por-carpeta.json");
         std::fs::create_dir_all(&p).unwrap();
         assert!(!save_json(&p, &1, false));
         assert!(!p.with_extension("tmp").exists(), "quedó el temporal");
         assert!(take_save_failure());
-        assert!(save_json(&temp("sano.json"), &1, false));
+        assert!(save_json(&temp_file("sano.json"), &1, false));
     }
 
     #[cfg(windows)]
     #[test]
     fn a_save_waits_for_a_file_held_for_a_moment() {
         use std::os::windows::fs::OpenOptionsExt;
-        let p = temp("retenido.json");
+        let p = temp_file("retenido.json");
         std::fs::write(&p, "1").unwrap();
         let lock = std::fs::OpenOptions::new()
             .read(true)
@@ -317,13 +312,13 @@ mod tests {
 
     #[test]
     fn old_plain_files_still_load_and_damaged_ones_are_kept_aside() {
-        let old = temp("vieja.json");
+        let old = temp_file("vieja.json");
         std::fs::write(&old, "\u{feff}[\"a\"]").unwrap();
         assert_eq!(
             load_json::<Vec<String>>(&old).unwrap(),
             vec!["a".to_string()]
         );
-        let bad = temp("rota.json");
+        let bad = temp_file("rota.json");
         std::fs::write(&bad, "[\"a").unwrap();
         assert!(load_json::<Vec<String>>(&bad).is_none());
         assert!(!bad.exists());

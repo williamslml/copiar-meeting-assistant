@@ -20,6 +20,8 @@ mod prompts;
 mod screen;
 mod secure;
 mod store;
+#[cfg(test)]
+mod testing;
 mod theme;
 mod tray;
 mod turns;

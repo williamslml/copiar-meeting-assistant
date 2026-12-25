@@ -423,13 +423,8 @@ pub fn prompt_section(list: &[Attachment]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::temp_file;
     use std::io::Write;
-
-    fn temp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("copiar-test-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        d.join(name)
-    }
 
     #[test]
     fn the_same_file_attached_twice_counts_once() {
@@ -453,7 +448,7 @@ mod tests {
 
     #[test]
     fn reads_markdown_and_text() {
-        let p = temp("nota.md");
+        let p = temp_file("nota.md");
         std::fs::write(&p, "# Título\n\nHola **mundo**").unwrap();
         let a = add_from_path(&p).unwrap();
         assert_eq!(a.name, "nota.md");
@@ -462,10 +457,10 @@ mod tests {
 
     #[test]
     fn rejects_binary_and_empty_files() {
-        let p = temp("raro.bin");
+        let p = temp_file("raro.bin");
         std::fs::write(&p, [0xff, 0xfe, 0x00, 0x80]).unwrap();
         assert!(add_from_path(&p).is_err());
-        let e = temp("vacio.txt");
+        let e = temp_file("vacio.txt");
         std::fs::write(&e, "   \n").unwrap();
         assert!(add_from_path(&e).is_err());
     }
@@ -480,7 +475,7 @@ mod tests {
             ("vacio.pdf", b""),
             ("roto.docx", b"PK\x03\x04 nada"),
         ] {
-            let p = temp(name);
+            let p = temp_file(name);
             std::fs::write(&p, data).unwrap();
             assert!(add_from_path(&p).is_err(), "{name}");
         }
@@ -529,7 +524,7 @@ mod tests {
 
     #[test]
     fn a_self_referencing_pdf_is_rejected_without_closing_the_app() {
-        let p = temp("ciclo.pdf");
+        let p = temp_file("ciclo.pdf");
         std::fs::write(&p, self_referencing_pdf()).unwrap();
         assert!(add_from_path(&p).is_err());
     }
@@ -572,7 +567,7 @@ mod tests {
 
     #[test]
     fn keeps_only_what_will_be_sent_and_remembers_the_real_size() {
-        let p = temp("largo.txt");
+        let p = temp_file("largo.txt");
         std::fs::write(&p, "ñ".repeat(BUDGET_CHARS + 5000)).unwrap();
         let a = add_from_path(&p).unwrap();
         assert_eq!(a.text.chars().count(), BUDGET_CHARS);
@@ -582,7 +577,7 @@ mod tests {
     #[test]
     fn reads_the_encodings_windows_saves_and_rejects_binaries() {
         let utf16 = |name: &str, bom: [u8; 2], bytes: fn(u16) -> [u8; 2]| {
-            let p = temp(name);
+            let p = temp_file(name);
             let mut data = bom.to_vec();
             data.extend("Año nuevo".encode_utf16().flat_map(bytes));
             std::fs::write(&p, data).unwrap();
@@ -596,27 +591,27 @@ mod tests {
             utf16("be.md", [0xfe, 0xff], u16::to_be_bytes).as_deref(),
             Ok("Año nuevo")
         );
-        let p = temp("con-bom.txt");
+        let p = temp_file("con-bom.txt");
         std::fs::write(&p, "\u{feff}hola").unwrap();
         assert_eq!(add_from_path(&p).unwrap().text, "hola");
         std::fs::write(&p, "\u{feff}").unwrap();
         assert!(add_from_path(&p).is_err(), "solo la marca no es texto");
-        let p = temp("programa.dat");
+        let p = temp_file("programa.dat");
         std::fs::write(&p, "MZ\0\0\0binario").unwrap();
         assert!(add_from_path(&p).is_err());
     }
 
     #[test]
     fn errors_are_english_keys_that_say_what_to_do() {
-        let folder = temp("una-carpeta");
+        let folder = temp_file("una-carpeta");
         std::fs::create_dir_all(&folder).unwrap();
-        let broken = temp("roto2.docx");
+        let broken = temp_file("roto2.docx");
         std::fs::write(&broken, b"PK nada").unwrap();
-        let binary = temp("foto.png");
+        let binary = temp_file("foto.png");
         std::fs::write(&binary, [0x89, 0x50, 0x00, 0xff]).unwrap();
         for (path, expected) in [
             (folder, "That is a folder: add its files one by one."),
-            (temp("no-existe.txt"), "The file no longer exists."),
+            (temp_file("no-existe.txt"), "The file no longer exists."),
             (broken, BAD_DOCX),
             (
                 binary,
@@ -630,7 +625,7 @@ mod tests {
 
     #[test]
     fn docx_leaves_out_deleted_text_and_field_codes() {
-        let p = temp("cambios.docx");
+        let p = temp_file("cambios.docx");
         let f = std::fs::File::create(&p).unwrap();
         let mut z = zip::ZipWriter::new(f);
         z.start_file(
@@ -652,7 +647,7 @@ mod tests {
     #[test]
     fn extracts_pdf_text() {
         let content = "BT /F1 12 Tf 100 700 Td (Hola mundo) Tj ET";
-        let p = temp("saludo.pdf");
+        let p = temp_file("saludo.pdf");
         std::fs::write(
             &p,
             pdf(&[
@@ -685,7 +680,7 @@ mod tests {
 
     #[test]
     fn extracts_docx_text() {
-        let p = temp("doc.docx");
+        let p = temp_file("doc.docx");
         let f = std::fs::File::create(&p).unwrap();
         let mut z = zip::ZipWriter::new(f);
         z.start_file(
@@ -724,7 +719,7 @@ mod tests {
     #[test]
     fn a_pdf_held_by_another_program_says_so() {
         use std::os::windows::fs::OpenOptionsExt;
-        let p = temp("retenido.pdf");
+        let p = temp_file("retenido.pdf");
         std::fs::write(&p, "%PDF-1.4").unwrap();
         let _lock = std::fs::OpenOptions::new()
             .read(true)
@@ -736,7 +731,7 @@ mod tests {
 
     #[test]
     fn a_docx_longer_than_the_limit_is_cut_between_letters() {
-        let p = temp("enorme.docx");
+        let p = temp_file("enorme.docx");
         let f = std::fs::File::create(&p).unwrap();
         let mut z = zip::ZipWriter::new(f);
         z.start_file(

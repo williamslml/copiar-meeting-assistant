@@ -19,4 +19,5 @@ Qué se prueba en este proyecto y cómo.
 - Cada cambio lleva su prueba, y cada error corregido una prueba que lo reproduce.
 - Una prueba por comportamiento, con un nombre que lo describa.
 - Sin red real ni servicios externos en las unitarias.
+- Los archivos temporales y los datos de la app salen de `src/testing.rs`: se borran solos y una prueba nunca toca los datos reales.
 - Comando: `cargo test`.

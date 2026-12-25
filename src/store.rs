@@ -1,22 +1,25 @@
 //! Almacenamiento local en %APPDATA%\<slug>-config.
-use crate::brand;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+pub use crate::testing::data_dir as config_dir;
+
+#[cfg(not(test))]
 pub fn config_dir() -> PathBuf {
-    base_dir(std::env::var_os("APPDATA"), std::env::var_os("USERPROFILE"))
-        .join(format!("{}-config", brand::SLUG))
+    config_dir_in(std::env::var_os("APPDATA"), std::env::var_os("USERPROFILE"))
 }
 
-/// `APPDATA` o, si falta, su sitio habitual: nunca la carpeta desde la que se abrió la app.
-fn base_dir(appdata: Option<OsString>, profile: Option<OsString>) -> PathBuf {
+/// En `APPDATA` o, si falta, en su sitio habitual: nunca en la carpeta desde la que se abrió la app.
+fn config_dir_in(appdata: Option<OsString>, profile: Option<OsString>) -> PathBuf {
     let set = |v: Option<OsString>| v.filter(|v| !v.is_empty()).map(PathBuf::from);
     set(appdata)
         .or_else(|| set(profile).map(|p| p.join("AppData").join("Roaming")))
         .unwrap_or_else(|| PathBuf::from("."))
+        .join(format!("{}-config", crate::brand::SLUG))
 }
 
 fn history_dir() -> PathBuf {
@@ -452,15 +455,7 @@ pub fn clear_all() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir()
-            .join(format!("copiar-store-{}", std::process::id()))
-            .join(name);
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
+    use crate::testing::{temp_file, TempDir};
 
     #[test]
     fn a_damaged_list_of_extra_keys_does_not_lose_the_main_one() {
@@ -494,7 +489,7 @@ mod tests {
     #[test]
     fn a_file_in_use_does_not_keep_the_others_from_being_erased() {
         use std::os::windows::fs::OpenOptionsExt;
-        let base = scratch("borrado");
+        let base = TempDir::new();
         let dir = base.join("datos");
         let history = dir.join("history");
         fs::create_dir_all(&history).unwrap();
@@ -537,7 +532,7 @@ mod tests {
     #[test]
     fn a_session_that_cannot_be_deleted_is_reported() {
         use std::os::windows::fs::OpenOptionsExt;
-        let file = scratch("sesion").join("1.json");
+        let file = temp_file("1.json");
         fs::write(&file, "{}").unwrap();
         let lock = fs::OpenOptions::new()
             .read(true)
@@ -551,7 +546,7 @@ mod tests {
 
     #[test]
     fn a_session_is_named_after_its_file_not_after_what_it_says() {
-        let dir = scratch("copias");
+        let dir = TempDir::new();
         let saved = Session {
             session_id: r"..\..\fuera".into(),
             created_at: 1,
@@ -621,14 +616,14 @@ mod tests {
     #[test]
     fn without_appdata_the_data_stays_in_the_user_folder() {
         let some = |s: &str| Some(OsString::from(s));
-        let home = Path::new("C:/Users/x").join("AppData").join("Roaming");
+        let home = Path::new("C:/Users/x/AppData/Roaming/copiar-config");
         assert_eq!(
-            base_dir(some("D:/datos"), some("C:/Users/x")),
-            Path::new("D:/datos")
+            config_dir_in(some("D:/datos"), some("C:/Users/x")),
+            Path::new("D:/datos/copiar-config")
         );
-        assert_eq!(base_dir(None, some("C:/Users/x")), home);
-        assert_eq!(base_dir(some(""), some("C:/Users/x")), home);
-        assert_eq!(base_dir(None, None), Path::new("."));
+        assert_eq!(config_dir_in(None, some("C:/Users/x")), home);
+        assert_eq!(config_dir_in(some(""), some("C:/Users/x")), home);
+        assert_eq!(config_dir_in(None, None), Path::new("./copiar-config"));
     }
 
     #[test]
@@ -684,7 +679,7 @@ mod tests {
 
     #[test]
     fn a_session_without_a_field_still_shows() {
-        let dir = scratch("campo-ausente");
+        let dir = TempDir::new();
         let old = r#"{"sessionId":"1","conversationHistory":[{"timestamp":1,"transcription":"a"}],
             "screenAnalysisHistory":[{"timestamp":2,"prompt":"p","response":"r"}]}"#;
         fs::write(dir.join("1.json"), old).unwrap();
@@ -693,12 +688,12 @@ mod tests {
 
     #[test]
     fn a_session_erased_while_old_files_are_sealed_stays_erased() {
-        let dir = scratch("borrado-al-cifrar");
+        let dir = TempDir::new();
         let file = dir.join("1.json");
         fs::write(&file, r#"{"sessionId":"1"}"#).unwrap();
         let lock = history_lock();
         let sealing = {
-            let dir = dir.clone();
+            let dir = dir.to_path_buf();
             std::thread::spawn(move || seal_history(&dir))
         };
         std::thread::sleep(std::time::Duration::from_millis(100));

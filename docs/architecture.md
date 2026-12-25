@@ -26,6 +26,7 @@ flowchart LR
   m_bench["bench"]
   m_e2e["e2e"]
   m_store["store"]
+  m_testing["testing"]
   m_secure["secure"]
   m_attachments["attachments"]
   m_profiles["profiles"]
@@ -97,6 +98,10 @@ flowchart LR
   m_store --> m_brand
   m_store --> m_secure
   m_store --> m_gemini
+  m_store --> m_testing
+  m_secure --> m_testing
+  m_attachments --> m_testing
+  m_testing --> m_store
   m_attachments --> m_store
   m_profiles --> m_i18n
   m_profiles --> m_prompts
@@ -126,6 +131,7 @@ flowchart LR
 | `bench` | Prueba de modelos |
 | `e2e` | Casos reales contra Gemini |
 | `store` | Datos locales |
+| `testing` | Carpetas y datos temporales para las pruebas |
 | `secure` | Escritura segura y cifrado |
 | `attachments` | Archivos adjuntos |
 | `profiles` | Perfiles propios |
