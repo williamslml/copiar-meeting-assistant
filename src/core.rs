@@ -73,6 +73,13 @@ pub enum Ev {
     FrameSent,
     ReconnectFailed(String),
     Shortcut(Action),
+    /// La cuota de una clave se agotó y la sesión sigue con la clave de ese nombre.
+    KeySwitched(String),
+    /// Resultado de probar una clave de repuesto.
+    KeyTested {
+        key: String,
+        error: Option<String>,
+    },
     /// Historial ya leído. `request` descarta una lectura que ya no interesa.
     Sessions {
         request: u64,

@@ -149,6 +149,7 @@ fn run_case(
         silence_ms: 1200,
         saving,
         response_timeout: gemini::RESPONSE_TIMEOUT,
+        spares: Vec::new(),
     };
     let session = Session::start(
         rt.handle(),
@@ -252,9 +253,9 @@ fn run_case(
                     .unwrap_or_default();
                 for vision in candidates.into_iter().take(3) {
                     turn.status.push(format!("modelo de imagen: {vision}"));
-                    match rt.block_on(gemini::analyze_image(
-                        key,
-                        &vision,
+                    match rt.block_on(gemini::analyze_any(
+                        &[key.to_string()],
+                        std::slice::from_ref(&vision),
                         image.clone(),
                         Some(&system),
                         &step.value,
@@ -262,7 +263,7 @@ fn run_case(
                         crate::core::next_id(),
                         &em,
                     )) {
-                        Ok(t) => {
+                        Ok((t, _)) => {
                             turn.reply = t;
                             break;
                         }

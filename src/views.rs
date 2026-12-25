@@ -609,8 +609,184 @@ impl App {
                 ui.add_space(12.0);
                 self.connection_help_card(ui);
             }
+            ui.add_space(12.0);
+            self.extra_keys_card(ui);
             ui.add_space(16.0);
         });
+    }
+
+    /// Claves de otras cuentas: cuando la cuota de una se agota, la sesión sigue con la siguiente.
+    /// Cada una es una fila plegada, para que cinco claves no llenen la pantalla.
+    fn extra_keys_card(&mut self, ui: &mut egui::Ui) {
+        let pal = self.pal.clone();
+        let lang = self.lang;
+        let usable = crate::bench::usable(&self.evals, &self.models);
+        let (mut typed, mut chosen) = (false, false);
+        let (mut up, mut remove, mut test) = (None, None, None);
+        let mut add = false;
+        card(ui, &pal, |ui| {
+            card_title(ui, &pal, lang.tr("More keys (one per account)"));
+            ui.label(
+                RichText::new(lang.tr(
+                    "When a key runs out of free quota, the session continues with the next one.",
+                ))
+                .size(12.0)
+                .color(pal.muted),
+            );
+            for (i, key) in self.creds.extra.iter_mut().enumerate() {
+                ui.push_id(("extra_key", i), |ui| {
+                    ui.add_space(6.0);
+                    divider(ui, &pal);
+                    ui.add_space(4.0);
+                    let open = self.open_key == Some(i);
+                    let state = self.key_tests.get(key.api_key.trim()).cloned();
+                    let title = match key.name.trim() {
+                        "" => format!("{} #{}", lang.tr("Account"), i + 2),
+                        name => name.to_string(),
+                    };
+                    ui.horizontal(|ui| {
+                        let chevron = if open { ICON_CHEVRON } else { ICON_RIGHT };
+                        let arrow = icon_button(ui, &pal, chevron, 32.0, true)
+                            .on_hover_text(lang.tr("Show or hide details"));
+                        let label = ui.add(
+                            egui::Label::new(RichText::new(title).size(14.0))
+                                .selectable(false)
+                                // Solo para el ratón: con el teclado se abre con la flecha, que muestra el foco.
+                                .sense(Sense::CLICK),
+                        );
+                        if arrow.clicked() || label.clicked() {
+                            self.open_key = (!open).then_some(i);
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if icon_button(ui, &pal, ICON_DELETE, 32.0, true)
+                                .on_hover_text(lang.tr("Remove key"))
+                                .clicked()
+                            {
+                                remove = Some(i);
+                            }
+                            // La primera no puede subir: no se enseña una flecha muerta.
+                            if i > 0
+                                && icon_button(ui, &pal, ICON_UP, 32.0, true)
+                                    .on_hover_text(lang.tr("Move up"))
+                                    .clicked()
+                            {
+                                up = Some(i);
+                            }
+                        });
+                    });
+                    if !open {
+                        return;
+                    }
+                    let caption = |ui: &mut egui::Ui, text: &str| {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(text).size(12.5).color(pal.secondary));
+                    };
+                    caption(ui, lang.tr("Name"));
+                    let name = ui.add(
+                        egui::TextEdit::singleline(&mut key.name)
+                            .hint_text(lang.tr("For example, the account email"))
+                            .char_limit(30)
+                            .margin(field_margin())
+                            .desired_width(ui.available_width()),
+                    );
+                    if name.gained_focus() {
+                        name.scroll_to_me(None);
+                    }
+                    typed |= name.changed();
+                    caption(ui, lang.tr("Gemini API key"));
+                    ui.horizontal(|ui| {
+                        let w = ui.available_width() - 108.0;
+                        let field = ui.add(
+                            egui::TextEdit::singleline(&mut key.api_key)
+                                .password(true)
+                                .hint_text(lang.tr("Paste your key here"))
+                                .margin(field_margin())
+                                .desired_width(w),
+                        );
+                        if field.gained_focus() {
+                            field.scroll_to_me(None);
+                        }
+                        typed |= field.changed();
+                        let busy = state == Some(TestState::Testing);
+                        let text = if busy {
+                            lang.tr("Testing...")
+                        } else {
+                            lang.tr("Test")
+                        };
+                        if button(ui, &pal, None, text, false, Some(96.0)).clicked() && !busy {
+                            test = Some(key.api_key.clone());
+                        }
+                    });
+                    match &state {
+                        Some(TestState::Ok) => {
+                            ui.label(
+                                RichText::new(lang.tr("Connected"))
+                                    .size(12.0)
+                                    .color(pal.green),
+                            );
+                        }
+                        Some(TestState::Err(e)) => {
+                            ui.label(RichText::new(e).size(12.0).color(pal.red));
+                        }
+                        _ => {}
+                    }
+                    if !usable.is_empty() {
+                        caption(ui, lang.tr("Model"));
+                        let same = lang.tr("Same model as the main key");
+                        let mut opts = vec![(key.model.is_empty(), same.to_string())];
+                        opts.extend(usable.iter().map(|m| (*m == key.model, m.clone())));
+                        let shown = match key.model.as_str() {
+                            "" => same.to_string(),
+                            model => model.to_string(),
+                        };
+                        let width = ui.available_width();
+                        if let Some(n) = combo(ui, &pal, "model", &shown, width, &opts) {
+                            key.model = n
+                                .checked_sub(1)
+                                .map(|n| usable[n].clone())
+                                .unwrap_or_default();
+                            chosen = true;
+                        }
+                    }
+                    ui.add_space(6.0);
+                    if std::mem::take(&mut self.reveal_key) {
+                        ui.scroll_to_rect(ui.min_rect(), None);
+                    }
+                });
+            }
+            ui.add_space(10.0);
+            if self.creds.extra.len() < store::MAX_KEYS - 1 {
+                let width = Some(ui.available_width());
+                add = button(ui, &pal, None, lang.tr("Add key"), false, width).clicked();
+            }
+        });
+        if add {
+            self.creds.extra.push(store::ExtraKey::default());
+            self.open_key = Some(self.creds.extra.len() - 1);
+            self.reveal_key = true;
+            ui.ctx().request_repaint();
+        }
+        if let Some(i) = up {
+            self.creds.extra.swap(i, i - 1);
+        }
+        if let Some(i) = remove {
+            self.creds.extra.remove(i);
+        }
+        // Las posiciones cambiaron: nada queda abierto sobre otra clave.
+        if up.is_some() || remove.is_some() {
+            self.open_key = None;
+            crate::app::forget_typed_text(ui.ctx());
+        }
+        if typed {
+            self.creds_dirty = Some(std::time::Instant::now());
+            ui.ctx().request_repaint_after(crate::app::TYPING_PAUSE);
+        }
+        if chosen || add || up.is_some() || remove.is_some() {
+            store::save_credentials(&self.creds);
+        }
+        if let Some(key) = test {
+            self.test_extra_key(&key);
+        }
     }
 
     /// Lista para elegir: solo los modelos que sirven para la app, con el recomendado marcado.
@@ -2549,6 +2725,11 @@ impl App {
             lang.tr("Paused").to_string()
         } else {
             lang.tr_dyn(&self.status)
+        };
+        // Tras cambiar de clave se ve cuál está en uso.
+        let status = match &self.key_in_use {
+            Some(name) => format!("{status} · {name}"),
+            None => status,
         };
         let level = self
             .live
