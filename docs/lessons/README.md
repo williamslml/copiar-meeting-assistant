@@ -14,6 +14,7 @@ Algo no obvio que costó tiempo y puede repetirse. Un archivo por lección, `tit
 
 | Lección | Aplica | Apariciones |
 |---|---|---|
+| [Cada worktree necesita su propio directorio de compilación](worktrees-con-target-separado.md) | Al probar varios worktrees | 1 |
 
 ## Adoptadas
 

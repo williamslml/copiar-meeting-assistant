@@ -23,7 +23,7 @@ Al terminar, ves **Todo listo.** y el estado **Conectado**.
 ### Empezar una sesión
 
 1. Abre **Comenzar**.
-2. Elige **Perfil**, **Modo** e **Idioma de la reunión**.
+2. Elige **Perfil** e **Idioma de la reunión**.
 3. Pulsa **Probar audio** y reproduce algo para comprobar que se oye.
 4. Pulsa **Siguiente**.
 5. Si quieres, escribe en **Instrucciones personalizadas** y agrega archivos PDF, MD, DOCX o TXT.

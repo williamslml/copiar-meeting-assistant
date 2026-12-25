@@ -4,12 +4,51 @@ use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 
 /// ¿Sirve como atajo global? Una tecla suelta (o solo con Mayús) dejaría de escribirse en otras apps.
 pub fn is_safe(combo: &str) -> bool {
-    let modified = ["Ctrl+", "Alt+", "Win+"].iter().any(|m| combo.contains(m));
-    let function = combo
-        .rsplit('+')
-        .next()
-        .is_some_and(|k| k.len() > 1 && k.starts_with('F') && k[1..].parse::<u8>().is_ok());
-    parse(combo).is_some() && (modified || function)
+    use Code::{F1, F10, F11, F12, F2, F3, F4, F5, F6, F7, F8, F9};
+    // Se mira lo que de verdad se registraría, no cómo está escrito.
+    let modifiers = Modifiers::CONTROL | Modifiers::ALT | Modifiers::META;
+    parse(combo).is_some_and(|hk| {
+        hk.mods.intersects(modifiers)
+            || matches!(
+                hk.key,
+                F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 | F11 | F12
+            )
+    })
+}
+
+/// Qué hacer con lo que se pulsa al capturar un atajo.
+#[derive(Debug, PartialEq)]
+pub enum Captured {
+    Combo(String),
+    NeedsModifier,
+    /// Ctrl+Alt con un número, un signo o la E: es lo que envía AltGr para escribir @, # o €.
+    AltGr,
+    Unsupported,
+}
+
+pub fn capture(key: egui::Key, m: egui::Modifiers) -> Captured {
+    let ctrl = m.ctrl || m.command;
+    let letter = key.name().len() == 1 && key.name().chars().all(|c| c.is_ascii_alphabetic());
+    // Letras (salvo la E, que da €), F1-F12, flechas e Intro no chocan con AltGr.
+    let safe_with_altgr = (letter && key != egui::Key::E)
+        || matches!(
+            key,
+            egui::Key::ArrowUp
+                | egui::Key::ArrowDown
+                | egui::Key::ArrowLeft
+                | egui::Key::ArrowRight
+                | egui::Key::Enter
+                | egui::Key::Space
+        )
+        || key.name().starts_with('F') && key.name().len() > 1;
+    if ctrl && m.alt && !safe_with_altgr {
+        return Captured::AltGr;
+    }
+    match combo(key, m).filter(|c| parse(c).is_some()) {
+        Some(c) if is_safe(&c) => Captured::Combo(c),
+        Some(_) => Captured::NeedsModifier,
+        None => Captured::Unsupported,
+    }
 }
 
 pub fn parse(s: &str) -> Option<HotKey> {
@@ -193,6 +232,36 @@ mod tests {
     }
 
     #[test]
+    fn a_key_that_cannot_be_a_shortcut_is_told_apart_from_a_missing_modifier() {
+        use egui::{Key, Modifiers};
+        for key in [
+            Key::Semicolon,
+            Key::Quote,
+            Key::Home,
+            Key::Delete,
+            Key::PageDown,
+        ] {
+            assert_eq!(
+                capture(key, Modifiers::CTRL),
+                Captured::Unsupported,
+                "{key:?}"
+            );
+        }
+        assert_eq!(capture(Key::E, Modifiers::NONE), Captured::NeedsModifier);
+        assert_eq!(capture(Key::E, Modifiers::SHIFT), Captured::NeedsModifier);
+        assert_eq!(
+            capture(Key::E, Modifiers::CTRL),
+            Captured::Combo("Ctrl+E".into())
+        );
+    }
+
+    #[test]
+    fn a_shortcut_written_by_hand_in_lowercase_is_still_safe() {
+        assert!(is_safe("ctrl+e") && is_safe("win+e") && is_safe("f8"));
+        assert!(!is_safe("shift+e") && !is_safe("e") && !is_safe("ctrl+nada"));
+    }
+
+    #[test]
     fn builds_combo_text() {
         let m = egui::Modifiers {
             ctrl: true,
@@ -204,5 +273,22 @@ mod tests {
             combo(egui::Key::ArrowUp, egui::Modifiers::CTRL).as_deref(),
             Some("Ctrl+Up")
         );
+    }
+
+    #[test]
+    fn a_shortcut_that_would_eat_an_altgr_symbol_is_refused() {
+        let altgr = egui::Modifiers {
+            ctrl: true,
+            alt: true,
+            ..Default::default()
+        };
+        assert_eq!(capture(egui::Key::Num2, altgr), Captured::AltGr);
+        assert_eq!(capture(egui::Key::E, altgr), Captured::AltGr);
+        assert!(matches!(capture(egui::Key::K, altgr), Captured::Combo(_)));
+        assert!(matches!(capture(egui::Key::F5, altgr), Captured::Combo(_)));
+        assert!(matches!(
+            capture(egui::Key::Num2, egui::Modifiers::CTRL),
+            Captured::Combo(_)
+        ));
     }
 }

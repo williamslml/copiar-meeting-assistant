@@ -107,7 +107,7 @@ pub fn pending(evals: &[Eval], available: &[String]) -> Vec<String> {
 
 pub fn load() -> Vec<Eval> {
     let mut evals: Vec<Eval> = store::read_json(FILE);
-    evals.retain(|e| !is_transient(&e.error)); // un fallo pasajero no descarta un modelo para siempre
+    evals.retain(|e| !inconclusive(&e.error)); // un fallo pasajero no descarta un modelo para siempre
     evals
 }
 
@@ -121,6 +121,34 @@ pub fn save(evals: &[Eval]) {
 /// Fallos pasajeros (cuota, red): no dicen nada del modelo y no se guardan.
 pub fn is_transient(error: &str) -> bool {
     gemini::is_transient(error)
+}
+
+/// Resultados que no dicen nada del modelo: no se guardan y se vuelve a probar.
+pub fn inconclusive(error: &str) -> bool {
+    let e = error.to_lowercase();
+    // La clave, un fallo interno o un cierre sin motivo hablan de la cuenta o del servicio.
+    is_transient(&e)
+        || is_key_error(&e)
+        || ["permission", "internal", "cerró la conexión"]
+            .iter()
+            .any(|w| e.contains(w))
+}
+
+fn is_key_error(error: &str) -> bool {
+    let e = error.to_lowercase();
+    [
+        "api key",
+        "api_key",
+        "unauthenticated",
+        "invalid uri character",
+    ]
+    .iter()
+    .any(|w| e.contains(w))
+}
+
+/// ¿Fallaría igual con los demás modelos? Entonces no se empiezan más pruebas.
+pub fn stops_batch(error: &str) -> bool {
+    gemini::stops_model_tests(error) || is_key_error(error)
 }
 
 fn normalize(text: &str) -> String {
@@ -197,10 +225,11 @@ async fn next_json(ws: &mut Ws, deadline: tokio::time::Instant) -> Result<Value,
             Some(Ok(Message::Text(t))) => t.to_string(),
             Some(Ok(Message::Binary(b))) => String::from_utf8_lossy(&b).to_string(),
             Some(Ok(Message::Close(frame))) => {
-                return Err(frame.map_or_else(
-                    || "el servidor cerró la conexión".into(),
-                    |f| f.reason.to_string(),
-                ))
+                // Sin motivo no dice nada del modelo: se cuenta como un corte.
+                return Err(frame
+                    .map(|f| f.reason.to_string())
+                    .filter(|reason| !reason.is_empty())
+                    .unwrap_or_else(|| "el servidor cerró la conexión".into()));
             }
             Some(Ok(_)) => continue,
         };
@@ -275,11 +304,13 @@ pub async fn probe(base: &str, api_key: &str, model: &str, t: &Timeouts) -> Eval
         ..Default::default()
     };
     if let Err(e) = run(base, api_key, model, t, &mut eval).await {
-        eval.error = if api_key.is_empty() {
-            e
-        } else {
-            e.replace(api_key, "***")
-        };
+        eval.error = e;
+    }
+    // La clave no puede acabar en model-tests.json, venga en el error o en una respuesta.
+    if !api_key.is_empty() {
+        for text in std::iter::once(&mut eval.error).chain(&mut eval.replies) {
+            *text = text.replace(api_key, "***");
+        }
     }
     eval
 }
@@ -305,6 +336,7 @@ async fn run(
         google_search: false,
         silence_ms: 800,
         saving: true,
+        response_timeout: gemini::RESPONSE_TIMEOUT,
     };
     send(&mut ws, gemini::setup_message(&params)).await?;
     let deadline = tokio::time::Instant::now() + t.setup;
@@ -374,7 +406,7 @@ async fn run(
                 last_error = e;
                 // Si ni las dos primeras preguntas obtienen respuesta, el modelo no sirve: no se sigue esperando.
                 let unresponsive = !eval.compatible && index >= 1;
-                if unresponsive || last_error.contains("cerró") || is_transient(&last_error) {
+                if unresponsive || inconclusive(&last_error) {
                     break;
                 }
             }
@@ -383,7 +415,7 @@ async fn run(
     latencies.sort_unstable();
     eval.latency_ms = latencies.get(latencies.len() / 2).copied().unwrap_or(0);
     let _ = ws.close(None).await;
-    if !eval.compatible || is_transient(&last_error) {
+    if !eval.compatible || inconclusive(&last_error) {
         return Err(last_error);
     }
     Ok(())
@@ -401,6 +433,8 @@ mod tests {
         DeafAndWrong,
         RejectsSetup,
         NoQuota,
+        SilentClose,
+        KeyRevoked,
     }
 
     async fn server(kind: Fake) -> String {
@@ -417,6 +451,15 @@ mod tests {
                     continue;
                 };
                 if v.get("setup").is_some() {
+                    if kind == Fake::SilentClose {
+                        // Cierra con código pero sin motivo.
+                        let frame = tokio_tungstenite::tungstenite::protocol::CloseFrame {
+                            code: 1000u16.into(),
+                            reason: "".into(),
+                        };
+                        let _ = ws.close(Some(frame)).await;
+                        continue;
+                    }
                     let answer = match kind {
                         Fake::RejectsSetup => {
                             json!({ "error": { "message": "model does not support audio output" } })
@@ -430,6 +473,16 @@ mod tests {
                     continue;
                 }
                 let input = &v["realtimeInput"];
+                if kind == Fake::KeyRevoked
+                    && input["text"]
+                        .as_str()
+                        .is_some_and(|q| q.contains("reunión"))
+                {
+                    let error =
+                        json!({ "error": { "message": "API key CLAVE-SECRETA not valid" } });
+                    let _ = ws.send(Message::text(error.to_string())).await;
+                    continue;
+                }
                 image |= input.get("video").is_some();
                 audio |= input.get("audio").is_some();
                 let said = if let Some(q) = input.get("text").and_then(Value::as_str) {
@@ -479,6 +532,13 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_close_without_a_reason_does_not_discard_the_model() {
+        let base = server(Fake::SilentClose).await;
+        let eval = probe(&base, "k", "m", &fast()).await;
+        assert!(inconclusive(&eval.error), "{:?}", eval.error);
+    }
+
+    #[tokio::test]
     async fn a_good_model_passes_every_probe() {
         let e = probe(&server(Fake::Good).await, "k", "bueno", &fast()).await;
         assert!(e.compatible && e.hears && e.sees, "{e:?}");
@@ -507,6 +567,53 @@ mod tests {
         let e = probe(&server(Fake::NoQuota).await, "CLAVE-SECRETA", "x", &fast()).await;
         assert!(is_transient(&e.error), "{e:?}");
         assert!(!e.error.contains("CLAVE-SECRETA"));
+    }
+
+    #[tokio::test]
+    async fn a_key_revoked_halfway_says_nothing_about_the_model() {
+        let e = probe(&server(Fake::KeyRevoked).await, "zz", "x", &fast()).await;
+        assert!(inconclusive(&e.error) && stops_batch(&e.error), "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn the_key_never_reaches_the_saved_results() {
+        let e = probe(
+            &server(Fake::KeyRevoked).await,
+            "CLAVE-SECRETA",
+            "x",
+            &fast(),
+        )
+        .await;
+        assert!(
+            !serde_json::to_string(&e).unwrap().contains("CLAVE-SECRETA"),
+            "{e:?}"
+        );
+    }
+
+    #[test]
+    fn a_key_that_cannot_go_in_an_address_counts_as_a_bad_key() {
+        let error = "HTTP format error: invalid uri character";
+        assert!(inconclusive(error) && stops_batch(error));
+        assert_eq!(
+            crate::gemini::error_advice(error),
+            "The key was rejected. Check it in Connection."
+        );
+    }
+
+    #[test]
+    fn only_the_models_own_failures_are_verdicts() {
+        for error in [
+            "API key not valid. Please pass a valid API key.",
+            "Internal error encountered.",
+            "el servidor cerró la conexión",
+            "Permission denied on resource",
+            "429 Too Many Requests",
+        ] {
+            assert!(inconclusive(error), "{error}");
+        }
+        assert!(!inconclusive("model does not support audio output"));
+        assert!(!stops_batch("Permission denied on resource"));
+        assert!(!stops_batch("Internal error encountered."));
     }
 
     fn eval(model: &str, correct: u32, hears: bool, latency_ms: u32) -> Eval {

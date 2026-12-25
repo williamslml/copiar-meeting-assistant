@@ -67,7 +67,10 @@ impl Capture {
         self.paused.load(Ordering::Relaxed)
     }
     pub fn toggle_pause(&self) {
-        self.paused.fetch_xor(true, Ordering::Relaxed);
+        if self.paused.fetch_xor(true, Ordering::Relaxed) {
+            // Al reanudar, el silencio se cuenta desde ahora: la pausa no es falta de audio.
+            self.last_sound.store(now_ms(), Ordering::Relaxed);
+        }
     }
     /// Nivel del audio (0.0 a 1.0 aprox.) para el medidor.
     pub fn level(&self) -> f32 {
@@ -169,6 +172,9 @@ impl Resampler {
             // El final de la frase que no llenó un bloque sale relleno de silencio, no se tira.
             block.resize(CHUNK_SAMPLES, 0);
             self.emit_chunk(&block);
+        } else {
+            // Lo que sonaba se detuvo: su ruido de fondo ya no vale para juzgar lo que venga.
+            self.recent.clear();
         }
     }
 
@@ -596,6 +602,20 @@ mod tests {
     }
 
     #[test]
+    fn resuming_after_a_long_pause_does_not_warn_of_missing_audio() {
+        let capture = Capture {
+            stop: Default::default(),
+            paused: Arc::new(AtomicBool::new(true)),
+            level: Default::default(),
+            peak: Default::default(),
+            last_sound: Default::default(),
+        };
+        capture.toggle_pause();
+        assert!(!capture.is_paused());
+        assert!(capture.silent_for_ms() < 1_000);
+    }
+
+    #[test]
     fn a_surround_output_does_not_dilute_a_voice_on_the_front_channels() {
         // 100 ms a 24 kHz en 7.1: la llamada suena solo por los dos frontales, o solo por el central.
         for speaking in [&[0usize, 1][..], &[2]] {
@@ -637,6 +657,17 @@ mod tests {
             bytes[4_000..].iter().all(|&b| b == 0),
             "y relleno de silencio"
         );
+    }
+
+    #[test]
+    fn noise_that_stopped_does_not_hide_a_quiet_voice() {
+        let (mut r, mut rx) = resampler(1, 24_000.0);
+        r.process(&vec![0.015f32; 2_400 * (NOISE_WINDOW + 20)], |s| s); // ventilador o música de fondo
+        drain(&mut rx);
+        assert!(!r.gate_open);
+        r.idle(); // lo que sonaba se detiene: Windows deja de entregar datos
+        r.process(&vec![0.02f32; 2_400], |s| s); // voz baja
+        assert!(drain(&mut rx).0 >= 1, "la voz se envía desde el principio");
     }
 
     #[test]

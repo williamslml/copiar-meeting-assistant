@@ -172,7 +172,8 @@ pub fn style_rules(length: &str, language: &str, tone: &str, level: &str) -> Str
 /// Quita los ejemplos largos de las instrucciones: se reenvían con cada respuesta y gastan cuota.
 pub fn without_examples(prompt: &str) -> String {
     let (Some(start), Some(end)) = (
-        prompt.find("Examples"),
+        // El encabezado completo: la persona puede escribir "Examples" en sus instrucciones.
+        prompt.find("\n\nExamples of the style (placeholders"),
         prompt.find("\n\nUser-provided context\n-----"),
     ) else {
         return prompt.to_string();
@@ -305,6 +306,12 @@ mod tests {
             );
         }
         assert_eq!(without_examples("sin ejemplos"), "sin ejemplos");
+    }
+
+    #[test]
+    fn saving_mode_never_cuts_what_the_user_wrote() {
+        let own = custom_prompt("Give Examples from my CV. Be brief.", "ctx", false);
+        assert_eq!(without_examples(&own), own);
     }
 
     #[test]

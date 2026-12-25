@@ -40,6 +40,14 @@ pub(crate) fn dev_var(name: &str) -> Option<String> {
 }
 
 fn main() -> eframe::Result {
+    // Proceso hijo que solo lee un PDF (ver `attachments`): va antes de la instancia única.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|a| a == attachments::PDF_CHILD_ARG) {
+        if let Some(path) = args.next() {
+            attachments::pdf_child(path.as_ref());
+        }
+        return Ok(());
+    }
     if !platform::ensure_single_instance() {
         return Ok(()); // ya hay una copia abierta: se trae al frente y esta se cierra
     }
@@ -64,6 +72,7 @@ fn main() -> eframe::Result {
         .window_size
         .filter(|s| s[0] >= 800.0 && s[1] >= 460.0 && s[0] < 4000.0 && s[1] < 3000.0)
         .unwrap_or([1000.0, 640.0]);
+    let size = platform::fit_window(size, prefs.window_pos);
     // Solo para revisar la interfaz: COPIAR_SIZE="ancho,alto" (no se guarda).
     let size = dev_var("COPIAR_SIZE")
         .and_then(|v| {
@@ -87,9 +96,19 @@ fn main() -> eframe::Result {
             .with_icon(Arc::new(icon)),
         ..Default::default()
     };
-    eframe::run_native(
-        brand::NAME,
-        options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
+    platform::report_failure(
+        || {
+            eframe::run_native(
+                brand::NAME,
+                options,
+                Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
+            )
+        },
+        || {
+            platform::show_error(
+                brand::NAME,
+                lang.tr("The app could not start. Update your graphics driver and try again."),
+            )
+        },
     )
 }
