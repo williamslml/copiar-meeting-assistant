@@ -19,7 +19,7 @@ const NAV: [(View, &str, &str); 6] = [
     (View::Connection, "Connection", ICON_CONNECT),
     (View::History, "History", ICON_HISTORY),
     (View::Settings, "Settings", ICON_SETTINGS),
-    (View::Help, "Shortcuts", ICON_HELP),
+    (View::Help, "Shortcuts", ICON_KEYBOARD),
 ];
 
 const MEETING_LANGS: [(&str, &str); 2] = [("en-US", "English"), ("es-US", "Español")];
@@ -43,9 +43,6 @@ pub(crate) const QUICK_ACTIONS: [(&str, &str, &str, &str); 5] = [
     ("Acortar", "Shorten", "Dame una versión más corta de tu última respuesta.", "Give me a shorter version of your last answer."),
     ("Preguntas", "Questions", "Sugiere 3 preguntas de seguimiento que podría hacer.", "Suggest 3 follow-up questions I could ask."),
 ];
-const RED: Color32 = Color32::from_rgb(239, 68, 68);
-const GREEN: Color32 = Color32::from_rgb(34, 197, 94);
-const AMBER: Color32 = Color32::from_rgb(245, 158, 11);
 
 fn field_margin() -> Margin {
     Margin::symmetric(12, 9)
@@ -99,6 +96,7 @@ impl App {
             let resp = ui
                 .interact(r, ui.make_persistent_id(("nav", label)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
+            focus_ring(ui, &self.pal, &resp, r, 10.0);
             let selected = self.view == view;
             let t = ui.ctx().animate_bool_with_time(
                 resp.id.with("hover"),
@@ -148,9 +146,13 @@ impl App {
             );
             if resp.clicked() {
                 self.view = view;
+                // Un borrado a medio confirmar no puede seguir esperando al volver.
+                self.confirm_delete_all = false;
+                self.confirm_delete_row = None;
+                self.confirm_delete_profile = None;
+                self.confirm_delete_item = None;
                 if view == View::History {
-                    self.sessions = store::load_sessions();
-                    self.selected_session = None;
+                    self.open_history();
                 }
             }
             y += 44.0;
@@ -158,9 +160,9 @@ impl App {
 
         // Estado de la conexión (siempre visible)
         let (dot, label) = match &self.test {
-            TestState::Ok => (GREEN, self.lang.tr("Connected")),
-            TestState::Err(_) => (RED, self.lang.tr("Disconnected")),
-            TestState::Testing => (AMBER, self.lang.tr("Verifying connection...")),
+            TestState::Ok => (self.pal.green, self.lang.tr("Connected")),
+            TestState::Err(_) => (self.pal.red, self.lang.tr("Disconnected")),
+            TestState::Testing => (self.pal.amber, self.lang.tr("Verifying connection...")),
             TestState::Idle => (self.pal.muted, self.lang.tr("Not connected")),
         };
         let by = sidebar.max.y - 40.0;
@@ -245,6 +247,7 @@ impl App {
                 Vec2::new(w, TOP_BAR_H - 2.0),
             );
             let resp = ui.interact(r, ui.make_persistent_id(("winbtn", kind)), Sense::click());
+            focus_ring(ui, &self.pal, &resp, r.shrink(4.0), 4.0);
             let is_close = kind == 2;
             if resp.hovered() {
                 let corner = if is_close {
@@ -364,7 +367,7 @@ impl App {
                     ICON_WARN,
                     lang.tr("Could not connect"),
                     lang.tr("Check your key in the Connection menu."),
-                    AMBER,
+                    pal.amber,
                 ),
                 _ => (
                     ICON_CONNECT,
@@ -543,6 +546,7 @@ impl App {
                     Sense::click(),
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
+            focus_ring(ui, &pal, &resp, r, 14.0);
             if current {
                 ui.painter().circle_filled(r.center(), 14.0, pal.accent);
                 ui.painter().text(
@@ -597,7 +601,7 @@ impl App {
         self.page_title(
             ui,
             lang.tr("Connection"),
-            Some(lang.tr("Your key is stored only on this computer.")),
+            Some(lang.tr("Your key stays on this computer and is only sent to Google.")),
         );
         scroll_flush(ui, self.win_right, "connection_scroll", |ui| {
             self.connection_card(ui);
@@ -667,29 +671,23 @@ impl App {
                 ui.painter().rect_filled(
                     Rect::from_min_size(bar.min, Vec2::new(width.max(6.0), bar.height())),
                     3.0,
-                    GREEN,
+                    pal.green,
                 );
             }
-        } else if !self.eval_note.is_empty() {
+        } else if preparation_failed(&self.eval_note, !first_time) {
             ui.label(
                 RichText::new(
                     lang.tr("The assistant could not finish getting ready. Try again later."),
                 )
                 .size(12.5)
-                .color(AMBER),
+                .color(pal.amber),
             );
         } else if !self.evals.is_empty() && crate::bench::best(&self.evals, &self.models).is_none()
         {
             ui.label(
                 RichText::new(lang.tr("Your key has no option that works with this app."))
                     .size(12.5)
-                    .color(AMBER),
-            );
-        } else {
-            ui.label(
-                RichText::new(lang.tr("Everything is ready."))
-                    .size(12.5)
-                    .color(pal.muted),
+                    .color(pal.amber),
             );
         }
     }
@@ -732,16 +730,6 @@ impl App {
             {
                 let _ = webbrowser::open("https://aistudio.google.com/apikey");
             }
-            ui.add_space(10.0);
-            divider(ui, &pal);
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(
-                    lang.tr("Your key stays on this computer and is only sent to Google."),
-                )
-                .size(12.0)
-                .color(pal.muted),
-            );
         });
     }
 
@@ -749,21 +737,11 @@ impl App {
         let pal = self.pal.clone();
         let lang = self.lang;
         card(ui, &pal, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(lang.tr("Gemini API key"))
-                        .size(12.5)
-                        .color(pal.secondary),
-                );
-                ui.with_layout(
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| match &self.test {
-                        TestState::Ok => status_pill(ui, &pal, lang.tr("Connected"), GREEN),
-                        TestState::Err(_) => status_pill(ui, &pal, lang.tr("Disconnected"), RED),
-                        _ => {}
-                    },
-                );
-            });
+            ui.label(
+                RichText::new(lang.tr("Gemini API key"))
+                    .size(12.5)
+                    .color(pal.secondary),
+            );
             ui.add_space(4.0);
             let error = self.key_error_until.is_some();
             ui.horizontal(|ui| {
@@ -779,12 +757,13 @@ impl App {
                     ui.painter().rect_stroke(
                         resp.rect.expand(1.0),
                         9.0,
-                        Stroke::new(1.5, RED),
+                        Stroke::new(1.5, pal.red),
                         StrokeKind::Outside,
                     );
                 }
                 if resp.changed() {
                     store::save_credentials(&self.creds);
+                    self.forget_evaluation(); // las pruebas en curso usan la clave anterior
                     self.test = TestState::Idle;
                     self.models.clear();
                 }
@@ -800,6 +779,14 @@ impl App {
                     self.show_key = !self.show_key;
                 }
             });
+            if error {
+                // El borde rojo solo no dice qué falta.
+                ui.label(
+                    RichText::new(lang.tr("Paste your key first."))
+                        .size(12.0)
+                        .color(pal.red),
+                );
+            }
             ui.add_space(8.0);
             let busy = self.test == TestState::Testing;
             let label = if busy {
@@ -823,7 +810,7 @@ impl App {
             if let TestState::Err(e) = &self.test {
                 let short: String = e.chars().take(110).collect();
                 ui.add_space(4.0);
-                ui.label(RichText::new(short).size(12.0).color(RED));
+                ui.label(RichText::new(short).size(12.0).color(pal.red));
             }
             if self.test == TestState::Ok {
                 self.model_picker(ui);
@@ -851,8 +838,7 @@ impl App {
         let pal = self.pal.clone();
         let lang = self.lang;
         card(ui, &pal, |ui| {
-            card_title(ui, &pal, lang.tr("Session"));
-            ui.spacing_mut().item_spacing.y = 4.0; // ocho filas deben caber sin desplazar
+            ui.spacing_mut().item_spacing.y = 4.0; // siete filas deben caber sin desplazar
             setting_row(ui, &pal, lang.tr("Profile"), None, |ui| {
                 let current = profiles::label(&self.profiles, &self.prefs.selected_profile, lang);
                 let all = profiles::all(&self.profiles, lang);
@@ -863,26 +849,6 @@ impl App {
                 if let Some(i) = combo(ui, &pal, "home_profile", &current, CONTROL_W, &opts) {
                     self.prefs.selected_profile = all[i].0.clone();
                     store::save_prefs(&self.prefs);
-                }
-            });
-            divider(ui, &pal);
-            setting_row(ui, &pal, lang.tr("Mode"), None, |ui| {
-                use crate::vision::ScreenMode;
-                let mode = ScreenMode::from_pref(&self.prefs.screen_mode);
-                let mut with_screen = mode != ScreenMode::Never;
-                let opts = [
-                    (false, lang.tr("Audio only")),
-                    (true, lang.tr("Audio + screen")),
-                ];
-                // Es el mismo ajuste que "Contexto de pantalla": al volver a elegir pantalla queda en Auto.
-                if select(ui, &pal, "session_mode", &mut with_screen, &opts)
-                    && with_screen != (mode != ScreenMode::Never)
-                {
-                    self.set_screen_mode(if with_screen {
-                        ScreenMode::Auto
-                    } else {
-                        ScreenMode::Never
-                    });
                 }
             });
             divider(ui, &pal);
@@ -988,7 +954,7 @@ impl App {
                 Some(lang.tr("Nothing was heard. Check your output device."))
             }
             (None, Some(AudioCheck::NoDevice)) => {
-                Some(lang.tr("No output device found. Connect speakers or headphones."))
+                Some(lang.tr("Could not open the audio output. Check that speakers or headphones are connected and free."))
             }
             (None, None) => None,
         };
@@ -1004,7 +970,7 @@ impl App {
                     ui.painter().rect_filled(
                         Rect::from_min_size(bar.min, Vec2::new(width, bar.height())),
                         4.0,
-                        GREEN,
+                        pal.green,
                     );
                 }
             } else if button(ui, &pal, None, lang.tr("Test"), false, Some(CONTROL_W)).clicked() {
@@ -1035,7 +1001,8 @@ impl App {
                 })
                 .inner;
             if r.changed() {
-                self.save_prefs();
+                self.prefs_dirty = Some(std::time::Instant::now());
+                ui.ctx().request_repaint_after(crate::app::TYPING_PAUSE);
             }
             ui.label(
                 RichText::new(lang.tr("Sent as context at session start. Keep it short."))
@@ -1064,6 +1031,7 @@ impl App {
             card_title(ui, &pal, lang.tr("Attachments and notes"));
             let (rect, resp) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 92.0), Sense::click());
+            focus_ring(ui, &pal, &resp, rect, 12.0);
             let active = resp.hovered() || hovering_files;
             ui.painter().rect_filled(
                 rect,
@@ -1105,17 +1073,19 @@ impl App {
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
             {
-                if let Some(paths) = rfd::FileDialog::new()
-                    .add_filter("PDF, MD, DOCX, TXT", &["pdf", "md", "docx", "txt"])
-                    .add_filter("*", &["*"])
-                    .pick_files()
-                {
-                    self.add_attachment_paths(paths);
-                }
+                self.pick_files = true;
+            }
+            if self.reading_files > 0 {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(lang.tr("Reading the files..."))
+                        .size(12.0)
+                        .color(pal.muted),
+                );
             }
             if !self.attach_msg.is_empty() {
                 ui.add_space(6.0);
-                ui.label(RichText::new(&self.attach_msg).size(12.0).color(RED));
+                ui.label(RichText::new(&self.attach_msg).size(12.0).color(pal.red));
             }
             let mut remove: Option<usize> = None;
             if !self.attachments.is_empty() {
@@ -1125,24 +1095,9 @@ impl App {
                 if i > 0 {
                     divider(ui, &pal);
                 }
+                // El botón se coloca primero: un nombre largo se recorta y nunca lo empuja fuera.
                 ui.horizontal(|ui| {
                     ui.set_min_height(40.0);
-                    ui.label(
-                        RichText::new(ICON_DOC)
-                            .font(icon_font(18.0))
-                            .color(pal.secondary),
-                    );
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(RichText::new(&a.name).font(semibold(13.5)));
-                        let chars = a.text.chars().count();
-                        let info = if lang == Lang::Es {
-                            format!("{chars} caracteres · {} KB", a.bytes / 1024)
-                        } else {
-                            format!("{chars} characters · {} KB", a.bytes / 1024)
-                        };
-                        ui.label(RichText::new(info).size(12.0).color(pal.muted));
-                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if icon_button(ui, &pal, ICON_DELETE, 32.0, true)
                             .on_hover_text(lang.tr("Remove"))
@@ -1150,6 +1105,28 @@ impl App {
                         {
                             remove = Some(i);
                         }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(ICON_DOC)
+                                    .font(icon_font(18.0))
+                                    .color(pal.secondary),
+                            );
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                ui.add(
+                                    egui::Label::new(RichText::new(&a.name).font(semibold(13.5)))
+                                        .truncate(),
+                                );
+                                let chars = counted(
+                                    a.total(),
+                                    lang,
+                                    ("carácter", "caracteres"),
+                                    ("character", "characters"),
+                                );
+                                let info = format!("{chars} · {} KB", a.bytes / 1024);
+                                ui.label(RichText::new(info).size(12.0).color(pal.muted));
+                            });
+                        });
                     });
                 });
             }
@@ -1184,11 +1161,11 @@ impl App {
                         crate::attachments::BUDGET_CHARS
                     )
                 };
-                ui.label(
-                    RichText::new(msg)
-                        .size(12.0)
-                        .color(if over { AMBER } else { pal.muted }),
-                );
+                ui.label(RichText::new(msg).size(12.0).color(if over {
+                    pal.amber
+                } else {
+                    pal.muted
+                }));
             }
         });
     }
@@ -1228,11 +1205,12 @@ impl App {
         let mut parts = Vec::new();
         if !s.conversation_history.is_empty() {
             let n = s.conversation_history.len();
-            parts.push(if self.lang == Lang::Es {
-                format!("{n} mensajes")
-            } else {
-                format!("{n} messages")
-            });
+            parts.push(counted(
+                n,
+                self.lang,
+                ("mensaje", "mensajes"),
+                ("message", "messages"),
+            ));
         }
         if !s.screen_analysis_history.is_empty() {
             let n = s.screen_analysis_history.len();
@@ -1269,15 +1247,9 @@ impl App {
         );
         ui.add_space(10.0);
         let q = self.search.to_lowercase();
-        let rows: Vec<(usize, String, String)> = self
-            .sessions
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (i, self.fmt_date(s.created_at), self.preview(s)))
-            .filter(|(_, d, p)| {
-                q.is_empty() || d.to_lowercase().contains(&q) || p.to_lowercase().contains(&q)
-            })
-            .collect();
+        let rows = matching_sessions(&self.sessions, &q, |s| {
+            format!("{}\n{}", self.fmt_date(s.created_at), self.preview(s))
+        });
         if rows.is_empty() {
             ui.add_space(30.0);
             ui.vertical_centered(|ui| {
@@ -1287,7 +1259,9 @@ impl App {
                         .color(pal.muted),
                 );
                 ui.add_space(6.0);
-                let msg = if self.sessions.is_empty() && q.is_empty() {
+                let msg = if self.history_loading {
+                    lang.tr("Loading...")
+                } else if self.sessions.is_empty() && q.is_empty() {
                     lang.tr("No sessions yet. Start one from Get Started.")
                 } else {
                     lang.tr("No matching sessions.")
@@ -1299,11 +1273,19 @@ impl App {
         let mut copy_row: Option<usize> = None;
         let mut delete_row: Option<usize> = None;
         scroll_flush(ui, self.win_right, "history_scroll", |ui| {
-            for (i, date, preview) in rows {
-                let id = self.sessions[i].session_id.clone();
-                let confirming = self.confirm_delete_row.as_deref() == Some(id.as_str());
+            for i in rows {
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 60.0), Sense::click());
+                focus_ring(ui, &pal, &resp, rect, 12.0);
+                // Con miles de sesiones, las que no se ven no se formatean ni se pintan.
+                if !ui.is_rect_visible(rect) {
+                    ui.add_space(2.0);
+                    continue;
+                }
+                let id = self.sessions[i].session_id.clone();
+                let confirming = self.confirm_delete_row.as_deref() == Some(id.as_str());
+                let date = self.fmt_date(self.sessions[i].created_at);
+                let preview = self.preview(&self.sessions[i]);
                 let t = ui
                     .ctx()
                     .animate_bool_with_time(resp.id, resp.hovered(), 0.12);
@@ -1315,30 +1297,28 @@ impl App {
                     Stroke::new(1.0, pal.border),
                     StrokeKind::Inside,
                 );
-                ui.painter().circle_filled(
-                    Pos2::new(rect.min.x + 30.0, rect.center().y),
-                    17.0,
-                    pal.hover,
-                );
                 ui.painter().text(
-                    Pos2::new(rect.min.x + 30.0, rect.center().y),
-                    Align2::CENTER_CENTER,
-                    ICON_AI,
-                    icon_font(15.0),
-                    pal.text,
-                );
-                ui.painter().text(
-                    Pos2::new(rect.min.x + 60.0, rect.min.y + 21.0),
+                    Pos2::new(rect.min.x + 18.0, rect.min.y + 21.0),
                     Align2::LEFT_CENTER,
                     date,
                     semibold(14.0),
                     pal.text,
                 );
-                ui.painter().text(
-                    Pos2::new(rect.min.x + 60.0, rect.min.y + 41.0),
-                    Align2::LEFT_CENTER,
+                // Con un perfil de nombre largo, se recorta antes de llegar a los botones de la fila.
+                let buttons_w = if confirming { 204.0 } else { 110.0 };
+                let preview = one_line(
+                    ui,
                     preview,
                     FontId::proportional(12.5),
+                    pal.secondary,
+                    rect.width() - 18.0 - buttons_w,
+                );
+                ui.painter().galley(
+                    Pos2::new(
+                        rect.min.x + 18.0,
+                        rect.min.y + 41.0 - preview.size().y / 2.0,
+                    ),
+                    preview,
                     pal.secondary,
                 );
                 let at = |x: f32| {
@@ -1353,30 +1333,28 @@ impl App {
                         Pos2::new(rect.max.x - 152.0, rect.center().y),
                         Vec2::new(88.0, 32.0),
                     );
-                    if ui
-                        .put(
-                            yes,
-                            egui::Button::new(RichText::new(lang.tr("Yes, delete")).color(RED))
-                                .fill(pal.bg)
-                                .stroke(Stroke::new(1.0, pal.border))
-                                .corner_radius(8.0),
-                        )
-                        .clicked()
-                    {
-                        delete_row = Some(i);
-                    }
-                    if ui
-                        .put(
-                            no,
-                            egui::Button::new(
-                                RichText::new(lang.tr("Cancel")).color(pal.secondary),
-                            )
+                    // En un Ui aparte: `put` sobre la lista subiría el cursor y pegaría la fila siguiente.
+                    let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                    let resp = buttons.put(
+                        yes,
+                        egui::Button::new(RichText::new(lang.tr("Delete")).color(pal.red))
                             .fill(pal.bg)
                             .stroke(Stroke::new(1.0, pal.border))
                             .corner_radius(8.0),
-                        )
-                        .clicked()
-                    {
+                    );
+                    focus_ring(&buttons, &pal, &resp, resp.rect, 8.0);
+                    if resp.clicked() {
+                        delete_row = Some(i);
+                    }
+                    let resp = buttons.put(
+                        no,
+                        egui::Button::new(RichText::new(lang.tr("Cancel")).color(pal.secondary))
+                            .fill(pal.bg)
+                            .stroke(Stroke::new(1.0, pal.border))
+                            .corner_radius(8.0),
+                    );
+                    focus_ring(&buttons, &pal, &resp, resp.rect, 8.0);
+                    if resp.clicked() {
                         self.confirm_delete_row = None;
                     }
                 } else {
@@ -1394,7 +1372,7 @@ impl App {
                         &format!("del-{id}"),
                         ICON_DELETE,
                         lang.tr("Delete"),
-                        RED,
+                        pal.red,
                         true,
                     )
                     .clicked()
@@ -1434,8 +1412,11 @@ impl App {
             self.show_toast(lang.tr("Copied"));
         }
         if let Some(i) = delete_row {
-            store::delete_session(&self.sessions[i].session_id);
-            self.sessions.remove(i);
+            if store::delete_session(&self.sessions[i].session_id) {
+                self.sessions.remove(i);
+            } else {
+                self.show_toast(lang.tr("Could not delete. Close the program using the file."));
+            }
             self.confirm_delete_row = None;
         }
     }
@@ -1481,21 +1462,7 @@ impl App {
                 self.selected_session = None;
                 self.confirm_delete_item = None;
             }
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(RichText::new(lang.tr("Session details")).font(semibold(20.0)));
-                let label = s
-                    .profile
-                    .as_deref()
-                    .map(|p| profiles::label(&self.profiles, p, lang))
-                    .unwrap_or_else(|| lang.tr("Session").to_string());
-                ui.label(
-                    RichText::new(format!("{label} · {}", self.fmt_date(s.created_at)))
-                        .size(12.5)
-                        .color(pal.muted),
-                );
-            });
-            // Pestañas en la misma fila, pegadas al borde derecho de las tarjetas.
+            // Las pestañas van en la misma fila, pegadas al borde derecho de las tarjetas.
             let c = if lang == Lang::Es {
                 "Conversación"
             } else {
@@ -1520,6 +1487,25 @@ impl App {
                         + 22.0
                 })
                 .fold(0.0_f32, f32::max);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                // El nombre del perfil no puede meterse debajo de las pestañas.
+                ui.set_max_width((ui.available_width() - 2.0 * tab_w - 24.0).max(80.0));
+                ui.label(RichText::new(lang.tr("Session details")).font(semibold(20.0)));
+                let label = s
+                    .profile
+                    .as_deref()
+                    .map(|p| profiles::label(&self.profiles, p, lang))
+                    .unwrap_or_else(|| lang.tr("Session").to_string());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{label} · {}", self.fmt_date(s.created_at)))
+                            .size(12.5)
+                            .color(pal.muted),
+                    )
+                    .truncate(),
+                );
+            });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 egui::Frame::NONE
                     .fill(pal.bg)
@@ -1548,7 +1534,9 @@ impl App {
                                     .stroke(Stroke::NONE)
                                     .corner_radius(7.0)
                                     .min_size(Vec2::new(tab_w, 28.0));
-                                if ui.add(btn).clicked() {
+                                let resp = ui.add(btn);
+                                focus_ring(ui, &pal, &resp, resp.rect, 7.0);
+                                if resp.clicked() {
                                     tab = idx;
                                 }
                             }
@@ -1570,7 +1558,7 @@ impl App {
         scroll_flush(
             ui,
             self.win_right,
-            "history_detail_scroll",
+            &format!("history_detail_scroll_{}", s.session_id),
             |ui| match self.hist_tab {
                 0 => {
                     if s.conversation_history.is_empty() {
@@ -1669,35 +1657,26 @@ impl App {
         let mut action = ItemAction::None;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if self.confirm_delete_item == Some(item) {
-                if ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new(lang.tr("Cancel"))
-                                .size(12.5)
-                                .color(pal.secondary),
-                        )
-                        .frame(false),
+                let resp = ui.add(
+                    egui::Button::new(
+                        RichText::new(lang.tr("Cancel"))
+                            .size(12.5)
+                            .color(pal.secondary),
                     )
-                    .clicked()
-                {
+                    .frame(false),
+                );
+                focus_ring(ui, &pal, &resp, resp.rect, 6.0);
+                if resp.clicked() {
                     self.confirm_delete_item = None;
                 }
-                if ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new(lang.tr("Yes, delete")).size(12.5).color(RED),
-                        )
+                let resp = ui.add(
+                    egui::Button::new(RichText::new(lang.tr("Delete")).size(12.5).color(pal.red))
                         .frame(false),
-                    )
-                    .clicked()
-                {
+                );
+                focus_ring(ui, &pal, &resp, resp.rect, 6.0);
+                if resp.clicked() {
                     action = ItemAction::Delete;
                 }
-                ui.label(
-                    RichText::new(lang.tr("Delete?"))
-                        .size(12.5)
-                        .color(pal.muted),
-                );
             } else {
                 if icon_button(ui, &pal, ICON_DELETE, 28.0, true)
                     .on_hover_text(lang.tr("Delete"))
@@ -1766,29 +1745,26 @@ impl App {
                         egui::Layout::right_to_left(egui::Align::Center),
                         |ui| {
                             if confirming {
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new(lang.tr("Cancel")).color(pal.secondary),
-                                        )
-                                        .frame(false),
+                                let resp = ui.add(
+                                    egui::Button::new(
+                                        RichText::new(lang.tr("Cancel")).color(pal.secondary),
                                     )
-                                    .clicked()
-                                {
+                                    .frame(false),
+                                );
+                                focus_ring(ui, &pal, &resp, resp.rect, 6.0);
+                                if resp.clicked() {
                                     self.confirm_delete_profile = None;
                                 }
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new(lang.tr("Yes, delete")).color(RED),
-                                        )
-                                        .frame(false),
+                                let resp = ui.add(
+                                    egui::Button::new(
+                                        RichText::new(lang.tr("Delete")).color(pal.red),
                                     )
-                                    .clicked()
-                                {
+                                    .frame(false),
+                                );
+                                focus_ring(ui, &pal, &resp, resp.rect, 6.0);
+                                if resp.clicked() {
                                     delete = Some(i);
                                 }
-                                ui.label(RichText::new(lang.tr("Delete?")).color(pal.muted));
                             } else {
                                 if icon_button(ui, &pal, ICON_DELETE, 32.0, true)
                                     .on_hover_text(lang.tr("Delete"))
@@ -1930,7 +1906,7 @@ impl App {
             );
             if let Some(e) = self.profile_error {
                 ui.add_space(4.0);
-                ui.label(RichText::new(lang.tr(e)).size(12.5).color(RED));
+                ui.label(RichText::new(lang.tr(e)).size(12.5).color(pal.red));
             }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
@@ -2135,6 +2111,7 @@ impl App {
                         for (style, tex) in row {
                             let (rect, resp) =
                                 ui.allocate_exact_size(Vec2::new(tile_w, 98.0), Sense::click());
+                            focus_ring(ui, &pal, &resp, rect, 10.0);
                             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                             let selected = *style == current;
                             let fill = if selected {
@@ -2164,7 +2141,12 @@ impl App {
                                 Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                                 Color32::WHITE,
                             );
-                            let color = if selected { pal.text } else { pal.secondary };
+                            // Sobre el fondo resaltado, el gris secundario no llega a 4,5:1.
+                            let color = if selected || resp.hovered() {
+                                pal.text
+                            } else {
+                                pal.secondary
+                            };
                             let galley = ui.painter().layout(
                                 style.label(lang).to_string(),
                                 FontId::proportional(12.0),
@@ -2241,6 +2223,7 @@ impl App {
                     let slider = egui::Slider::new(&mut self.prefs.window_solidity, 0..=100)
                         .show_value(false);
                     let r = ui.add_sized([CONTROL_W, 34.0], slider);
+                    focus_ring(ui, &pal, &r, r.rect, 8.0);
                     if r.drag_stopped() || (r.changed() && !r.dragged()) {
                         store::save_prefs(&self.prefs);
                     }
@@ -2250,16 +2233,13 @@ impl App {
 
             card(ui, &pal, |ui| {
                 card_title(ui, &pal, lang.tr("Privacy and data"));
-                ui.horizontal(|ui| {
+                // En la ventana mínima los cuatro elementos no caben en una fila.
+                let just_asked = ui.make_persistent_id("delete_all_just_asked");
+                ui.horizontal_wrapped(|ui| {
                     if button(ui, &pal, None, lang.tr("Restore all settings"), false, None)
                         .clicked()
                     {
-                        self.prefs = store::Preferences::default();
-                        self.prefs.ui_language = if self.lang == Lang::En {
-                            "en".into()
-                        } else {
-                            "es".into()
-                        };
+                        self.prefs = store::restored_prefs(&self.prefs);
                         store::save_prefs(&self.prefs);
                         store::reset_keybinds();
                         self.keybinds = store::default_keybinds();
@@ -2280,14 +2260,20 @@ impl App {
                         .clicked()
                         {
                             self.confirm_delete_all = true;
+                            ui.data_mut(|d| d.insert_temp(just_asked, true));
                         }
                     } else {
-                        ui.label(RichText::new(lang.tr("This cannot be undone.")).color(RED));
+                        ui.label(RichText::new(lang.tr("This cannot be undone.")).color(pal.red));
                         if button(ui, &pal, None, lang.tr("Confirm"), true, None).clicked() {
                             self.erase_all(ctx);
                             self.view = View::Home;
                         }
-                        if button(ui, &pal, None, lang.tr("Cancel"), false, None).clicked() {
+                        let cancel = button(ui, &pal, None, lang.tr("Cancel"), false, None);
+                        // La pregunta puede añadir una fila por debajo de la vista: se baja hasta ella.
+                        if ui.data_mut(|d| d.remove_temp::<bool>(just_asked)).is_some() {
+                            cancel.scroll_to_me(None);
+                        }
+                        if cancel.clicked() {
                             self.confirm_delete_all = false;
                         }
                     }
@@ -2334,29 +2320,40 @@ impl App {
                         pressed: true,
                         modifiers,
                         ..
-                    } => Some((*key, *modifiers)),
+                    } => Some(Some((*key, *modifiers))),
+                    // Ctrl+C, Ctrl+X y Ctrl+V no llegan como tecla, sino como estas órdenes.
+                    egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) => Some(None),
                     _ => None,
                 })
             });
-            if let Some((key, mods)) = ev {
-                if key == egui::Key::Escape {
-                    self.capturing_keybind = None;
-                } else if let Some(combo) = keys::combo(key, mods) {
-                    let used = self
-                        .keybinds
-                        .iter()
-                        .any(|(name, c)| *name != action && keys::parse(c) == keys::parse(&combo));
-                    if !keys::is_safe(&combo) {
-                        self.show_toast(lang.tr("Add Ctrl or Alt to the key"));
-                    } else if used {
-                        self.show_toast(lang.tr("That shortcut is already in use"));
-                    } else {
-                        self.keybinds.insert(action, combo);
-                        store::save_keybinds(&self.keybinds);
-                        self.register_hotkeys();
-                        self.capturing_keybind = None;
+            match ev {
+                Some(Some((egui::Key::Escape, _))) => self.capturing_keybind = None,
+                Some(Some((key, mods))) => match keys::capture(key, mods) {
+                    keys::Captured::Combo(combo) => {
+                        let used = self.keybinds.iter().any(|(name, c)| {
+                            *name != action && keys::parse(c) == keys::parse(&combo)
+                        });
+                        if used {
+                            self.show_toast(lang.tr("That shortcut is already in use"));
+                        } else {
+                            self.keybinds.insert(action, combo);
+                            store::save_keybinds(&self.keybinds);
+                            self.register_hotkeys();
+                            self.capturing_keybind = None;
+                        }
                     }
-                }
+                    keys::Captured::NeedsModifier => {
+                        self.show_toast(lang.tr("Add Ctrl or Alt to the key"))
+                    }
+                    keys::Captured::AltGr => self.show_toast(lang.tr(
+                        "AltGr sends Ctrl+Alt, so this shortcut would stop you from typing symbols like @. Use another one.",
+                    )),
+                    keys::Captured::Unsupported => {
+                        self.show_toast(lang.tr("That key cannot be used"))
+                    }
+                },
+                Some(None) => self.show_toast(lang.tr("That key cannot be used")),
+                None => {}
             }
         }
         self.page_title(
@@ -2372,6 +2369,7 @@ impl App {
                     }
                     let (rect, resp) = ui
                         .allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
+                    focus_ring(ui, &pal, &resp, rect.expand2(Vec2::new(8.0, 0.0)), 8.0);
                     let capturing = self.capturing_keybind.as_deref() == Some(*name);
                     if resp.hovered() || capturing {
                         ui.painter().rect_filled(
@@ -2480,7 +2478,7 @@ impl App {
             .map(|c| c.is_paused())
             .unwrap_or(false);
         let (pic, ptip, pcol) = if paused {
-            (ICON_PLAY, lang.tr("Resume listening"), AMBER)
+            (ICON_PLAY, lang.tr("Resume listening"), pal.amber)
         } else {
             (ICON_PAUSE, lang.tr("Pause listening"), pal.text)
         };
@@ -2496,6 +2494,7 @@ impl App {
             .interact(aa, ui.make_persistent_id("aa_btn"), Sense::click())
             .on_hover_text(lang.tr("Text size"))
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        focus_ring(ui, &pal, &aa_resp, aa, 8.0);
         if aa_resp.hovered() {
             ui.painter().rect_filled(aa, 8.0, pal.hover);
         }
@@ -2570,40 +2569,28 @@ impl App {
         let tint = if paused {
             pal.muted
         } else if is_err {
-            RED
+            pal.red
         } else if lvl > 0.04 {
-            GREEN
+            pal.green
         } else if ok {
             pal.secondary
         } else {
-            AMBER
+            pal.amber
         };
-        let mut parts = vec![status.clone(), time.clone()];
-        if self.click_through {
-            parts.push(lang.tr("[click through]").to_string());
-        }
+        let mark = self.click_through.then(|| lang.tr("[click through]"));
         let chip_x = bar.min.x + pad + btn + 14.0;
         let avail = (icons_left - 14.0 - chip_x).max(40.0);
         let font = FontId::proportional(13.0);
-        let candidates = [
-            parts.join("    ·    "),
-            format!("{status}    ·    {time}"),
-            status.clone(),
-            String::new(),
-        ];
-        let mut label = String::new();
-        let mut galley = None;
-        for c in candidates {
-            let g = ui
-                .painter()
-                .layout_no_wrap(c.clone(), font.clone(), pal.secondary);
-            if g.size().x + 88.0 <= avail || c.is_empty() {
-                label = c;
-                galley = Some(g);
-                break;
-            }
-        }
-        let galley = galley.unwrap();
+        let width = |c: &str| {
+            ui.painter()
+                .layout_no_wrap(c.to_string(), font.clone(), pal.secondary)
+                .size()
+                .x
+        };
+        let label = status_label(&status, &time, mark, |c| width(c) + 88.0 <= avail);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(label.clone(), font.clone(), pal.secondary);
         let frame_recent = self
             .last_frame
             .is_some_and(|t| t.elapsed() < Duration::from_secs(4));
@@ -2639,86 +2626,86 @@ impl App {
                 Align2::CENTER_CENTER,
                 ICON_CAMERA,
                 icon_font(13.0),
-                GREEN,
+                pal.green,
             );
         }
 
         // ===== Fila de herramientas: pregunta detectada (izquierda) y navegación (derecha) =====
         let tool_y = bar.max.y + 12.0;
         let tool_h = 30.0;
-        let mut nx = full.max.x - pad - 15.0;
-        let has = !self.responses.is_empty();
-        let copy_r =
-            Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
-        if icon_btn_at(
-            ui,
-            &pal,
-            copy_r,
-            "copy_btn",
-            ICON_COPY,
-            lang.tr("Copy"),
-            pal.text,
-            has,
-        )
-        .clicked()
-        {
-            if let Some(t) = self.responses.get(self.cur).cloned() {
-                ctx.copy_text(t);
-                self.show_toast(lang.tr("Copied"));
+        // Hasta dónde puede llegar la pregunta detectada.
+        let mut right = full.max.x - pad;
+        if !self.responses.is_empty() {
+            let mut nx = full.max.x - pad - 15.0;
+            let copy_r =
+                Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
+            if icon_btn_at(
+                ui,
+                &pal,
+                copy_r,
+                "copy_btn",
+                ICON_COPY,
+                lang.tr("Copy"),
+                pal.text,
+                true,
+            )
+            .clicked()
+            {
+                if let Some(t) = self.responses.get(self.cur).cloned() {
+                    ctx.copy_text(t);
+                    self.show_toast(lang.tr("Copied"));
+                }
             }
-        }
-        nx -= 34.0;
-        let next_r =
-            Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
-        if icon_btn_at(
-            ui,
-            &pal,
-            next_r,
-            "next_btn",
-            ICON_RIGHT,
-            lang.tr("Next response"),
-            pal.text,
-            self.cur + 1 < self.responses.len(),
-        )
-        .clicked()
-        {
-            self.cur += 1;
-        }
-        nx -= 8.0;
-        let count = if has {
-            format!("{} / {}", self.cur + 1, self.responses.len())
-        } else {
-            "0 / 0".to_string()
-        };
-        let cg = ui
-            .painter()
-            .layout_no_wrap(count, FontId::proportional(12.5), pal.secondary);
-        let cw = cg.size().x;
-        ui.painter().galley(
-            Pos2::new(nx - cw, tool_y + tool_h / 2.0 - cg.size().y / 2.0),
-            cg,
-            pal.secondary,
-        );
-        nx -= cw + 8.0 + 15.0;
-        let prev_r =
-            Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
-        if icon_btn_at(
-            ui,
-            &pal,
-            prev_r,
-            "prev_btn",
-            ICON_LEFT,
-            lang.tr("Previous response"),
-            pal.text,
-            self.cur > 0,
-        )
-        .clicked()
-        {
-            self.cur -= 1;
+            nx -= 34.0;
+            let next_r =
+                Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
+            if icon_btn_at(
+                ui,
+                &pal,
+                next_r,
+                "next_btn",
+                ICON_RIGHT,
+                lang.tr("Next response"),
+                pal.text,
+                self.cur + 1 < self.responses.len(),
+            )
+            .clicked()
+            {
+                self.cur += 1;
+            }
+            nx -= 8.0;
+            let count = format!("{} / {}", self.cur + 1, self.responses.len());
+            let cg = ui
+                .painter()
+                .layout_no_wrap(count, FontId::proportional(12.5), pal.secondary);
+            let cw = cg.size().x;
+            ui.painter().galley(
+                Pos2::new(nx - cw, tool_y + tool_h / 2.0 - cg.size().y / 2.0),
+                cg,
+                pal.secondary,
+            );
+            nx -= cw + 8.0 + 15.0;
+            let prev_r =
+                Rect::from_center_size(Pos2::new(nx, tool_y + tool_h / 2.0), Vec2::splat(30.0));
+            right = prev_r.min.x - 10.0;
+            if icon_btn_at(
+                ui,
+                &pal,
+                prev_r,
+                "prev_btn",
+                ICON_LEFT,
+                lang.tr("Previous response"),
+                pal.text,
+                self.cur > 0,
+            )
+            .clicked()
+            {
+                self.cur -= 1;
+            }
         }
         // Pregunta detectada, en una sola línea
         if let Some(q) = self.questions.get(self.cur).filter(|q| !q.is_empty()) {
-            let max_w = (prev_r.min.x - 10.0 - (full.min.x + pad + 6.0)).max(40.0);
+            let max_w = (right - (full.min.x + pad + 6.0)).max(40.0);
             let mut job = egui::text::LayoutJob::simple_singleline(
                 format!("{}: {q}", lang.tr("Heard")),
                 FontId::proportional(12.5),
@@ -2911,6 +2898,7 @@ impl App {
                 let resp = ui
                     .interact(r, id, Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
+                focus_ring(ui, &pal, &resp, r, 15.0);
                 match kind {
                     Pill::Auto => {
                         let on = self.prefs.realtime;
@@ -2918,7 +2906,12 @@ impl App {
                             lang.tr("Answers automatically when the other person stops talking"),
                         );
                         let fill = if on {
-                            Color32::from_rgba_unmultiplied(GREEN.r(), GREEN.g(), GREEN.b(), 36)
+                            Color32::from_rgba_unmultiplied(
+                                pal.green.r(),
+                                pal.green.g(),
+                                pal.green.b(),
+                                36,
+                            )
                         } else if resp.hovered() {
                             pal.hover
                         } else {
@@ -2928,13 +2921,13 @@ impl App {
                         ui.painter().rect_stroke(
                             r,
                             15.0,
-                            Stroke::new(1.0, if on { GREEN } else { pal.border }),
+                            Stroke::new(1.0, if on { pal.green } else { pal.border }),
                             StrokeKind::Inside,
                         );
                         ui.painter().circle_filled(
                             Pos2::new(r.min.x + 15.0, r.center().y),
                             4.0,
-                            if on { GREEN } else { pal.muted },
+                            if on { pal.green } else { pal.muted },
                         );
                         ui.painter().text(
                             Pos2::new(r.min.x + 28.0, r.center().y),
@@ -2948,30 +2941,11 @@ impl App {
                         }
                     }
                     Pill::View => {
-                        let tip = match (screen_mode, es) {
-                            (crate::vision::ScreenMode::Auto, true) => {
-                                "Pantalla: la envía solo cuando ayuda"
-                            }
-                            (crate::vision::ScreenMode::Auto, false) => {
-                                "Screen: sent only when it helps"
-                            }
-                            (crate::vision::ScreenMode::Always, true) => {
-                                "Pantalla: se envía siempre que cambia"
-                            }
-                            (crate::vision::ScreenMode::Always, false) => {
-                                "Screen: always sent when it changes"
-                            }
-                            (crate::vision::ScreenMode::Never, true) => {
-                                "Pantalla: no se envía (solo audio)"
-                            }
-                            (crate::vision::ScreenMode::Never, false) => {
-                                "Screen: not sent (audio only)"
-                            }
-                        };
+                        let tip = screen_tip(screen_mode, lang);
                         let resp = resp.on_hover_text(tip);
                         let tint = match screen_mode {
                             crate::vision::ScreenMode::Never => pal.muted,
-                            crate::vision::ScreenMode::Always => GREEN,
+                            crate::vision::ScreenMode::Always => pal.green,
                             crate::vision::ScreenMode::Auto => pal.text,
                         };
                         ui.painter().rect_filled(
@@ -3077,7 +3051,9 @@ impl App {
         );
         ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
             let scroll = std::mem::take(&mut self.pending_scroll);
-            scroll_flush(ui, self.win_right, "live_scroll", |ui| {
+            // Cada respuesta empieza arriba: el desplazamiento de una no se arrastra a la siguiente.
+            let salt = format!("live_scroll_{}", self.cur);
+            scroll_flush(ui, self.win_right, &salt, |ui| {
                 // El texto no se selecciona al arrastrar: arrastrar mueve la ventana.
                 ui.style_mut().interaction.selectable_labels = false;
                 if scroll != 0.0 {
@@ -3090,18 +3066,119 @@ impl App {
                         ui.vertical_centered(|ui| {
                             ui.label(RichText::new(ICON_AI).font(icon_font(30.0)).color(pal.muted));
                             ui.add_space(8.0);
-                            let msg = if lang == Lang::Es { "Escuchando..." } else { "Listening..." };
-                            ui.label(RichText::new(msg).size(15.0).color(pal.muted));
-                            let silent = self.live.as_ref().and_then(|l| l.capture.as_ref()).map(|c| !c.is_paused() && c.silent_for_ms() > 15_000).unwrap_or(false);
+                            let (msg, problem) = empty_message(&self.status, lang);
+                            let color = if problem { pal.amber } else { pal.muted };
+                            ui.label(RichText::new(msg).size(15.0).color(color));
+                            let silent = self.live.as_ref().and_then(|l| l.capture.as_ref()).is_some_and(|c| no_audio_hint(problem, c.is_paused(), c.silent_for_ms()));
                             if silent {
                                 ui.add_space(10.0);
-                                ui.label(RichText::new(lang.tr("No system audio detected. Play something or check your output device.")).size(13.0).color(AMBER));
+                                ui.label(RichText::new(lang.tr("No system audio detected. Play something or check your output device.")).size(13.0).color(pal.amber));
                             }
                         });
                     }
                 }
             });
         });
+    }
+}
+
+/// "1 mensaje", "3 mensajes": una cantidad con su palabra en el idioma de la interfaz.
+/// Texto en una sola línea; si no cabe en `max_width`, termina en "…".
+fn one_line(
+    ui: &egui::Ui,
+    text: String,
+    font: FontId,
+    color: Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text, font, color);
+    job.wrap = egui::text::TextWrapping {
+        max_width: max_width.max(0.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    ui.painter().layout_job(job)
+}
+
+fn counted(n: usize, lang: Lang, es: (&str, &str), en: (&str, &str)) -> String {
+    let (one, many) = if lang == Lang::Es { es } else { en };
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// Globo del botón Pantalla, en el idioma de la interfaz (no en el de las respuestas).
+fn screen_tip(mode: crate::vision::ScreenMode, lang: Lang) -> &'static str {
+    use crate::vision::ScreenMode;
+    lang.tr(match mode {
+        ScreenMode::Auto => "Screen: sent only when it helps",
+        ScreenMode::Always => "Screen: always sent when it changes",
+        ScreenMode::Never => "Screen: not sent (audio only)",
+    })
+}
+
+/// Lo que se dibuja en una tecla: las flechas como flechas, que se leen igual en cualquier idioma.
+fn key_cap(part: &str) -> &str {
+    match part {
+        "Up" => "↑",
+        "Down" => "↓",
+        "Left" => "←",
+        "Right" => "→",
+        other => other,
+    }
+}
+
+/// Posiciones de las sesiones que coinciden con la búsqueda. Sin búsqueda no se describe ninguna.
+fn matching_sessions(
+    sessions: &[store::Session],
+    query: &str,
+    describe: impl Fn(&store::Session) -> String,
+) -> Vec<usize> {
+    (0..sessions.len())
+        .filter(|&i| query.is_empty() || describe(&sessions[i]).to_lowercase().contains(query))
+        .collect()
+}
+
+/// Texto de la píldora de estado. Si no cabe todo, quita primero el tiempo y después recorta con "…":
+/// el estado (y el aviso de clic a través) nunca desaparecen.
+fn status_label(
+    status: &str,
+    time: &str,
+    mark: Option<&str>,
+    fits: impl Fn(&str) -> bool,
+) -> String {
+    const SEP: &str = "    ·    ";
+    let tail = mark.map(|m| format!("{SEP}{m}")).unwrap_or_default();
+    for candidate in [
+        format!("{status}{SEP}{time}{tail}"),
+        format!("{status}{tail}"),
+        status.to_string(),
+    ] {
+        if (mark.is_none() || candidate.ends_with(&tail)) && fits(&candidate) {
+            return candidate;
+        }
+    }
+    let mut kept: Vec<char> = status.chars().collect();
+    while kept.len() > 1 {
+        kept.pop();
+        let candidate = format!("{}…{tail}", kept.iter().collect::<String>().trim_end());
+        if fits(&candidate) {
+            return candidate;
+        }
+    }
+    mark.unwrap_or("…").to_string()
+}
+
+/// Qué se lee en la zona de respuestas cuando aún no hay ninguna: "Escuchando" solo si de verdad se escucha.
+/// El segundo valor indica que hay un problema.
+fn empty_message(status: &str, lang: Lang) -> (String, bool) {
+    let problem = ["Error", "Session closed", "Reconnecting"]
+        .iter()
+        .any(|p| status.starts_with(p));
+    let waiting = status.is_empty() || status.starts_with("Listening");
+    if problem || !waiting && status.starts_with("Connecting") {
+        (lang.tr_dyn(status), problem)
+    } else {
+        (lang.tr_dyn("Listening..."), false)
     }
 }
 
@@ -3129,6 +3206,7 @@ fn icon_btn_at(
     if enabled && resp.hovered() {
         ui.painter().rect_filled(rect, 8.0, pal.hover);
     }
+    focus_ring(ui, pal, &resp, rect, 8.0);
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,
@@ -3146,7 +3224,7 @@ fn icon_btn_at(
 
 /// Dibuja un atajo ("Ctrl+Shift+E") como teclas, alineado a la derecha.
 fn paint_keycaps(ui: &mut egui::Ui, p: &crate::theme::Palette, right: f32, cy: f32, combo: &str) {
-    let parts: Vec<&str> = combo.split('+').collect();
+    let parts: Vec<&str> = combo.split('+').map(key_cap).collect();
     let font = FontId::proportional(12.0);
     let widths: Vec<f32> = parts
         .iter()
@@ -3169,5 +3247,137 @@ fn paint_keycaps(ui: &mut egui::Ui, p: &crate::theme::Palette, right: f32, cy: f
         ui.painter()
             .text(r.center(), Align2::CENTER_CENTER, *t, font.clone(), p.text);
         x += w + 6.0;
+    }
+}
+
+/// El aviso de preparación fallida solo tiene sentido si no quedó ningún modelo utilizable.
+/// ¿Se avisa de que no llega audio? Con otro problema en pantalla, ese aviso solo despista.
+fn no_audio_hint(problem: bool, paused: bool, silent_ms: u64) -> bool {
+    !problem && !paused && silent_ms > 15_000
+}
+
+fn preparation_failed(note: &str, ready: bool) -> bool {
+    !note.is_empty() && !ready
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_connection_is_not_reported_as_missing_audio() {
+        assert!(no_audio_hint(false, false, 20_000));
+        assert!(!no_audio_hint(true, false, 20_000));
+        assert!(!no_audio_hint(false, true, 20_000));
+        assert!(!no_audio_hint(false, false, 1_000));
+    }
+
+    #[test]
+    fn one_slow_model_is_not_a_failed_preparation() {
+        assert!(
+            !preparation_failed("tiempo agotado", true),
+            "ya hay con qué responder"
+        );
+        assert!(preparation_failed("tiempo agotado", false));
+        assert!(!preparation_failed("", false));
+    }
+
+    /// Simula el ancho: cabe lo que no pase de `max` caracteres.
+    fn upto(max: usize) -> impl Fn(&str) -> bool {
+        move |c: &str| c.chars().count() <= max
+    }
+
+    #[test]
+    fn a_single_item_is_not_called_in_plural() {
+        let es = ("carácter", "caracteres");
+        let en = ("character", "characters");
+        assert_eq!(counted(1, Lang::Es, es, en), "1 carácter");
+        assert_eq!(counted(1, Lang::En, es, en), "1 character");
+        assert_eq!(counted(0, Lang::Es, es, en), "0 caracteres");
+        assert_eq!(counted(2, Lang::En, es, en), "2 characters");
+    }
+
+    #[test]
+    fn the_screen_tooltip_speaks_the_interface_language() {
+        use crate::vision::ScreenMode;
+        for mode in [ScreenMode::Auto, ScreenMode::Always, ScreenMode::Never] {
+            assert!(screen_tip(mode, Lang::Es).starts_with("Pantalla:"));
+            assert!(screen_tip(mode, Lang::En).starts_with("Screen:"));
+        }
+    }
+
+    #[test]
+    fn arrow_keys_are_drawn_as_arrows() {
+        assert_eq!(["Ctrl", "Shift", "Up"].map(key_cap), ["Ctrl", "Shift", "↑"]);
+        assert_eq!(
+            ["Down", "Left", "Right", "E"].map(key_cap),
+            ["↓", "←", "→", "E"]
+        );
+    }
+
+    #[test]
+    fn the_history_is_only_described_when_searching() {
+        let sessions = vec![store::Session::default(); 10_000];
+        let calls = std::cell::Cell::new(0);
+        let describe = |_: &store::Session| {
+            calls.set(calls.get() + 1);
+            "12 Ene · Entrevista".to_string()
+        };
+        assert_eq!(matching_sessions(&sessions, "", describe).len(), 10_000);
+        assert_eq!(calls.get(), 0);
+        assert_eq!(
+            matching_sessions(&sessions, "entrevista", describe).len(),
+            10_000
+        );
+        assert!(matching_sessions(&sessions, "ventas", describe).is_empty());
+    }
+
+    #[test]
+    fn a_long_status_is_cut_but_never_disappears() {
+        let error = "Error: the key is not valid. Check it in Connection and try again.";
+        let label = status_label(error, "0:05", None, upto(30));
+        assert!(label.starts_with("Error: the key"), "{label}");
+        assert!(label.ends_with('…'), "{label}");
+        assert_eq!(
+            status_label("Listening", "0:05", None, upto(40)),
+            "Listening    ·    0:05"
+        );
+        assert_eq!(
+            status_label("Listening", "0:05", None, upto(12)),
+            "Listening"
+        );
+    }
+
+    #[test]
+    fn click_through_stays_visible_before_the_time() {
+        let label = status_label("Listening", "0:05", Some("[clic]"), upto(24));
+        assert_eq!(label, "Listening    ·    [clic]");
+        let label = status_label(
+            "Reconnecting to the server",
+            "0:05",
+            Some("[clic]"),
+            upto(20),
+        );
+        assert!(label.ends_with("[clic]"), "{label}");
+        assert_eq!(
+            status_label("Listening", "0:05", Some("[clic]"), upto(2)),
+            "[clic]"
+        );
+    }
+
+    #[test]
+    fn the_empty_area_shows_the_problem_instead_of_listening() {
+        for status in ["Error: x", "Session closed", "Reconnecting... (1/3)"] {
+            let (msg, problem) = empty_message(status, Lang::En);
+            assert_eq!(msg, status);
+            assert!(problem);
+        }
+        assert_eq!(
+            empty_message("Listening...", Lang::Es),
+            ("Escuchando...".into(), false)
+        );
+        assert_eq!(empty_message("", Lang::En), ("Listening...".into(), false));
+        assert!(!empty_message("Connecting...", Lang::En).1);
+        assert_eq!(empty_message("Connecting...", Lang::En).0, "Connecting...");
     }
 }

@@ -28,7 +28,7 @@ Siempre se responde con **lo que se oye**; la pantalla se añade solo cuando ayu
 El botón **Pantalla** (o *Configuración → Respuestas → Contexto de pantalla*) decide cuándo se usa la pantalla:
 
 - **Auto:** un primer fotograma al empezar, otro cuando la pantalla cambia de forma notable (diapositiva, código, documento) y otro cuando lo que se oye hace referencia a algo visible ("mira esto", "como ves en la diapositiva"). En los mensajes y botones rápidos solo se adjunta si hay una referencia visible.
-- **Siempre:** fotogramas más frecuentes mientras haya cambios.
+- **Siempre:** fotogramas más frecuentes mientras haya cambios y, como en *Auto*, otro cuando se habla de la pantalla.
 - **Nunca:** solo audio. El botón *Capturar* sigue funcionando cuando lo pulsas.
 
 Si la sesión en vivo se cae, las peticiones siguen respondiéndose por HTTP con la transcripción reciente (y la captura si hace falta).

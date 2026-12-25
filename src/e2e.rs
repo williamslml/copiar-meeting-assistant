@@ -148,6 +148,7 @@ fn run_case(
         google_search: case.search,
         silence_ms: 1200,
         saving,
+        response_timeout: gemini::RESPONSE_TIMEOUT,
     };
     let session = Session::start(
         rt.handle(),
@@ -215,6 +216,7 @@ fn run_case(
                 let _ = send.send(Cmd::Text {
                     label: "Pantalla".into(),
                     text: request,
+                    frame: None,
                 });
                 wait_reply(&rx, &mut turn, Duration::from_secs(30), false);
             }
@@ -229,6 +231,7 @@ fn run_case(
                 let _ = send.send(Cmd::Text {
                     label: label.into(),
                     text: text.into(),
+                    frame: None,
                 });
                 wait_reply(&rx, &mut turn, Duration::from_secs(30), false);
             }
@@ -236,6 +239,7 @@ fn run_case(
                 let _ = send.send(Cmd::Text {
                     label: step.value.clone(),
                     text: step.value.clone(),
+                    frame: None,
                 });
                 wait_reply(&rx, &mut turn, Duration::from_secs(30), false);
             }
@@ -254,6 +258,7 @@ fn run_case(
                         image.clone(),
                         Some(&system),
                         &step.value,
+                        "[cortada]",
                         crate::core::next_id(),
                         &em,
                     )) {
