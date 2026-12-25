@@ -29,7 +29,7 @@ Una clave por cuenta de Google, cada una creada en esa cuenta desde [Google AI S
 
 ### Cambio automático
 
-- Se cambia solo cuando Google responde que la cuota se agotó (429 o `RESOURCE_EXHAUSTED`), en la sesión en vivo (al cerrar la conexión o como mensaje) o en una petición por HTTP, aunque lo diga cualquiera de los modelos que se prueban. Un error de red no cambia de clave, y uno de clave o de modelo en la principal tampoco: se avisa como hoy.
+- Se cambia solo cuando Google responde que la cuota se agotó (429 o `RESOURCE_EXHAUSTED`), en la sesión en vivo (al cerrar la conexión o como mensaje) o en una petición por HTTP, aunque lo diga cualquiera de los modelos que se prueban. Un error de red no cambia de clave, salvo en una de repuesto que nunca llegó a conectar: agotados los reintentos se pasa a la siguiente, y esa no se vuelve a probar en la sesión. Uno de clave o de modelo en la principal tampoco cambia: se avisa como hoy.
 - Se pasa a la siguiente de la lista que no esté agotada, con su modelo. Cada clave se intenta una vez por vuelta: no hay bucles.
 - Una clave agotada vuelve a entrar en la vuelta al cabo de un minuto: si el límite era por minuto, se aprovecha otra vez; si era el diario, vuelve a fallar y se pasa a la siguiente.
 - Vale cualquier clave que Google acepte. Una rechazada, o que no tenga el modelo que se prueba, se salta.

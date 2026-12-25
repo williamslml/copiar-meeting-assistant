@@ -100,6 +100,8 @@ pub struct App {
     last_win_save: Instant,
     /// Cambios de preferencias escritos a mano que aún no se han guardado.
     pub prefs_dirty: Option<Instant>,
+    /// Lo mismo para los nombres y las claves de repuesto.
+    pub creds_dirty: Option<Instant>,
     pub win_right: f32,
     pub test: TestState,
     pub attachments: Vec<attachments::Attachment>,
@@ -247,6 +249,7 @@ impl App {
             saved_win: None,
             last_win_save: Instant::now(),
             prefs_dirty: None,
+            creds_dirty: None,
             win_right: 0.0,
             test: TestState::Idle,
             attachments: attachments::load(),
@@ -1087,6 +1090,7 @@ impl App {
     pub fn erase_all(&mut self, ctx: &egui::Context) {
         self.forget_evaluation();
         self.prefs_dirty = None;
+        self.creds_dirty = None;
         self.erase_no += 1;
         self.reading_files = 0;
         self.unsaved = None; // nada se vuelve a guardar
@@ -1485,10 +1489,7 @@ impl eframe::App for App {
                     .tr("Could not save. Free up space or close the program using the file, then reopen the app."),
             );
         }
-        if self
-            .prefs_dirty
-            .is_some_and(|t| t.elapsed() >= TYPING_PAUSE)
-        {
+        if typing_paused([self.prefs_dirty, self.creds_dirty], Instant::now()) {
             self.flush_prefs();
         }
         // Aquí y no al pintar: minimizada, la ventana se cierra sin volver a pintarse.
@@ -1628,6 +1629,9 @@ impl App {
     fn flush_prefs(&mut self) {
         if self.prefs_dirty.take().is_some() {
             store::save_prefs(&self.prefs);
+        }
+        if self.creds_dirty.take().is_some() {
+            store::save_credentials(&self.creds);
         }
     }
 
@@ -1852,6 +1856,14 @@ fn keeps_eval(evaluating: bool, models: &[String], model: &str) -> bool {
 /// Silencio al teclado tras el que se guarda lo escrito (cifrar en cada tecla traba la interfaz).
 pub(crate) const TYPING_PAUSE: Duration = Duration::from_millis(600);
 
+/// ¿Hay algo escrito sin guardar y ya se dejó de teclear?
+fn typing_paused(pending: [Option<Instant>; 2], now: Instant) -> bool {
+    pending
+        .into_iter()
+        .flatten()
+        .any(|t| now.saturating_duration_since(t) >= TYPING_PAUSE)
+}
+
 /// La posición de la ventana se guarda como mucho una vez por segundo, y siempre al cerrar.
 fn geometry_due(since_last_save: Duration, closing: bool) -> bool {
     closing || since_last_save >= Duration::from_secs(1)
@@ -2005,6 +2017,17 @@ mod tests {
             label == "mi pregunta" && text == "mi pregunta"
         });
         assert!(input.is_empty());
+    }
+
+    #[test]
+    fn typed_text_is_saved_only_after_a_pause() {
+        let now = Instant::now();
+        let paused = now + TYPING_PAUSE;
+        assert!(!typing_paused([None, None], paused));
+        assert!(!typing_paused([None, Some(now)], now));
+        // Preferencias y claves esperan igual.
+        assert!(typing_paused([None, Some(now)], paused));
+        assert!(typing_paused([Some(now), None], paused));
     }
 
     #[test]

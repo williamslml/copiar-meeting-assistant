@@ -219,6 +219,8 @@ struct Keys {
     active: usize,
     /// Hasta cuándo se salta cada una.
     blocked: Vec<Option<tokio::time::Instant>>,
+    /// Cuáles llegaron a conectar alguna vez.
+    connected: Vec<bool>,
     /// Instrucciones y búsqueda de partida: una clave sin búsqueda no se la quita a las demás.
     system_prompt: String,
     google_search: bool,
@@ -233,10 +235,12 @@ impl Keys {
         };
         let all: Vec<Spare> = std::iter::once(main).chain(p.spares.clone()).collect();
         let blocked = vec![None; all.len()];
+        let connected = vec![false; all.len()];
         Self {
             all,
             active: 0,
             blocked,
+            connected,
             system_prompt: p.system_prompt.clone(),
             google_search: p.google_search,
         }
@@ -431,6 +435,7 @@ async fn run(
             h.finish_turn();
         }
         let was_ready = ready.swap(false, Ordering::Relaxed);
+        keys.connected[keys.active] |= was_ready;
         attempts = attempts_after(attempts, was_ready, started.elapsed());
         let error = match outcome {
             Outcome::UserClosed => {
@@ -454,7 +459,10 @@ async fn run(
         // Sin cuota se pasa a la siguiente clave; una de repuesto que no sirve se salta.
         let spent = is_quota_error(&error);
         let refused = keys.active != 0 && !was_ready && is_refused(&error);
-        if spent || refused {
+        // La que nunca conectó, agotados los reintentos, tampoco sirve. Se aparta para toda la sesión:
+        // con la red caída no se dan vueltas entre claves.
+        let mute = keys.active != 0 && !keys.connected[keys.active] && attempts >= MAX_RECONNECTS;
+        if spent || refused || mute {
             let pause = if spent { QUOTA_PAUSE } else { REFUSED_PAUSE };
             if let Some(name) = keys.switch(&mut params, pause) {
                 // Lo que se preguntó de viva voz y quedó sin respuesta se vuelve a preguntar.
@@ -479,7 +487,8 @@ async fn run(
                 attempts = 0;
                 continue;
             }
-            em.emit(Ev::ReconnectFailed("quota".into()));
+            let reason = if spent || refused { "quota" } else { "network" };
+            em.emit(Ev::ReconnectFailed(reason.into()));
             em.status("Session closed");
             return;
         }
@@ -1566,6 +1575,57 @@ mod session_tests {
             |e| matches!(e, Ev::Status(s) if s == "Live session connected"),
         )
         .await;
+        session.close();
+    }
+
+    /// Atiende `times` intentos de conexión cerrándolos sin decir por qué.
+    async fn mute_closes(listener: &tokio::net::TcpListener, key: &str, times: u32) {
+        for _ in 0..times {
+            let (mut ws, uri) = accept_at(listener).await;
+            assert!(uri.ends_with(&format!("key={key}")), "{uri}");
+            read(&mut ws).await;
+            refuse(&mut ws, "").await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_spare_key_that_never_connects_gives_way_to_the_next_one() {
+        let (listener, base) = local().await;
+        let (session, rx) =
+            start_keys(base, vec![spare("Muda", "k-dos"), spare("Buena", "k-tres")]);
+        let mut first = connected(&listener, &rx).await;
+        refuse(&mut first, SPENT).await;
+        mute_closes(&listener, "k-dos", MAX_RECONNECTS + 1).await;
+        let (_third, uri) = accept_at(&listener).await;
+        assert!(uri.ends_with("key=k-tres"), "{uri}");
+        session.close();
+    }
+
+    #[tokio::test]
+    async fn when_no_spare_key_connects_the_session_ends_as_a_network_problem() {
+        let (listener, base) = local().await;
+        let (session, rx) = start_keys(base, vec![spare("Dos", "k-dos"), spare("Tres", "k-tres")]);
+        let mut first = connected(&listener, &rx).await;
+        refuse(&mut first, SPENT).await;
+        mute_closes(&listener, "k-dos", MAX_RECONNECTS + 1).await;
+        mute_closes(&listener, "k-tres", MAX_RECONNECTS + 1).await;
+        // Ninguna se vuelve a probar.
+        let end = wait_for(&rx, |e| matches!(e, Ev::ReconnectFailed(_))).await;
+        assert!(matches!(end, Ev::ReconnectFailed(r) if r == "network"));
+        session.close();
+    }
+
+    #[tokio::test]
+    async fn a_spare_key_that_did_connect_is_not_changed_by_a_network_failure() {
+        let (listener, base) = local().await;
+        let (session, rx) = start_keys(base, vec![spare("Dos", "k-dos"), spare("Tres", "k-tres")]);
+        let mut first = connected(&listener, &rx).await;
+        refuse(&mut first, SPENT).await;
+        drop(connected(&listener, &rx).await); // la segunda conecta y se cae la red
+        mute_closes(&listener, "k-dos", MAX_RECONNECTS).await;
+        let end = wait_for(&rx, |e| matches!(e, Ev::ReconnectFailed(_))).await;
+        assert!(matches!(end, Ev::ReconnectFailed(r) if r == "network"));
+        assert_eq!(session.active_key(), "k-dos");
         session.close();
     }
 

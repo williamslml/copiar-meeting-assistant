@@ -621,7 +621,7 @@ impl App {
         let pal = self.pal.clone();
         let lang = self.lang;
         let usable = crate::bench::usable(&self.evals, &self.models);
-        let mut changed = false;
+        let (mut typed, mut chosen) = (false, false);
         let (mut up, mut remove, mut test) = (None, None, None);
         let mut add = false;
         card(ui, &pal, |ui| {
@@ -692,7 +692,7 @@ impl App {
                     if name.gained_focus() {
                         name.scroll_to_me(None);
                     }
-                    changed |= name.changed();
+                    typed |= name.changed();
                     caption(ui, lang.tr("Gemini API key"));
                     ui.horizontal(|ui| {
                         let w = ui.available_width() - 108.0;
@@ -706,7 +706,7 @@ impl App {
                         if field.gained_focus() {
                             field.scroll_to_me(None);
                         }
-                        changed |= field.changed();
+                        typed |= field.changed();
                         let busy = state == Some(TestState::Testing);
                         let text = if busy {
                             lang.tr("Testing...")
@@ -745,7 +745,7 @@ impl App {
                                 .checked_sub(1)
                                 .map(|n| usable[n].clone())
                                 .unwrap_or_default();
-                            changed = true;
+                            chosen = true;
                         }
                     }
                     ui.add_space(6.0);
@@ -777,7 +777,11 @@ impl App {
             self.open_key = None;
             crate::app::forget_typed_text(ui.ctx());
         }
-        if changed || add || up.is_some() || remove.is_some() {
+        if typed {
+            self.creds_dirty = Some(std::time::Instant::now());
+            ui.ctx().request_repaint_after(crate::app::TYPING_PAUSE);
+        }
+        if chosen || add || up.is_some() || remove.is_some() {
             store::save_credentials(&self.creds);
         }
         if let Some(key) = test {
