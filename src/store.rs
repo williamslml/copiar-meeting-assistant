@@ -46,10 +46,37 @@ pub struct Config {
     pub model_chosen_by_user: bool,
 }
 
+/// Claves en total: la principal y las de repuesto.
+pub const MAX_KEYS: usize = 5;
+
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Credentials {
+    /// La clave principal (la única en versiones anteriores).
     pub api_key: String,
+    /// Claves de otras cuentas, por orden, para cuando se agote la cuota.
+    #[serde(deserialize_with = "readable_keys")]
+    pub extra: Vec<ExtraKey>,
+}
+
+/// Las claves que se entiendan: una lista dañada no puede llevarse por delante la principal.
+fn readable_keys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<ExtraKey>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    let items = value.as_array().cloned().unwrap_or_default();
+    Ok(items
+        .into_iter()
+        .filter(serde_json::Value::is_object)
+        .filter_map(|item| serde_json::from_value(item).ok())
+        .collect())
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ExtraKey {
+    pub name: String,
+    pub api_key: String,
+    /// Vacío: el mismo modelo que la principal.
+    pub model: String,
 }
 
 /// Opacidad real que corresponde al 0 del deslizador: más transparente que esto la ventana no se vería.
@@ -200,7 +227,9 @@ pub fn save_config(c: &Config) {
     write_json("config.json", c);
 }
 pub fn load_credentials() -> Credentials {
-    read_json("credentials.json")
+    let mut c: Credentials = read_json("credentials.json");
+    c.extra.truncate(MAX_KEYS - 1);
+    c
 }
 
 /// Cifra lo personal que una versión anterior guardó en claro.
@@ -431,6 +460,34 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn a_damaged_list_of_extra_keys_does_not_lose_the_main_one() {
+        for extra in [
+            "null",
+            "[1]",
+            r#"[1,{"name":"b","apiKey":"k2","model":""}]"#,
+            "{}",
+        ] {
+            let json = format!(r#"{{"apiKey":"k1","extra":{extra}}}"#);
+            let c: Credentials = serde_json::from_str(&json).expect(extra);
+            assert_eq!(c.api_key, "k1");
+            assert!(c.extra.iter().all(|k| k.api_key == "k2"), "{extra}");
+        }
+    }
+
+    #[test]
+    fn the_single_key_of_before_is_read_and_extra_keys_are_kept() {
+        let mut c: Credentials = serde_json::from_str(r#"{"apiKey":"a"}"#).unwrap();
+        assert!(c.api_key == "a" && c.extra.is_empty());
+        c.extra.push(ExtraKey {
+            name: "Trabajo".into(),
+            api_key: "b".into(),
+            ..Default::default()
+        });
+        let back: Credentials = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert!(back.extra[0].name == "Trabajo" && back.extra[0].api_key == "b");
     }
 
     #[cfg(windows)]

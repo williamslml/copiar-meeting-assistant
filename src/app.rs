@@ -129,6 +129,14 @@ pub struct App {
     session_no: Arc<AtomicU64>,
     /// Pruebas de modelos en curso (se cortan al empezar una reunión para no gastar su cuota).
     eval_task: Option<tokio::task::AbortHandle>,
+    /// Nombre de la clave a la que pasó la sesión al agotarse la cuota.
+    pub key_in_use: Option<String>,
+    /// Resultado de "Probar" en las claves de repuesto, por clave.
+    pub key_tests: std::collections::HashMap<String, TestState>,
+    /// Clave de repuesto desplegada en la pantalla de Conexión.
+    pub open_key: Option<usize>,
+    /// La clave recién agregada: hay que desplazar la pantalla hasta ella.
+    pub reveal_key: bool,
     /// El último envío en vivo, para que el siguiente salga después.
     request_task: Option<tokio::task::JoinHandle<()>>,
     pub questions: Vec<String>,
@@ -258,6 +266,10 @@ impl App {
             response_ids: Vec::new(),
             session_no: Default::default(),
             eval_task: None,
+            key_in_use: None,
+            key_tests: Default::default(),
+            open_key: None,
+            reveal_key: false,
             request_task: None,
             questions: Vec::new(),
             heard: String::new(),
@@ -519,8 +531,8 @@ impl App {
 
     /// Prueba los modelos en vivo de la lista que aún no tienen resultado.
     pub fn evaluate_models(&mut self) {
-        let key = self.creds.api_key.trim().to_string();
-        if key.is_empty() || self.evaluating.is_some() || self.is_live() {
+        let keys = self.all_keys();
+        if self.creds.api_key.trim().is_empty() || self.evaluating.is_some() || self.is_live() {
             return;
         }
         let targets = bench::pending(&self.evals, &self.models);
@@ -536,14 +548,16 @@ impl App {
             let stop = std::sync::atomic::AtomicBool::new(false);
             let base = gemini::live_base();
             let timeouts = bench::Timeouts::default();
+            let current = std::sync::atomic::AtomicUsize::new(0);
             futures_util::stream::iter(targets)
                 .for_each_concurrent(bench::PARALLEL, |model| {
-                    let (stop, base, key, timeouts, em) = (&stop, &base, &key, &timeouts, &em);
+                    let (stop, base, keys, timeouts, em) = (&stop, &base, &keys, &timeouts, &em);
+                    let current = &current;
                     async move {
                         if stop.load(std::sync::atomic::Ordering::Relaxed) {
                             return;
                         }
-                        let result = bench::probe(base, key, &model, timeouts).await;
+                        let result = bench::probe_any(base, keys, current, &model, timeouts).await;
                         if bench::stops_batch(&result.error) {
                             stop.store(true, std::sync::atomic::Ordering::Relaxed);
                         }
@@ -679,6 +693,12 @@ impl App {
             base_url: gemini::live_base(),
             saving,
             response_timeout: gemini::RESPONSE_TIMEOUT,
+            spares: spares(
+                &self.creds.extra,
+                &key,
+                &self.config.gemini_live_model,
+                self.lang.tr("Account"),
+            ),
             api_key: key,
             model: self.config.gemini_live_model.clone(),
             system_prompt: self.system_prompt(self.prefs.google_search_enabled),
@@ -686,6 +706,7 @@ impl App {
             google_search: self.prefs.google_search_enabled,
             silence_ms: self.prefs.reply_delay_ms,
         };
+        self.key_in_use = None;
         self.stop_audio_test();
         let heard_log = SharedHeard::default();
         self.heard_log = heard_log.clone();
@@ -783,6 +804,7 @@ impl App {
 
     pub fn end_session(&mut self) {
         self.simulating = false;
+        self.key_in_use = None;
         self.session_no.fetch_add(1, Ordering::SeqCst);
         self.analyzing = false;
         self.click_through = false;
@@ -918,7 +940,11 @@ impl App {
         self.analyzing = true;
         self.analyze_started = Some(Instant::now());
         let em = self.session_emitter();
-        let key = self.creds.api_key.trim().to_string();
+        let mut keys = self.all_keys();
+        // Se empieza por la clave con la que va la sesión: las anteriores ya se quedaron sin cuota.
+        if let Some(live) = &self.live {
+            start_with_key(&mut keys, &live.session.active_key());
+        }
         let quality = self.prefs.selected_image_quality.clone();
         // El modelo sale de la lista de Google; sin ella no se inventa ninguno.
         let Some(model) = self.vision_model.clone() else {
@@ -970,54 +996,64 @@ impl App {
                     return;
                 }
             };
-            // Si un modelo está saturado o sin cuota, se prueba el siguiente (hasta tres).
-            let mut failure = String::new();
-            for model in std::iter::once(model.clone())
+            // Si un modelo está saturado o sin cuota se prueba el siguiente, y después otra clave.
+            let models: Vec<String> = std::iter::once(model.clone())
                 .chain(others.into_iter().filter(|m| *m != model))
-                .take(gemini::VISION_TRIES as usize)
+                .collect();
+            match gemini::analyze_any(
+                &keys,
+                &models,
+                image,
+                Some(&system),
+                &full,
+                cut_note,
+                id,
+                &em,
+            )
+            .await
             {
-                if !em.is_current() {
-                    return;
-                }
-                match gemini::analyze_image(
-                    &key,
-                    &model,
-                    image.clone(),
-                    Some(&system),
-                    &full,
-                    cut_note,
+                Ok((response, model)) => em.emit(Ev::ScreenAnalysis {
+                    prompt: label,
+                    response,
+                    model,
+                }),
+                Err(e) => em.emit(Ev::Response {
                     id,
-                    &em,
-                )
-                .await
-                {
-                    Ok(text) => {
-                        em.emit(Ev::ScreenAnalysis {
-                            prompt: label.clone(),
-                            response: text,
-                            model,
-                        });
-                        failure.clear();
-                        break;
-                    }
-                    Err(e) => {
-                        let retry = gemini::try_next_model(&e);
-                        failure = e;
-                        if !retry {
-                            break;
-                        }
-                    }
-                }
-            }
-            if !failure.is_empty() {
-                em.emit(Ev::Response {
-                    id,
-                    text: lang.tr(gemini::error_advice(&failure)).to_string(),
-                });
+                    text: lang.tr(gemini::error_advice(&e)).to_string(),
+                }),
             }
             em.emit(Ev::AnalysisDone);
         });
         true
+    }
+
+    /// Las claves guardadas, sin las vacías, empezando por la principal.
+    fn all_keys(&self) -> Vec<String> {
+        let main = self.creds.api_key.trim();
+        std::iter::once(main.to_string())
+            .filter(|k| !k.is_empty())
+            .chain(
+                spares(&self.creds.extra, main, "", "")
+                    .into_iter()
+                    .map(|s| s.api_key),
+            )
+            .collect()
+    }
+
+    /// Comprueba que Google acepta una clave de repuesto.
+    pub fn test_extra_key(&mut self, key: &str) {
+        let key = key.trim().to_string();
+        if key.is_empty() {
+            self.show_toast(self.lang.tr("Paste your key first."));
+            return;
+        }
+        store::save_credentials(&self.creds);
+        self.key_tests.insert(key.clone(), TestState::Testing);
+        let em = self.em.clone();
+        self.rt.spawn(async move {
+            let error = gemini::list_models(&key).await.err();
+            em.emit(Ev::KeyTested { key, error });
+        });
     }
 
     /// Instrucciones completas para el modelo: perfil, contexto del usuario, adjuntos, ahorro y estilo.
@@ -1065,6 +1101,9 @@ impl App {
         }
         self.config = store::load_config();
         self.creds = store::load_credentials();
+        self.key_tests.clear();
+        self.open_key = None;
+        self.key_in_use = None;
         self.prefs = store::load_prefs();
         self.keybinds = store::load_keybinds();
         self.lang = if self.prefs.ui_language == "en" {
@@ -1210,6 +1249,30 @@ impl App {
             Ev::AnalysisDone => {
                 self.analyzing = false;
                 self.unsaved = None; // un aviso de fallo no es una respuesta
+            }
+            Ev::KeySwitched(name) => {
+                let name = if name.is_empty() {
+                    self.lang.tr("Main key").to_string()
+                } else {
+                    name
+                };
+                let notice = self.lang.tr("Now using:");
+                self.show_toast(&format!("{notice} {name}"));
+                self.key_in_use = Some(name);
+            }
+            // Se quitó mientras se probaba: su resultado ya no interesa y no se guarda.
+            Ev::KeyTested { key, .. }
+                if !self
+                    .creds
+                    .extra
+                    .iter()
+                    .any(|k| k.api_key.trim() == key.trim()) => {}
+            Ev::KeyTested { key, error } => {
+                let state = match error {
+                    None => TestState::Ok,
+                    Some(e) => TestState::Err(self.lang.tr(gemini::error_advice(&e)).to_string()),
+                };
+                self.key_tests.insert(key, state);
             }
             Ev::Sessions { request, found } => {
                 if request == self.history_request {
@@ -1454,7 +1517,7 @@ impl eframe::App for App {
         if self.analyzing
             && self
                 .analyze_started
-                .is_some_and(|t| analysis_expired(t.elapsed()))
+                .is_some_and(|t| analysis_expired(t.elapsed(), 1 + self.creds.extra.len() as u32))
         {
             self.analyzing = false; // por si la respuesta no llega
         }
@@ -1795,7 +1858,7 @@ fn geometry_due(since_last_save: Duration, closing: bool) -> bool {
 }
 
 /// Lo escrito en los campos queda en la memoria de egui (Ctrl+Z): al borrar todo, se olvida.
-fn forget_typed_text(ctx: &egui::Context) {
+pub(crate) fn forget_typed_text(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove_by_type::<egui::widgets::text_edit::TextEditState>());
 }
 
@@ -1827,9 +1890,44 @@ fn spawn_in_order(
     }));
 }
 
+/// Las claves de repuesto listas para la sesión, con su modelo. Las vacías y las repetidas no
+/// cuentan: repetir una clave no añade cuota.
+fn spares(
+    extra: &[store::ExtraKey],
+    main_key: &str,
+    main_model: &str,
+    account: &str,
+) -> Vec<gemini::Spare> {
+    let mut seen = std::collections::HashSet::from([main_key.trim()]);
+    extra
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| !k.api_key.trim().is_empty() && seen.insert(k.api_key.trim()))
+        .map(|(i, k)| gemini::Spare {
+            name: match k.name.trim() {
+                "" => format!("{account} #{}", i + 2),
+                name => name.to_string(),
+            },
+            api_key: k.api_key.trim().to_string(),
+            model: match k.model.as_str() {
+                "" => main_model.to_string(),
+                model => model.to_string(),
+            },
+        })
+        .collect()
+}
+
+/// Pone delante la clave `active`, conservando el orden de la vuelta.
+fn start_with_key(keys: &mut [String], active: &str) {
+    if let Some(i) = keys.iter().position(|k| k == active) {
+        keys.rotate_left(i);
+    }
+}
+
 /// El aviso de "analizando" solo se apaga solo si la respuesta ya no puede llegar.
-fn analysis_expired(elapsed: Duration) -> bool {
-    elapsed > gemini::ANALYSIS_LIMIT
+/// Cada clave puede gastar el plazo entero.
+fn analysis_expired(elapsed: Duration, keys: u32) -> bool {
+    elapsed > gemini::ANALYSIS_LIMIT * keys
 }
 
 /// Lee el historial fuera del hilo de la interfaz: con miles de sesiones tarda segundos.
@@ -1937,8 +2035,10 @@ mod tests {
     #[test]
     fn analysing_stays_while_another_model_may_still_answer() {
         // Tres modelos, cada uno con 15 s para conectar y 25 s sin recibir nada.
-        assert!(!analysis_expired(Duration::from_secs(119)));
-        assert!(analysis_expired(Duration::from_secs(121)));
+        assert!(!analysis_expired(Duration::from_secs(119), 1));
+        assert!(analysis_expired(Duration::from_secs(121), 1));
+        // Con una clave de repuesto, el doble.
+        assert!(!analysis_expired(Duration::from_secs(239), 2));
     }
 
     #[test]
@@ -2002,6 +2102,40 @@ mod tests {
             !blocks_repeat(true, true),
             "en vivo un segundo botón es legítimo"
         );
+    }
+
+    #[test]
+    fn each_spare_key_goes_once_with_its_own_model() {
+        let key = |name: &str, api_key: &str, model: &str| store::ExtraKey {
+            name: name.into(),
+            api_key: api_key.into(),
+            model: model.into(),
+        };
+        let extra = [
+            key("", " b ", ""),
+            key("vacía", "  ", ""),
+            key("Trabajo", "c", "otro"),
+            key("la principal", "a ", ""),
+            key("repetida", "c", ""),
+        ];
+        let out = spares(&extra, "a", "principal", "Cuenta");
+        let got: Vec<_> = out
+            .iter()
+            .map(|s| (s.name.as_str(), s.api_key.as_str(), s.model.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [("Cuenta #2", "b", "principal"), ("Trabajo", "c", "otro")]
+        );
+    }
+
+    #[test]
+    fn a_new_request_starts_with_the_key_in_use() {
+        let mut keys = ["a", "b", "c"].map(String::from);
+        start_with_key(&mut keys, "b");
+        assert_eq!(keys, ["b", "c", "a"]);
+        start_with_key(&mut keys, "otra");
+        assert_eq!(keys, ["b", "c", "a"]);
     }
 
     #[test]

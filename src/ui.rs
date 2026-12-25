@@ -23,6 +23,7 @@ pub const ICON_SEND: &str = "\u{E724}";
 pub const ICON_CAMERA: &str = "\u{E722}";
 pub const ICON_PLAY: &str = "\u{E768}";
 pub const ICON_DELETE: &str = "\u{E74D}";
+pub const ICON_UP: &str = "\u{E74A}";
 pub const ICON_PROFILE: &str = "\u{E77B}";
 pub const ICON_EDIT: &str = "\u{E70F}";
 pub const ICON_VIEW: &str = "\u{E7B3}";

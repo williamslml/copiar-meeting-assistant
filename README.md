@@ -31,7 +31,7 @@ cargo build --release
 .\target\release\copiar-rs.exe
 ```
 
-La primera vez, pega tu clave en **Conexión** y pulsa *Probar conexión*. Para actualizar, ejecuta `git pull` y vuelve a compilar.
+La primera vez, pega tu clave en **Conexión** y pulsa *Probar conexión*. Puedes agregar las claves de hasta 4 cuentas más: la app pasa a la siguiente cuando una agota su cuota. Para actualizar, ejecuta `git pull` y vuelve a compilar.
 
 ## Funcionamiento
 

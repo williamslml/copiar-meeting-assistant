@@ -8,6 +8,7 @@ Los términos del negocio y cómo se llaman en el código. Si un término aparec
 |---|---|---|
 | Adjunto | Archivo o nota que se envía como contexto | `Attachment` |
 | Atajo | Tecla que ejecuta una acción | `Action` |
+| Clave de repuesto | Clave de otra cuenta, para cuando se agota la cuota | `ExtraKey`, `Spare` |
 | Borrado de emergencia | Acción de borrado que se lanza con un atajo | `EmergencyErase` |
 | Clic a través | La ventana deja pasar los clics | `ToggleClickThrough` |
 | Modo de pantalla | Cuándo se envía la pantalla | `ScreenMode` |
