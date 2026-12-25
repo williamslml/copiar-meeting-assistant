@@ -49,12 +49,15 @@ pub struct Capture {
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
     level: Arc<AtomicU32>,
+    peak: Arc<AtomicU32>,
     last_sound: Arc<AtomicU64>,
 }
 
 impl Capture {
-    pub fn stop(&self) {
+    /// Detiene la captura y devuelve el nivel más alto que se oyó.
+    pub fn stop(&self) -> f32 {
         self.stop.store(true, Ordering::SeqCst);
+        f32::from_bits(self.peak.load(Ordering::Relaxed))
     }
     /// Indicador compartido de pausa (lo usa la tarea que vigila la pantalla).
     pub fn paused_handle(&self) -> Arc<AtomicBool> {
@@ -64,7 +67,10 @@ impl Capture {
         self.paused.load(Ordering::Relaxed)
     }
     pub fn toggle_pause(&self) {
-        self.paused.fetch_xor(true, Ordering::Relaxed);
+        if self.paused.fetch_xor(true, Ordering::Relaxed) {
+            // Al reanudar, el silencio se cuenta desde ahora: la pausa no es falta de audio.
+            self.last_sound.store(now_ms(), Ordering::Relaxed);
+        }
     }
     /// Nivel del audio (0.0 a 1.0 aprox.) para el medidor.
     pub fn level(&self) -> f32 {
@@ -85,6 +91,8 @@ struct Resampler {
     tx: UnboundedSender<Cmd>,
     paused: Arc<AtomicBool>,
     level: Arc<AtomicU32>,
+    /// Nivel más alto de toda la captura: el medidor solo ve el último búfer.
+    peak: Arc<AtomicU32>,
     last_sound: Arc<AtomicU64>,
     /// Puerta de silencio: solo se envía audio cuando hay voz (más un colchón). Los silencios no se transmiten.
     gate_open: bool,
@@ -155,10 +163,18 @@ impl Resampler {
     /// Windows no entrega datos cuando nada suena: ese silencio hay que ponerlo aquí, o el final de la
     /// frase nunca se transmite y el modelo se queda esperando sin responder.
     fn idle(&mut self) {
-        self.chunk.clear();
+        let mut block = std::mem::take(&mut self.chunk);
         self.level.store(0.0f32.to_bits(), Ordering::Relaxed);
+        if self.paused.load(Ordering::Relaxed) {
+            self.close_gate();
+        }
         if self.gate_open {
-            self.emit_chunk(&[0i16; CHUNK_SAMPLES]);
+            // El final de la frase que no llenó un bloque sale relleno de silencio, no se tira.
+            block.resize(CHUNK_SAMPLES, 0);
+            self.emit_chunk(&block);
+        } else {
+            // Lo que sonaba se detuvo: su ruido de fondo ya no vale para juzgar lo que venga.
+            self.recent.clear();
         }
     }
 
@@ -193,16 +209,31 @@ impl Resampler {
             self.close_gate();
             return;
         }
+        // En 5.1 y 7.1 la voz suele ir por dos canales (o solo el central): promediar también los
+        // mudos la dejaría por debajo del umbral. Mono y estéreo se promedian como siempre.
+        let mixed = if self.channels > 2 {
+            let sounding = (0..self.channels)
+                .filter(|&c| {
+                    let mut channel = data.iter().skip(c).step_by(self.channels);
+                    channel.any(|&s| to_f32(s).abs() > 0.001)
+                })
+                .count();
+            sounding.max(2)
+        } else {
+            self.channels
+        };
         let mut sum = 0.0f32;
         let mut n = 0usize;
         for frame in data.chunks(self.channels) {
-            let mono = frame.iter().map(|&s| to_f32(s)).sum::<f32>() / frame.len() as f32;
+            let mono = frame.iter().map(|&s| to_f32(s)).sum::<f32>() / mixed as f32;
             sum += mono * mono;
             n += 1;
             self.push_frame(mono);
         }
         let rms = (sum / n.max(1) as f32).sqrt();
         self.level.store(rms.to_bits(), Ordering::Relaxed);
+        // Sin signo, los bits de un f32 se ordenan igual que su valor.
+        self.peak.fetch_max(rms.to_bits(), Ordering::Relaxed);
         if rms > 0.003 {
             self.last_sound.store(now_ms(), Ordering::Relaxed);
         }
@@ -210,6 +241,11 @@ impl Resampler {
 }
 
 type Shared = Arc<std::sync::Mutex<(Resampler, std::time::Instant)>>;
+
+/// La captura sigue mientras no se pida parar y alguien espere el audio.
+fn keep_capturing(stop: &AtomicBool, tx: &UnboundedSender<Cmd>) -> bool {
+    !stop.load(Ordering::SeqCst) && !tx.is_closed()
+}
 
 fn default_device_id() -> String {
     cpal::default_host()
@@ -284,12 +320,15 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
     let paused_thread = paused.clone();
     let level = Arc::new(AtomicU32::new(0));
     let level_thread = level.clone();
+    let peak = Arc::new(AtomicU32::new(0));
+    let peak_thread = peak.clone();
     let last_sound = Arc::new(AtomicU64::new(now_ms()));
     let last_sound_thread = last_sound.clone();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
 
     std::thread::spawn(move || {
         use std::time::{Duration, Instant};
+        let listener = tx.clone();
         let rs = Resampler {
             channels: 2,
             ratio: 2.0,
@@ -299,6 +338,7 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
             tx,
             paused: paused_thread,
             level: level_thread,
+            peak: peak_thread,
             last_sound: last_sound_thread,
             gate_open: false,
             silent_chunks: 0,
@@ -321,7 +361,7 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
             }
         };
         let mut last_check = Instant::now();
-        while !stop_thread.load(Ordering::SeqCst) {
+        while keep_capturing(&stop_thread, &listener) {
             std::thread::sleep(Duration::from_millis(100));
             if let Ok(mut s) = shared.lock() {
                 if s.1.elapsed() > Duration::from_millis(150) {
@@ -340,6 +380,10 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
             }
         }
         drop(stream);
+        // Sin captura, el medidor no debe quedarse con el último nivel.
+        if let Ok(s) = shared.lock() {
+            s.0.level.store(0.0f32.to_bits(), Ordering::Relaxed);
+        };
     });
 
     let problem = ready_rx.recv().unwrap_or_else(|e| Err(e.to_string())).err();
@@ -348,6 +392,7 @@ pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<Stri
             stop,
             paused,
             level,
+            peak,
             last_sound,
         },
         problem,
@@ -370,6 +415,7 @@ mod tests {
             tx,
             paused: Default::default(),
             level: Default::default(),
+            peak: Default::default(),
             last_sound: Default::default(),
             gate_open: false,
             silent_chunks: 0,
@@ -409,6 +455,7 @@ mod tests {
             tx,
             paused: Default::default(),
             level: Default::default(),
+            peak: Default::default(),
             last_sound: Default::default(),
             gate_open: false,
             silent_chunks: 0,
@@ -478,6 +525,7 @@ mod tests {
             tx,
             paused: Arc::new(AtomicBool::new(false)),
             level: Arc::new(AtomicU32::new(0)),
+            peak: Default::default(),
             last_sound: Arc::new(AtomicU64::new(0)),
             gate_open: false,
             silent_chunks: 0,
@@ -551,6 +599,92 @@ mod tests {
         r.process(&vec![0.9f32; 24_000], |s| s);
         assert!(rx.try_recv().is_err());
         assert_eq!(f32::from_bits(r.level.load(Ordering::Relaxed)), 0.0);
+    }
+
+    #[test]
+    fn resuming_after_a_long_pause_does_not_warn_of_missing_audio() {
+        let capture = Capture {
+            stop: Default::default(),
+            paused: Arc::new(AtomicBool::new(true)),
+            level: Default::default(),
+            peak: Default::default(),
+            last_sound: Default::default(),
+        };
+        capture.toggle_pause();
+        assert!(!capture.is_paused());
+        assert!(capture.silent_for_ms() < 1_000);
+    }
+
+    #[test]
+    fn a_surround_output_does_not_dilute_a_voice_on_the_front_channels() {
+        // 100 ms a 24 kHz en 7.1: la llamada suena solo por los dos frontales, o solo por el central.
+        for speaking in [&[0usize, 1][..], &[2]] {
+            let (mut r, mut rx) = resampler(8, 24_000.0);
+            let mut frames = vec![0.0f32; 8 * 2_400];
+            for frame in frames.chunks_mut(8) {
+                for &c in speaking {
+                    frame[c] = 0.03;
+                }
+            }
+            r.process(&frames, |s| s);
+            assert_eq!(drain(&mut rx).0, 1, "canales {speaking:?}");
+        }
+    }
+
+    #[test]
+    fn pausing_while_windows_delivers_nothing_sends_only_the_end() {
+        let (mut r, mut rx) = resampler(1, 24_000.0);
+        r.process(&vec![0.4f32; 2_400], |s| s);
+        drain(&mut rx);
+        r.paused.store(true, Ordering::Relaxed);
+        r.idle();
+        r.idle();
+        assert_eq!(drain(&mut rx), (0, 1));
+    }
+
+    #[test]
+    fn the_end_of_a_sentence_shorter_than_a_chunk_is_not_lost() {
+        let (mut r, mut rx) = resampler(1, 24_000.0);
+        r.process(&vec![0.4f32; 2_400 + 1_200], |s| s); // un bloque y medio de voz
+        drain(&mut rx);
+        r.idle(); // Windows deja de entregar datos
+        let Cmd::Audio(bytes) = rx.try_recv().expect("sale el final de la frase") else {
+            panic!("se esperaba audio")
+        };
+        assert_eq!(bytes.len(), CHUNK_SAMPLES * 2);
+        assert!(bytes[1_000..1_100].iter().any(|&b| b != 0), "lleva la voz");
+        assert!(
+            bytes[4_000..].iter().all(|&b| b == 0),
+            "y relleno de silencio"
+        );
+    }
+
+    #[test]
+    fn noise_that_stopped_does_not_hide_a_quiet_voice() {
+        let (mut r, mut rx) = resampler(1, 24_000.0);
+        r.process(&vec![0.015f32; 2_400 * (NOISE_WINDOW + 20)], |s| s); // ventilador o música de fondo
+        drain(&mut rx);
+        assert!(!r.gate_open);
+        r.idle(); // lo que sonaba se detiene: Windows deja de entregar datos
+        r.process(&vec![0.02f32; 2_400], |s| s); // voz baja
+        assert!(drain(&mut rx).0 >= 1, "la voz se envía desde el principio");
+    }
+
+    #[test]
+    fn capture_ends_when_the_session_stops_listening() {
+        let stop = AtomicBool::new(false);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        assert!(keep_capturing(&stop, &tx));
+        drop(rx); // la sesión terminó sola (cuota, red o clave)
+        assert!(!keep_capturing(&stop, &tx));
+    }
+
+    #[test]
+    fn a_short_sound_is_remembered_after_the_meter_drops() {
+        let (mut r, _rx) = resampler(1, 24_000.0);
+        r.process(&vec![0.5f32; 240], |s| s); // 10 ms
+        r.process(&vec![0.0f32; 240], |s| s);
+        assert!(f32::from_bits(r.peak.load(Ordering::Relaxed)) > 0.4);
     }
 
     #[test]

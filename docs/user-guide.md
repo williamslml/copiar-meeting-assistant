@@ -20,10 +20,22 @@ Para quien usa copIAr en una reunión, una presentación o una sesión de estudi
 
 Al terminar, ves **Todo listo.** y el estado **Conectado**.
 
+### Usar varias cuentas
+
+Si tienes varias cuentas de Google, cada una tiene su propia cuota gratuita y la app puede pasar de una a otra.
+
+1. Entra en [Google AI Studio](https://aistudio.google.com/apikey) con la otra cuenta y crea una clave.
+2. En **Conexión**, debajo de *Más claves (una por cuenta)*, pulsa **Agregar clave**.
+3. Ponle un nombre, pega la clave y pulsa **Probar**.
+
+Se usan por orden, empezando por la principal. Cada una puede tener su modelo; los demás ajustes son los de siempre. Cuando una agota su cuota, la sesión sigue con la siguiente y muestra cuál está usando; recuerda los últimos turnos y lo oído hace poco, no la reunión entera. Puedes guardar hasta 5 claves.
+
+Dos claves del mismo proyecto de Google comparten cuota. Las condiciones de Google piden no eludir sus límites: sumar cuentas puede considerarse eso y Google podría suspenderlas.
+
 ### Empezar una sesión
 
 1. Abre **Comenzar**.
-2. Elige **Perfil**, **Modo** e **Idioma de la reunión**.
+2. Elige **Perfil** e **Idioma de la reunión**.
 3. Pulsa **Probar audio** y reproduce algo para comprobar que se oye.
 4. Pulsa **Siguiente**.
 5. Si quieres, escribe en **Instrucciones personalizadas** y agrega archivos PDF, MD, DOCX o TXT.
@@ -54,13 +66,13 @@ Al terminar, el perfil aparece en **Mis perfiles** y en **Comenzar**.
 2. Pulsa **Borrar todos los datos**.
 3. Confirma.
 
-Al terminar, se borran la clave, los perfiles, los adjuntos y el historial. No se puede deshacer.
+Al terminar, se borran las claves, los perfiles, los adjuntos y el historial. No se puede deshacer.
 
 ## Problemas frecuentes
 
 | Aviso | Causa | Solución |
 |---|---|---|
-| Se agotó la cuota de Gemini. Prueba más tarde o elige otro modelo. | Llegaste al límite de tu clave. | Espera o elige otro modelo en **Conexión**. |
+| Se agotó la cuota de Gemini. Prueba más tarde o elige otro modelo. | Llegaste al límite de todas tus claves. | Espera, elige otro modelo o agrega la clave de otra cuenta en **Conexión**. |
 | Se perdió la conexión. Vuelve a empezar la sesión. | La sesión en vivo se cortó. | Revisa tu internet y empieza otra sesión. |
 | No hay dispositivo de salida. Conecta altavoces o audífonos. | Windows no tiene salida de audio. | Conecta un dispositivo y prueba otra vez. |
 | Suena muy bajo para captarlo. Sube el volumen. | El volumen del equipo es bajo. | Súbelo y pulsa **Probar audio**. |

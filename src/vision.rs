@@ -10,13 +10,12 @@ use crate::{
     gemini::Cmd,
     screen,
 };
+use image::DynamicImage;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
-/// Bits de diferencia (de 64) a partir de los cuales se considera que la pantalla cambió.
-const CHANGE_BITS: u32 = 6;
 const TICK: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -62,12 +61,9 @@ impl ScreenMode {
 }
 
 /// Palabras que indican que lo que se dice hace referencia a algo que se ve en pantalla.
-const CUES: [&str; 44] = [
+const CUES: [&str; 41] = [
     // español
     "pantalla",
-    "mira ",
-    "mirá",
-    "miren",
     "como ves",
     "como ven",
     "como pueden ver",
@@ -115,29 +111,35 @@ const CUES: [&str; 44] = [
 pub fn has_screen_cue(text: &str) -> bool {
     let t = text.to_lowercase();
     CUES.iter().any(|c| t.contains(c))
+        // «mira» como palabra entera: con puntuación cuenta, dentro de «admira» no.
+        || t.split(|c: char| !c.is_alphabetic())
+            .any(|w| matches!(w, "mira" | "mirá" | "miren"))
 }
 
 /// ¿Una petición del usuario (texto, botón rápido o botón de pantalla) debe llevar la pantalla?
 /// - El botón de pantalla siempre la lleva. - Siempre/Nunca obedecen al ajuste.
-/// - Auto: solo si la petición o lo que se acaba de oír hace referencia a algo visible.
-pub fn wants_screen(mode: ScreenMode, force: bool, prompt: &str, recent_heard: &str) -> bool {
+/// - Auto: solo si lo escrito o lo que se acaba de oír hace referencia a algo visible.
+///
+/// `typed` es lo que escribió la persona. En los botones rápidos va vacío: su instrucción fija
+/// nombra la pantalla y, si se buscara en ella, se enviaría en cada clic.
+pub fn wants_screen(mode: ScreenMode, force: bool, typed: &str, recent_heard: &str) -> bool {
     force
         || match mode {
             ScreenMode::Always => true,
             ScreenMode::Never => false,
-            ScreenMode::Auto => has_screen_cue(prompt) || has_screen_cue(recent_heard),
+            ScreenMode::Auto => has_screen_cue(typed) || has_screen_cue(recent_heard),
         }
 }
 
 #[derive(Default, Clone)]
 pub struct FrameState {
-    pub last_hash: Option<u64>,
+    pub last_print: Option<screen::Print>,
     pub last_sent: Option<Instant>,
 }
 
 impl FrameState {
-    pub fn mark_sent(&mut self, hash: u64, now: Instant) {
-        self.last_hash = Some(hash);
+    pub fn mark_sent(&mut self, print: screen::Print, now: Instant) {
+        self.last_print = Some(print);
         self.last_sent = Some(now);
     }
 
@@ -146,21 +148,20 @@ impl FrameState {
         &self,
         mode: ScreenMode,
         cue: bool,
-        hash: u64,
+        print: screen::Print,
         now: Instant,
         saving: bool,
     ) -> bool {
         let since = self.last_sent.map(|t| now.saturating_duration_since(t));
-        let changed = self
-            .last_hash
-            .is_none_or(|h| screen::hamming(h, hash) >= CHANGE_BITS);
+        let changed = self.last_print.is_none_or(|p| p.differs(print));
         let secs = since.map(|d| d.as_secs());
         match mode {
             ScreenMode::Never => false,
-            // Siempre: cada cambio (como mucho cada 3 s) y, aunque no cambie, uno de refresco cada 20 s.
+            // Siempre: cada cambio (como mucho cada 3 s). Una pantalla quieta no se repite, salvo que se
+            // hable de ella (como en Auto): la huella no ve todos los cambios de texto.
             ScreenMode::Always => match secs {
                 None => true,
-                Some(s) => (changed && s >= 3) || s >= 20,
+                Some(s) => (changed && s >= 3) || (cue && s >= 10),
             },
             ScreenMode::Auto => match secs {
                 None => true, // contexto inicial
@@ -172,15 +173,28 @@ impl FrameState {
     }
 }
 
+/// Modo vigente, o nada si ahora no hay que mirar la pantalla (Nunca o en pausa).
+fn watching(mode: &AtomicU8, paused: &AtomicBool) -> Option<ScreenMode> {
+    let m = ScreenMode::from_u8(mode.load(Ordering::Relaxed));
+    (m != ScreenMode::Never && !paused.load(Ordering::Relaxed)).then_some(m)
+}
+
 /// Tarea de fondo: vigila la pantalla y envía fotogramas a la sesión cuando la política lo indica.
+/// `grab` es la captura (`screen::grab`; las pruebas usan imágenes propias).
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     tx: UnboundedSender<Cmd>,
     heard: SharedHeard,
     mode: Arc<AtomicU8>,
     paused: Arc<AtomicBool>,
+    ready: Arc<AtomicBool>,
     em: Emitter,
     saving: bool,
+    grab: impl Fn() -> Result<DynamicImage, String> + Clone + Send + 'static,
 ) {
+    // Sin conexión no se mira: el fotograma se daría por enviado sin llegar y, al conectar, saldría uno
+    // de antes aunque ya se hubiera elegido "Nunca" o pausado.
+    let looking = || watching(&mode, &paused).filter(|_| ready.load(Ordering::Relaxed));
     let mut state = FrameState::default();
     // Espera inicial para no capturar mientras la sesión todavía se está conectando.
     tokio::time::sleep(Duration::from_secs(3)).await;
@@ -188,20 +202,30 @@ pub async fn run(
         if tx.is_closed() {
             break;
         }
-        let m = ScreenMode::from_u8(mode.load(Ordering::Relaxed));
-        if m != ScreenMode::Never && !paused.load(Ordering::Relaxed) {
-            if let Ok(Ok(shot)) = tokio::task::spawn_blocking(|| screen::capture(768, 55)).await {
+        if looking().is_some() {
+            // Si la captura falla (p. ej. escritorio protegido), se sigue solo con el audio sin molestar.
+            let grab = grab.clone();
+            let grabbed = tokio::task::spawn_blocking(move || {
+                grab().map(|img| (screen::fingerprint(&img), img))
+            })
+            .await;
+            if let Ok(Ok((print, img))) = grabbed {
                 let cue = has_screen_cue(&heard.lock().map(|h| h.recent(20)).unwrap_or_default());
                 let now = Instant::now();
-                if state.should_send(m, cue, shot.hash, now, saving) {
-                    state.mark_sent(shot.hash, now);
-                    if tx.send(Cmd::Frame(shot.jpeg_b64)).is_err() {
-                        break;
+                if looking().is_some_and(|m| state.should_send(m, cue, print, now, saving)) {
+                    // Solo se comprime lo que se va a enviar.
+                    let jpeg =
+                        tokio::task::spawn_blocking(move || screen::encode(&img, 768, 55)).await;
+                    // El modo, la pausa o la conexión pueden haber cambiado mientras se capturaba.
+                    if let (Ok(Ok(jpeg)), Some(_)) = (jpeg, looking()) {
+                        state.mark_sent(print, now);
+                        if tx.send(Cmd::Frame(jpeg)).is_err() {
+                            break;
+                        }
+                        em.emit(Ev::FrameSent);
                     }
-                    em.emit(Ev::FrameSent);
                 }
             }
-            // Si la captura falla (p. ej. escritorio protegido), se sigue solo con el audio sin molestar.
         }
         tokio::time::sleep(TICK).await;
     }
@@ -210,6 +234,15 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Huella con ese dibujo y siempre el mismo brillo.
+    fn p(shape: u64) -> screen::Print {
+        screen::Print {
+            shape,
+            light: 128,
+            cells: [0; 2304],
+        }
+    }
 
     fn at(base: Instant, secs: u64) -> Instant {
         base + Duration::from_secs(secs)
@@ -223,6 +256,38 @@ mod tests {
         assert!(has_screen_cue("este código tiene un error"));
         assert!(!has_screen_cue("Cuéntame sobre tu experiencia en ventas"));
         assert!(!has_screen_cue(""));
+    }
+
+    #[test]
+    fn quick_buttons_decide_by_what_was_heard_not_by_their_instruction() {
+        // Las instrucciones reales de «Responder» y «Explicar» (views::QUICK_ACTIONS) nombran la pantalla:
+        for instruction in [
+            "Según lo que se ha hablado hasta ahora (y lo que se ve en pantalla solo si ayuda), dime exactamente qué debo responder. Sé breve y directo.",
+            "Based on what has been said so far (and the screen only if it helps), tell me exactly what I should reply. Be brief and direct.",
+            "Explica con palabras simples el último punto que se mencionó (usa la pantalla solo si ayuda).",
+            "Explain the last point that was mentioned in simple words (use the screen only if it helps).",
+        ] {
+            assert!(has_screen_cue(instruction), "{instruction}");
+        }
+        // Por eso un botón no pasa nada escrito y decide solo lo oído.
+        let auto = ScreenMode::Auto;
+        assert!(!wants_screen(auto, false, "", "háblame de tu experiencia"));
+        assert!(wants_screen(
+            auto,
+            false,
+            "",
+            "como pueden ver en la diapositiva"
+        ));
+    }
+
+    #[test]
+    fn a_cue_word_counts_with_punctuation_but_not_inside_another_word() {
+        for t in ["Mira, ¿qué opinas?", "¡Mira!", "Mirá.", "Miren: así queda"] {
+            assert!(has_screen_cue(t), "{t}");
+        }
+        for t in ["Me admira tu trabajo", "Es admirable lo que hacen"] {
+            assert!(!has_screen_cue(t), "{t}");
+        }
     }
 
     #[test]
@@ -263,7 +328,7 @@ mod tests {
     #[test]
     fn never_sends_nothing() {
         let s = FrameState::default();
-        assert!(!s.should_send(ScreenMode::Never, true, 123, Instant::now(), false));
+        assert!(!s.should_send(ScreenMode::Never, true, p(123), Instant::now(), false));
     }
 
     #[test]
@@ -271,20 +336,20 @@ mod tests {
         let t0 = Instant::now();
         let mut s = FrameState::default();
         assert!(
-            s.should_send(ScreenMode::Auto, false, 0xAAAA, t0, true),
+            s.should_send(ScreenMode::Auto, false, p(0xAAAA), t0, true),
             "contexto inicial"
         );
-        s.mark_sent(0xAAAA, t0);
+        s.mark_sent(p(0xAAAA), t0);
         assert!(
-            !s.should_send(ScreenMode::Auto, false, !0xAAAA, at(t0, 120), true),
+            !s.should_send(ScreenMode::Auto, false, p(!0xAAAA), at(t0, 120), true),
             "un cambio solo no basta"
         );
         assert!(
-            s.should_send(ScreenMode::Auto, true, !0xAAAA, at(t0, 5), true),
+            s.should_send(ScreenMode::Auto, true, p(!0xAAAA), at(t0, 5), true),
             "hablan de la pantalla y cambió"
         );
         assert!(
-            !s.should_send(ScreenMode::Auto, true, 0xAAAA, at(t0, 12), true),
+            !s.should_send(ScreenMode::Auto, true, p(0xAAAA), at(t0, 12), true),
             "la misma imagen no se repite tan pronto"
         );
     }
@@ -294,35 +359,96 @@ mod tests {
         let t0 = Instant::now();
         let mut s = FrameState::default();
         assert!(
-            s.should_send(ScreenMode::Auto, false, 0xAAAA, t0, false),
+            s.should_send(ScreenMode::Auto, false, p(0xAAAA), t0, false),
             "contexto inicial"
         );
-        s.mark_sent(0xAAAA, t0);
+        s.mark_sent(p(0xAAAA), t0);
         // pantalla igual y sin referencias: no envía, ni siquiera pasado el tiempo
-        assert!(!s.should_send(ScreenMode::Auto, false, 0xAAAA, at(t0, 30), false));
+        assert!(!s.should_send(ScreenMode::Auto, false, p(0xAAAA), at(t0, 30), false));
         // cambio grande pero demasiado pronto
-        assert!(!s.should_send(ScreenMode::Auto, false, !0xAAAA, at(t0, 3), false));
+        assert!(!s.should_send(ScreenMode::Auto, false, p(!0xAAAA), at(t0, 3), false));
         // cambio grande con tiempo suficiente
-        assert!(s.should_send(ScreenMode::Auto, false, !0xAAAA, at(t0, 7), false));
+        assert!(s.should_send(ScreenMode::Auto, false, p(!0xAAAA), at(t0, 7), false));
         // pequeño ruido: no es un cambio
-        assert!(!s.should_send(ScreenMode::Auto, false, 0xAAAA ^ 0b11, at(t0, 30), false));
+        assert!(!s.should_send(ScreenMode::Auto, false, p(0xAAAA ^ 0b11), at(t0, 30), false));
         // referencia a algo visible y pantalla distinta: envía enseguida
-        assert!(s.should_send(ScreenMode::Auto, true, !0xAAAA, at(t0, 2), false));
+        assert!(s.should_send(ScreenMode::Auto, true, p(!0xAAAA), at(t0, 2), false));
         // referencia con la misma pantalla: refresca solo si el fotograma es viejo
-        assert!(!s.should_send(ScreenMode::Auto, true, 0xAAAA, at(t0, 5), false));
-        assert!(s.should_send(ScreenMode::Auto, true, 0xAAAA, at(t0, 11), false));
+        assert!(!s.should_send(ScreenMode::Auto, true, p(0xAAAA), at(t0, 5), false));
+        assert!(s.should_send(ScreenMode::Auto, true, p(0xAAAA), at(t0, 11), false));
     }
 
     #[test]
-    fn always_follows_changes_and_refreshes_periodically() {
+    // Antes reenviaba una pantalla quieta cada 20 s; la especificación pide enviar solo
+    // «mientras haya cambios», así que ahora comprueba que no se repite.
+    fn always_follows_changes_and_never_repeats_a_still_screen() {
         let t0 = Instant::now();
         let mut s = FrameState::default();
-        assert!(s.should_send(ScreenMode::Always, false, 1, t0, false));
-        s.mark_sent(0, t0);
-        assert!(!s.should_send(ScreenMode::Always, false, !0, at(t0, 1), false));
-        assert!(s.should_send(ScreenMode::Always, false, !0, at(t0, 3), false));
-        assert!(!s.should_send(ScreenMode::Always, false, 0, at(t0, 10), false));
-        assert!(s.should_send(ScreenMode::Always, false, 0, at(t0, 20), false));
+        assert!(s.should_send(ScreenMode::Always, false, p(1), t0, false));
+        s.mark_sent(p(0), t0);
+        assert!(!s.should_send(ScreenMode::Always, false, p(!0), at(t0, 1), false));
+        assert!(s.should_send(ScreenMode::Always, false, p(!0), at(t0, 3), false));
+        assert!(!s.should_send(ScreenMode::Always, false, p(0), at(t0, 10), false));
+        assert!(!s.should_send(ScreenMode::Always, false, p(0), at(t0, 20), false));
+        assert!(!s.should_send(ScreenMode::Always, false, p(0), at(t0, 3600), false));
+    }
+
+    #[test]
+    fn nothing_is_watched_on_never_or_while_paused() {
+        let mode = AtomicU8::new(ScreenMode::Always.to_u8());
+        let paused = AtomicBool::new(false);
+        assert_eq!(watching(&mode, &paused), Some(ScreenMode::Always));
+        paused.store(true, Ordering::Relaxed);
+        assert_eq!(watching(&mode, &paused), None);
+        paused.store(false, Ordering::Relaxed);
+        mode.store(ScreenMode::Never.to_u8(), Ordering::Relaxed);
+        assert_eq!(watching(&mode, &paused), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn nothing_is_captured_or_queued_while_the_session_is_not_connected() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (ev_tx, ev_rx) = std::sync::mpsc::channel();
+        let em = Emitter::new(ev_tx, eframe::egui::Context::default());
+        let mode = Arc::new(AtomicU8::new(ScreenMode::Always.to_u8()));
+        let ready = Arc::new(AtomicBool::new(false));
+        let task = tokio::spawn(run(
+            tx,
+            SharedHeard::default(),
+            mode,
+            Arc::default(),
+            ready.clone(),
+            em,
+            false,
+            || Ok(DynamicImage::new_rgb8(64, 64)),
+        ));
+        tokio::time::sleep(Duration::from_millis(3600)).await;
+        assert!(rx.try_recv().is_err(), "sin conexión no sale nada");
+        assert_eq!(ev_rx.try_iter().count(), 0, "ni se enciende la cámara");
+        ready.store(true, Ordering::Relaxed);
+        // Al conectar sale el fotograma inicial: no quedó dado por enviado.
+        let sent = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await;
+        assert!(matches!(sent, Ok(Some(Cmd::Frame(_)))));
+        task.abort();
+    }
+
+    #[test]
+    fn always_refreshes_a_screen_that_is_mentioned_like_auto_does() {
+        // La huella no ve todos los cambios de texto: si se habla de la pantalla, se vuelve a enviar.
+        let t0 = Instant::now();
+        let mut s = FrameState::default();
+        s.mark_sent(p(0), t0);
+        for mode in [ScreenMode::Auto, ScreenMode::Always] {
+            assert!(
+                !s.should_send(mode, true, p(0), at(t0, 9), false),
+                "{mode:?}"
+            );
+            assert!(
+                s.should_send(mode, true, p(0), at(t0, 10), false),
+                "{mode:?}"
+            );
+        }
+        assert!(!s.should_send(ScreenMode::Always, false, p(0), at(t0, 3600), false));
     }
 
     #[test]

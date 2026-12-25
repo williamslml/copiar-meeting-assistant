@@ -11,6 +11,9 @@ pub struct Palette {
     pub hover: Color32,
     pub secondary: Color32,
     pub muted: Color32,
+    pub red: Color32,
+    pub green: Color32,
+    pub amber: Color32,
 }
 
 pub const THEMES: [(&str, &str); 2] = [("dark", "Dark"), ("light", "Light")];
@@ -33,6 +36,12 @@ pub fn palette(key: &str) -> Palette {
     let (bg, text, border, accent) = (hex(bg), hex(text), hex(border), hex(accent));
     let light =
         (0.299 * bg.r() as f32 + 0.587 * bg.g() as f32 + 0.114 * bg.b() as f32) / 255.0 > 0.5;
+    // Todo color de texto llega a 4,5:1 sobre `bg` y `elevated` (docs/guidelines/design.md).
+    let (faded, red, green, amber) = if light {
+        (0.36, "#b91c1c", "#166534", "#92400e")
+    } else {
+        (0.42, "#f87171", "#22c55e", "#f59e0b")
+    };
     Palette {
         bg,
         text,
@@ -42,7 +51,10 @@ pub fn palette(key: &str) -> Palette {
         elevated: mix(bg, text, 0.07),
         hover: mix(bg, text, 0.12),
         secondary: mix(text, bg, 0.35),
-        muted: mix(text, bg, 0.6),
+        muted: mix(text, bg, faded),
+        red: hex(red),
+        green: hex(green),
+        amber: hex(amber),
     }
 }
 
@@ -56,6 +68,8 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     v.window_fill = p.bg;
     v.extreme_bg_color = p.elevated;
     v.override_text_color = Some(p.text);
+    // El texto de ayuda de los campos: el gris propio de egui no llega a 4,5:1 en el tema claro.
+    v.weak_text_color = Some(p.muted);
     v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, p.border);
     v.widgets.inactive.bg_fill = p.elevated;
     v.widgets.inactive.weak_bg_fill = p.elevated;
@@ -66,4 +80,58 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     v.widgets.active.weak_bg_fill = p.hover;
     v.selection.bg_fill = mix(p.bg, p.accent, 0.5);
     ctx.set_visuals(v);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Contraste WCAG entre dos colores opacos (de 1 a 21).
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let linear = |v: u8| {
+            let c = v as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let luminance =
+            |c: Color32| 0.2126 * linear(c.r()) + 0.7152 * linear(c.g()) + 0.0722 * linear(c.b());
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn every_text_colour_is_readable_on_both_themes() {
+        for (key, _) in THEMES {
+            let p = palette(key);
+            let inks = [
+                ("text", p.text),
+                ("secondary", p.secondary),
+                ("muted", p.muted),
+                ("red", p.red),
+                ("green", p.green),
+                ("amber", p.amber),
+            ];
+            for (name, ink) in inks {
+                for back in [p.bg, p.elevated] {
+                    let c = contrast(ink, back);
+                    assert!(c >= 4.5, "{key}: {name} sobre {back:?} da {c:.2}:1");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_hint_inside_a_field_is_readable_on_both_themes() {
+        for (key, _) in THEMES {
+            let p = palette(key);
+            let ctx = egui::Context::default();
+            apply(&ctx, &p);
+            let hint = ctx.global_style().visuals.weak_text_color();
+            let c = contrast(hint, p.elevated);
+            assert!(hint.a() == 255 && c >= 4.5, "{key}: {hint:?} da {c:.2}:1");
+        }
+    }
 }

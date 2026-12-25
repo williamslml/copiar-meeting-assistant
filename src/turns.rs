@@ -103,7 +103,8 @@ impl Turns {
         }
         self.realtime = realtime;
         self.answer.push_str(text);
-        if !should_show(self.asked.is_some(), realtime, &self.heard) {
+        // Una tarjeta ya visible se completa aunque se apague Auto a mitad.
+        if !self.shown && !should_show(self.asked.is_some(), realtime, &self.heard) {
             return Vec::new();
         }
         self.shown = true;
@@ -115,9 +116,12 @@ impl Turns {
 
     fn finish(&mut self) -> Vec<Out> {
         let mut out = Vec::new();
-        let question = match self.heard.trim() {
-            "" => self.asked.clone().unwrap_or_default(),
-            h => h.to_string(),
+        // En el historial queda lo pedido; lo oído se añade solo si es habla y no un ruido suelto.
+        let heard = self.heard.trim();
+        let question = match &self.asked {
+            Some(asked) if should_show(false, true, heard) => format!("{asked} — {heard}"),
+            Some(asked) => asked.clone(),
+            None => heard.to_string(),
         };
         if self.shown && !question.trim().is_empty() && !self.answer.trim().is_empty() {
             out.push(Out::Done {
@@ -133,16 +137,22 @@ impl Turns {
     }
 
     pub fn generation_complete(&mut self) -> Vec<Out> {
+        // Un turno mudo no tiene texto que cerrar: lo resuelve `turn_complete`.
+        if self.answer.is_empty() {
+            return Vec::new();
+        }
         self.closing = true;
         self.finish()
     }
 
     /// El servidor cortó la respuesta porque entró otra pregunta: se guarda lo respondido hasta aquí.
     pub fn interrupted(&mut self) -> Vec<Out> {
+        // El `turnComplete` que sigue es el del turno cortado: aunque aún no hubiera texto, no debe
+        // borrar lo oído ni lo pedido.
+        self.closing = true;
         if self.answer.is_empty() {
             return Vec::new();
         }
-        self.closing = true;
         self.finish()
     }
 
@@ -294,6 +304,64 @@ mod tests {
         assert_eq!(
             done(&t.generation_complete()),
             Some(("¿Qué es un puntero?", "Es un dato."))
+        );
+    }
+
+    #[test]
+    fn turning_auto_off_does_not_cut_the_answer_being_written() {
+        let mut t = Turns::default();
+        t.input("pregunta larga");
+        t.output("primera parte, ", true);
+        assert!(matches!(
+            &t.output("y el resto", false)[..],
+            [Out::Show { text, .. }] if text == "primera parte, y el resto"
+        ));
+    }
+
+    #[test]
+    fn a_cut_before_the_first_word_keeps_what_was_heard_and_asked() {
+        // Seguía hablando cuando el modelo ya había empezado, aún sin texto.
+        let mut t = Turns::default();
+        t.input("¿Qué es un puntero?");
+        t.interrupted();
+        t.turn_complete();
+        assert!(matches!(t.output("Es…", true)[..], [Out::Show { .. }]));
+        // Dos botones seguidos, antes de la primera palabra del primero.
+        let mut t = Turns::default();
+        t.request("Resumir".into());
+        t.request("Explicar".into());
+        t.interrupted();
+        t.turn_complete();
+        assert!(matches!(t.output("x", false)[..], [Out::Show { .. }]));
+    }
+
+    #[test]
+    fn a_silent_turn_that_reports_generation_complete_keeps_the_pending_request() {
+        let mut t = Turns::default();
+        t.input("un momento");
+        t.request("Resumir".into());
+        t.generation_complete(); // el modelo calla ante la frase
+        t.turn_complete();
+        assert!(matches!(t.output("x", false)[..], [Out::Show { .. }]));
+    }
+
+    #[test]
+    fn history_keeps_what_was_asked_and_adds_what_was_heard_only_if_it_is_speech() {
+        let mut t = Turns::default();
+        t.input("eh"); // ruido transcrito que ningún turno cerró
+        t.request("¿Cuánto es 2+2?".into());
+        t.output("4", false);
+        assert_eq!(
+            done(&t.generation_complete()),
+            Some(("¿Cuánto es 2+2?", "4"))
+        );
+        t.turn_complete();
+        t.input("la capital de Perú");
+        t.request("Resumir".into());
+        t.output("Lima", false);
+        assert_eq!(
+            done(&t.generation_complete()),
+            Some(("Resumir — la capital de Perú", "Lima"))
         );
     }
 

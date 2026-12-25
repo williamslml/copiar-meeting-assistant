@@ -46,6 +46,15 @@ pub fn all(list: &[CustomProfile], lang: Lang) -> Vec<(String, String)> {
     out
 }
 
+/// La selección guardada, o el primer perfil incluido si apunta a uno propio que ya no existe.
+pub fn selection(list: &[CustomProfile], key: &str) -> String {
+    if key.starts_with("custom-") && find(list, key).is_none() {
+        prompts::PROFILES[0].key.to_string()
+    } else {
+        key.to_string()
+    }
+}
+
 /// Nombre de un perfil por su clave. Si era propio y ya se borró, devuelve "Sesión".
 pub fn label(list: &[CustomProfile], key: &str, lang: Lang) -> String {
     if key.starts_with("custom-") {
@@ -76,16 +85,19 @@ pub fn validate(
     editing: Option<&str>,
     name: &str,
     instructions: &str,
-    lang: Lang,
+    _lang: Lang,
 ) -> Result<(), &'static str> {
     let name = name.trim();
     if name.is_empty() || instructions.trim().is_empty() {
         return Err("Write a name and the instructions.");
     }
     let lower = name.to_lowercase();
-    let taken_builtin = prompts::PROFILES
-        .iter()
-        .any(|p| lang.tr(p.label).to_lowercase() == lower || p.label.to_lowercase() == lower);
+    // En los dos idiomas: al cambiar el de la interfaz no deben quedar dos perfiles iguales.
+    let taken_builtin = prompts::PROFILES.iter().any(|p| {
+        [p.label, Lang::Es.tr(p.label)]
+            .iter()
+            .any(|label| label.to_lowercase() == lower)
+    });
     let taken_custom = list
         .iter()
         .any(|p| Some(p.id.as_str()) != editing && p.name.to_lowercase() == lower);
@@ -135,6 +147,12 @@ mod tests {
     }
 
     #[test]
+    fn a_built_in_name_is_taken_in_both_languages() {
+        assert!(validate(&[], None, "entrevista", "x", Lang::En).is_err());
+        assert!(validate(&[], None, "Interview", "x", Lang::Es).is_err());
+    }
+
+    #[test]
     fn validation_rejects_empty_and_repeated_names() {
         let list = sample();
         assert!(validate(&list, None, "  ", "x", Lang::Es).is_err());
@@ -142,5 +160,12 @@ mod tests {
         assert!(validate(&list, None, "soporte", "x", Lang::Es).is_err());
         assert!(validate(&list, None, "Entrevista", "x", Lang::Es).is_err());
         assert!(validate(&list, Some("1"), "Soporte", "x", Lang::Es).is_ok());
+    }
+
+    #[test]
+    fn a_selection_left_without_its_profile_goes_back_to_an_included_one() {
+        assert_eq!(selection(&sample(), "custom-1"), "custom-1");
+        assert_eq!(selection(&sample(), "custom-9"), "interview");
+        assert_eq!(selection(&sample(), "sales"), "sales");
     }
 }

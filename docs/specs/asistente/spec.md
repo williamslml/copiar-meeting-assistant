@@ -8,6 +8,7 @@ Cómo se comporta la aplicación hoy.
 
 ## Conexión
 
+- **Varias claves:** hasta 5, una por cuenta, con cambio automático al agotarse la cuota. Ver [varias claves](../claves-multiples/spec.md).
 - **Modelos:** tras probar la conexión, la app prueba cada modelo en vivo con la misma conexión de una sesión (instrucción, razonamiento, imagen y audio hablado) y recomienda el que oye, acierta más y responde antes. Solo se prueban los modelos nuevos; los resultados se guardan en `model-tests.json`. Cada prueba consume peticiones de tu cuota.
 - **Ahorrar cuota** (activado por defecto, en *Configuración → Respuestas*): la memoria de la conversación se recorta al llegar a unos 16.000 tokens, las instrucciones van sin ejemplos, al reconectar se reenvían 6 turnos y en modo *Auto* la pantalla solo se vuelve a enviar cuando se habla de ella.
 - **Tono Humano:** además de sonar natural, escribe operaciones y símbolos como se dicen en voz alta.
@@ -28,7 +29,7 @@ Siempre se responde con **lo que se oye**; la pantalla se añade solo cuando ayu
 El botón **Pantalla** (o *Configuración → Respuestas → Contexto de pantalla*) decide cuándo se usa la pantalla:
 
 - **Auto:** un primer fotograma al empezar, otro cuando la pantalla cambia de forma notable (diapositiva, código, documento) y otro cuando lo que se oye hace referencia a algo visible ("mira esto", "como ves en la diapositiva"). En los mensajes y botones rápidos solo se adjunta si hay una referencia visible.
-- **Siempre:** fotogramas más frecuentes mientras haya cambios.
+- **Siempre:** fotogramas más frecuentes mientras haya cambios y, como en *Auto*, otro cuando se habla de la pantalla.
 - **Nunca:** solo audio. El botón *Capturar* sigue funcionando cuando lo pulsas.
 
 Si la sesión en vivo se cae, las peticiones siguen respondiéndose por HTTP con la transcripción reciente (y la captura si hace falta).

@@ -15,7 +15,10 @@ Cómo es y cómo se comporta la interfaz para quien la usa. Manda sobre el crite
 | `elevated` | `bg` con 7 % de `text` | Tarjetas y controles |
 | `hover` | `bg` con 12 % de `text` | Cursor encima |
 | `secondary` | `text` con 35 % de `bg` | Texto secundario |
-| `muted` | `text` con 60 % de `bg` | Texto apagado |
+| `muted` | `text` con 42 % de `bg` (oscuro) o 36 % (claro) | Texto apagado |
+| `red` | `#f87171` oscuro, `#b91c1c` claro | Errores y borrados |
+| `green` | `#22c55e` oscuro, `#166534` claro | Conectado y en marcha |
+| `amber` | `#f59e0b` oscuro, `#92400e` claro | Avisos |
 
 ## Componentes
 

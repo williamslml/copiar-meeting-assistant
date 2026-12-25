@@ -73,6 +73,26 @@ pub enum Ev {
     FrameSent,
     ReconnectFailed(String),
     Shortcut(Action),
+    /// La cuota de una clave se agotó y la sesión sigue con la clave de ese nombre.
+    KeySwitched(String),
+    /// Resultado de probar una clave de repuesto.
+    KeyTested {
+        key: String,
+        error: Option<String>,
+    },
+    /// Historial ya leído. `request` descarta una lectura que ya no interesa.
+    Sessions {
+        request: u64,
+        found: Vec<crate::store::Session>,
+    },
+    /// "Salir" en la bandeja: se guarda lo que quede a medias y se cierra.
+    Quit,
+    /// Archivos adjuntos ya leídos. `erased` descarta los que se pidieron antes de borrar todo.
+    Attachments {
+        erased: u64,
+        found: Vec<crate::attachments::Attachment>,
+        errors: String,
+    },
 }
 
 #[derive(Clone)]
@@ -104,12 +124,14 @@ impl Emitter {
             ..self.clone()
         }
     }
-    pub fn emit(&self, ev: Ev) {
-        if self
-            .scope
+    /// ¿Sigue abierta su sesión? Se pregunta antes de capturar o enviar algo en su nombre.
+    pub fn is_current(&self) -> bool {
+        self.scope
             .as_ref()
-            .is_some_and(|(current, number)| current.load(Ordering::SeqCst) != *number)
-        {
+            .is_none_or(|(current, number)| current.load(Ordering::SeqCst) == *number)
+    }
+    pub fn emit(&self, ev: Ev) {
+        if !self.is_current() {
             return;
         }
         let _ = self.tx.send(ev);
@@ -192,7 +214,12 @@ mod tests {
         let current = Arc::new(AtomicU64::new(1));
         let em = Emitter::new(tx, egui::Context::default()).for_session(current.clone(), 1);
         em.status("a");
+        assert!(em.is_current());
         current.store(2, Ordering::SeqCst);
+        assert!(
+            !em.is_current(),
+            "ya no se debe capturar ni enviar en su nombre"
+        );
         em.status("tarde");
         assert_eq!(rx.try_iter().count(), 1);
     }

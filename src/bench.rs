@@ -9,6 +9,7 @@ use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -107,7 +108,7 @@ pub fn pending(evals: &[Eval], available: &[String]) -> Vec<String> {
 
 pub fn load() -> Vec<Eval> {
     let mut evals: Vec<Eval> = store::read_json(FILE);
-    evals.retain(|e| !is_transient(&e.error)); // un fallo pasajero no descarta un modelo para siempre
+    evals.retain(|e| !inconclusive(&e.error)); // un fallo pasajero no descarta un modelo para siempre
     evals
 }
 
@@ -121,6 +122,42 @@ pub fn save(evals: &[Eval]) {
 /// Fallos pasajeros (cuota, red): no dicen nada del modelo y no se guardan.
 pub fn is_transient(error: &str) -> bool {
     gemini::is_transient(error)
+}
+
+/// Marca de un modelo que no está en una cuenta de repuesto (en minúsculas, como se compara).
+const NOT_IN_SPARE_KEY: &str = "sin este modelo la clave de repuesto";
+
+/// Resultados que no dicen nada del modelo: no se guardan y se vuelve a probar.
+pub fn inconclusive(error: &str) -> bool {
+    let e = error.to_lowercase();
+    // La clave, un fallo interno o un cierre sin motivo hablan de la cuenta o del servicio.
+    is_transient(&e)
+        || is_key_error(&e)
+        || [
+            "permission",
+            "internal",
+            "cerró la conexión",
+            NOT_IN_SPARE_KEY,
+        ]
+        .iter()
+        .any(|w| e.contains(w))
+}
+
+fn is_key_error(error: &str) -> bool {
+    let e = error.to_lowercase();
+    [
+        "api key",
+        "api_key",
+        "unauthenticated",
+        "invalid uri character",
+    ]
+    .iter()
+    .any(|w| e.contains(w))
+}
+
+/// ¿Fallaría igual con los demás modelos? Entonces no se empiezan más pruebas.
+pub fn stops_batch(error: &str) -> bool {
+    gemini::stops_model_tests(error) || is_key_error(error)
 }
 
 fn normalize(text: &str) -> String {
@@ -197,10 +234,11 @@ async fn next_json(ws: &mut Ws, deadline: tokio::time::Instant) -> Result<Value,
             Some(Ok(Message::Text(t))) => t.to_string(),
             Some(Ok(Message::Binary(b))) => String::from_utf8_lossy(&b).to_string(),
             Some(Ok(Message::Close(frame))) => {
-                return Err(frame.map_or_else(
-                    || "el servidor cerró la conexión".into(),
-                    |f| f.reason.to_string(),
-                ))
+                // Sin motivo no dice nada del modelo: se cuenta como un corte.
+                return Err(frame
+                    .map(|f| f.reason.to_string())
+                    .filter(|reason| !reason.is_empty())
+                    .unwrap_or_else(|| "el servidor cerró la conexión".into()));
             }
             Some(Ok(_)) => continue,
         };
@@ -266,6 +304,38 @@ async fn collect(ws: &mut Ws, started: Instant, timeout: Duration) -> Result<Rep
     }
 }
 
+/// Prueba un modelo y, si la clave en uso se quedó sin cuota, lo repite con la siguiente.
+/// `current` es la clave en uso, compartida por las pruebas que van a la vez.
+pub async fn probe_any(
+    base: &str,
+    keys: &[String],
+    current: &AtomicUsize,
+    model: &str,
+    t: &Timeouts,
+) -> Eval {
+    loop {
+        let used = current.load(Ordering::SeqCst);
+        let result = probe(base, &keys[used], model, t).await;
+        // También se salta una clave de repuesto que Google no acepta o que no tiene este modelo.
+        let e = result.error.to_lowercase();
+        let missing = used > 0 && (e.contains("is not found") || e.contains("is not supported"));
+        let next = gemini::is_quota_error(&e) || missing || (used > 0 && is_key_error(&e));
+        if used + 1 < keys.len() && next {
+            // Si otra prueba ya cambió de clave, no se salta una más.
+            let _ = current.compare_exchange(used, used + 1, Ordering::SeqCst, Ordering::SeqCst);
+            continue;
+        }
+        if missing {
+            // Es cosa de la cuenta de repuesto, no del modelo: no se guarda como veredicto.
+            return Eval {
+                error: format!("{NOT_IN_SPARE_KEY}: {}", result.error),
+                ..result
+            };
+        }
+        return result;
+    }
+}
+
 /// Prueba un modelo. `base` es la raíz del servicio (Google, o un servidor simulado en los tests).
 pub async fn probe(base: &str, api_key: &str, model: &str, t: &Timeouts) -> Eval {
     let mut eval = Eval {
@@ -275,11 +345,13 @@ pub async fn probe(base: &str, api_key: &str, model: &str, t: &Timeouts) -> Eval
         ..Default::default()
     };
     if let Err(e) = run(base, api_key, model, t, &mut eval).await {
-        eval.error = if api_key.is_empty() {
-            e
-        } else {
-            e.replace(api_key, "***")
-        };
+        eval.error = e;
+    }
+    // La clave no puede acabar en model-tests.json, venga en el error o en una respuesta.
+    if !api_key.is_empty() {
+        for text in std::iter::once(&mut eval.error).chain(&mut eval.replies) {
+            *text = text.replace(api_key, "***");
+        }
     }
     eval
 }
@@ -305,6 +377,8 @@ async fn run(
         google_search: false,
         silence_ms: 800,
         saving: true,
+        response_timeout: gemini::RESPONSE_TIMEOUT,
+        spares: Vec::new(),
     };
     send(&mut ws, gemini::setup_message(&params)).await?;
     let deadline = tokio::time::Instant::now() + t.setup;
@@ -374,7 +448,7 @@ async fn run(
                 last_error = e;
                 // Si ni las dos primeras preguntas obtienen respuesta, el modelo no sirve: no se sigue esperando.
                 let unresponsive = !eval.compatible && index >= 1;
-                if unresponsive || last_error.contains("cerró") || is_transient(&last_error) {
+                if unresponsive || inconclusive(&last_error) {
                     break;
                 }
             }
@@ -383,7 +457,7 @@ async fn run(
     latencies.sort_unstable();
     eval.latency_ms = latencies.get(latencies.len() / 2).copied().unwrap_or(0);
     let _ = ws.close(None).await;
-    if !eval.compatible || is_transient(&last_error) {
+    if !eval.compatible || inconclusive(&last_error) {
         return Err(last_error);
     }
     Ok(())
@@ -401,70 +475,106 @@ mod tests {
         DeafAndWrong,
         RejectsSetup,
         NoQuota,
+        BadKey,
+        NoModel,
+        SilentClose,
+        KeyRevoked,
     }
 
     async fn server(kind: Fake) -> String {
+        server_seq(vec![kind]).await
+    }
+
+    /// Una conexión por cada elemento, en orden.
+    async fn server_seq(kinds: Vec<Fake>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("ws://{}", listener.local_addr().unwrap());
         tokio::spawn(async move {
-            let (tcp, _) = listener.accept().await.unwrap();
-            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
-            let mut image = false;
-            let mut audio = false;
-            while let Some(Ok(msg)) = ws.next().await {
-                let Ok(text) = msg.into_text() else { continue };
-                let Ok(v) = serde_json::from_str::<Value>(&text) else {
-                    continue;
-                };
-                if v.get("setup").is_some() {
-                    let answer = match kind {
-                        Fake::RejectsSetup => {
-                            json!({ "error": { "message": "model does not support audio output" } })
-                        }
-                        Fake::NoQuota => {
-                            json!({ "error": { "message": "RESOURCE_EXHAUSTED: quota" } })
-                        }
-                        _ => json!({ "setupComplete": {} }),
+            for kind in kinds {
+                let (tcp, _) = listener.accept().await.unwrap();
+                let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+                let mut image = false;
+                let mut audio = false;
+                while let Some(Ok(msg)) = ws.next().await {
+                    let Ok(text) = msg.into_text() else { continue };
+                    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+                        continue;
                     };
-                    let _ = ws.send(Message::text(answer.to_string())).await;
-                    continue;
-                }
-                let input = &v["realtimeInput"];
-                image |= input.get("video").is_some();
-                audio |= input.get("audio").is_some();
-                let said = if let Some(q) = input.get("text").and_then(Value::as_str) {
-                    Some(match () {
-                        _ if kind == Fake::DeafAndWrong => "no lo sé",
-                        _ if q.contains("17 + 26") => "43",
-                        _ if q.contains("reunión") => "Viernes.",
-                        _ if image => "Rojo",
-                        _ => "no veo nada",
-                    })
-                } else if input.get("audioStreamEnd").is_some() {
-                    assert!(audio, "el audio llega antes de cerrar el turno");
-                    Some(if kind == Fake::DeafAndWrong {
-                        "¿Perdón?"
+                    if v.get("setup").is_some() {
+                        if kind == Fake::SilentClose {
+                            // Cierra con código pero sin motivo.
+                            let frame = tokio_tungstenite::tungstenite::protocol::CloseFrame {
+                                code: 1000u16.into(),
+                                reason: "".into(),
+                            };
+                            let _ = ws.close(Some(frame)).await;
+                            continue;
+                        }
+                        let answer = match kind {
+                            Fake::RejectsSetup => {
+                                json!({ "error": { "message": "model does not support audio output" } })
+                            }
+                            Fake::NoModel => {
+                                json!({ "error": { "message": "models/m is not found for API version v1" } })
+                            }
+                            Fake::BadKey => {
+                                json!({ "error": { "message": "API key not valid" } })
+                            }
+                            Fake::NoQuota => {
+                                json!({ "error": { "message": "RESOURCE_EXHAUSTED: quota" } })
+                            }
+                            _ => json!({ "setupComplete": {} }),
+                        };
+                        let _ = ws.send(Message::text(answer.to_string())).await;
+                        continue;
+                    }
+                    let input = &v["realtimeInput"];
+                    if kind == Fake::KeyRevoked
+                        && input["text"]
+                            .as_str()
+                            .is_some_and(|q| q.contains("reunión"))
+                    {
+                        let error =
+                            json!({ "error": { "message": "API key CLAVE-SECRETA not valid" } });
+                        let _ = ws.send(Message::text(error.to_string())).await;
+                        continue;
+                    }
+                    image |= input.get("video").is_some();
+                    audio |= input.get("audio").is_some();
+                    let said = if let Some(q) = input.get("text").and_then(Value::as_str) {
+                        Some(match () {
+                            _ if kind == Fake::DeafAndWrong => "no lo sé",
+                            _ if q.contains("17 + 26") => "43",
+                            _ if q.contains("reunión") => "Viernes.",
+                            _ if image => "Rojo",
+                            _ => "no veo nada",
+                        })
+                    } else if input.get("audioStreamEnd").is_some() {
+                        assert!(audio, "el audio llega antes de cerrar el turno");
+                        Some(if kind == Fake::DeafAndWrong {
+                            "¿Perdón?"
+                        } else {
+                            "Son cuarenta y dos."
+                        })
                     } else {
-                        "Son cuarenta y dos."
-                    })
-                } else {
-                    None
-                };
-                let Some(said) = said else { continue };
-                if audio && kind == Fake::Good && input.get("audioStreamEnd").is_some() {
-                    let _ = ws.send(Message::text(json!({ "serverContent": { "inputTranscription": { "text": "cuánto es doce más treinta" } } }).to_string())).await;
+                        None
+                    };
+                    let Some(said) = said else { continue };
+                    if audio && kind == Fake::Good && input.get("audioStreamEnd").is_some() {
+                        let _ = ws.send(Message::text(json!({ "serverContent": { "inputTranscription": { "text": "cuánto es doce más treinta" } } }).to_string())).await;
+                    }
+                    let _ = ws
+                        .send(Message::text(
+                            json!({ "serverContent": { "outputTranscription": { "text": said } } })
+                                .to_string(),
+                        ))
+                        .await;
+                    let _ = ws
+                        .send(Message::text(
+                            json!({ "serverContent": { "turnComplete": true } }).to_string(),
+                        ))
+                        .await;
                 }
-                let _ = ws
-                    .send(Message::text(
-                        json!({ "serverContent": { "outputTranscription": { "text": said } } })
-                            .to_string(),
-                    ))
-                    .await;
-                let _ = ws
-                    .send(Message::text(
-                        json!({ "serverContent": { "turnComplete": true } }).to_string(),
-                    ))
-                    .await;
             }
         });
         base
@@ -476,6 +586,45 @@ mod tests {
             answer: Duration::from_secs(5),
             chunk_pace: Duration::from_millis(1),
         }
+    }
+
+    #[tokio::test]
+    async fn a_model_test_without_quota_is_repeated_with_the_next_key() {
+        let base = server_seq(vec![Fake::NoQuota, Fake::Good]).await;
+        let keys = ["a".to_string(), "b".to_string()];
+        let current = AtomicUsize::new(0);
+        let eval = probe_any(&base, &keys, &current, "m", &fast()).await;
+        assert!(eval.compatible, "{}", eval.error);
+        assert_eq!(current.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_rejected_spare_key_is_skipped_by_the_model_tests() {
+        let base = server_seq(vec![Fake::NoQuota, Fake::BadKey, Fake::Good]).await;
+        let keys = ["a".to_string(), "b".to_string(), "c".to_string()];
+        let current = AtomicUsize::new(0);
+        let eval = probe_any(&base, &keys, &current, "m", &fast()).await;
+        assert!(eval.compatible, "{}", eval.error);
+        assert_eq!(current.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_spare_key_without_the_model_does_not_discard_it() {
+        let keys = ["a".to_string(), "b".to_string(), "c".to_string()];
+        let base = server_seq(vec![Fake::NoQuota, Fake::NoModel, Fake::Good]).await;
+        let eval = probe_any(&base, &keys, &AtomicUsize::new(0), "m", &fast()).await;
+        assert!(eval.compatible, "{}", eval.error);
+
+        let base = server_seq(vec![Fake::NoQuota, Fake::NoModel]).await;
+        let eval = probe_any(&base, &keys[..2], &AtomicUsize::new(0), "m", &fast()).await;
+        assert!(inconclusive(&eval.error), "{}", eval.error);
+    }
+
+    #[tokio::test]
+    async fn a_close_without_a_reason_does_not_discard_the_model() {
+        let base = server(Fake::SilentClose).await;
+        let eval = probe(&base, "k", "m", &fast()).await;
+        assert!(inconclusive(&eval.error), "{:?}", eval.error);
     }
 
     #[tokio::test]
@@ -507,6 +656,53 @@ mod tests {
         let e = probe(&server(Fake::NoQuota).await, "CLAVE-SECRETA", "x", &fast()).await;
         assert!(is_transient(&e.error), "{e:?}");
         assert!(!e.error.contains("CLAVE-SECRETA"));
+    }
+
+    #[tokio::test]
+    async fn a_key_revoked_halfway_says_nothing_about_the_model() {
+        let e = probe(&server(Fake::KeyRevoked).await, "zz", "x", &fast()).await;
+        assert!(inconclusive(&e.error) && stops_batch(&e.error), "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn the_key_never_reaches_the_saved_results() {
+        let e = probe(
+            &server(Fake::KeyRevoked).await,
+            "CLAVE-SECRETA",
+            "x",
+            &fast(),
+        )
+        .await;
+        assert!(
+            !serde_json::to_string(&e).unwrap().contains("CLAVE-SECRETA"),
+            "{e:?}"
+        );
+    }
+
+    #[test]
+    fn a_key_that_cannot_go_in_an_address_counts_as_a_bad_key() {
+        let error = "HTTP format error: invalid uri character";
+        assert!(inconclusive(error) && stops_batch(error));
+        assert_eq!(
+            crate::gemini::error_advice(error),
+            "The key was rejected. Check it in Connection."
+        );
+    }
+
+    #[test]
+    fn only_the_models_own_failures_are_verdicts() {
+        for error in [
+            "API key not valid. Please pass a valid API key.",
+            "Internal error encountered.",
+            "el servidor cerró la conexión",
+            "Permission denied on resource",
+            "429 Too Many Requests",
+        ] {
+            assert!(inconclusive(error), "{error}");
+        }
+        assert!(!inconclusive("model does not support audio output"));
+        assert!(!stops_batch("Permission denied on resource"));
+        assert!(!stops_batch("Internal error encountered."));
     }
 
     fn eval(model: &str, correct: u32, hears: bool, latency_ms: u32) -> Eval {

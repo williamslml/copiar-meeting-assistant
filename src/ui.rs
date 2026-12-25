@@ -13,7 +13,7 @@ pub const ICON_WARN: &str = "\u{E7BA}";
 pub const ICON_AI: &str = "\u{E82F}";
 pub const ICON_HISTORY: &str = "\u{E81C}";
 pub const ICON_SETTINGS: &str = "\u{E713}";
-pub const ICON_HELP: &str = "\u{E897}";
+pub const ICON_KEYBOARD: &str = "\u{E765}";
 pub const ICON_MINIMIZE: &str = "\u{E921}";
 pub const ICON_CLOSE: &str = "\u{E8BB}";
 pub const ICON_BACK: &str = "\u{E72B}";
@@ -23,6 +23,7 @@ pub const ICON_SEND: &str = "\u{E724}";
 pub const ICON_CAMERA: &str = "\u{E722}";
 pub const ICON_PLAY: &str = "\u{E768}";
 pub const ICON_DELETE: &str = "\u{E74D}";
+pub const ICON_UP: &str = "\u{E74A}";
 pub const ICON_PROFILE: &str = "\u{E77B}";
 pub const ICON_EDIT: &str = "\u{E70F}";
 pub const ICON_VIEW: &str = "\u{E7B3}";
@@ -109,6 +110,8 @@ pub fn style(ctx: &egui::Context, p: &Palette) {
         style.spacing.interact_size.y = 34.0;
         style.spacing.text_edit_width = 280.0;
         style.spacing.combo_width = 240.0;
+        // La barra se ve sin pasar el cursor: avisa de que la pantalla sigue hacia abajo.
+        style.spacing.scroll.dormant_handle_opacity = 0.5;
         let r = CornerRadius::same(8);
         for w in [
             &mut style.visuals.widgets.noninteractive,
@@ -136,6 +139,22 @@ pub fn style(ctx: &egui::Context, p: &Palette) {
             color: Color32::from_black_alpha(90),
         };
     });
+}
+
+/// Aro alrededor del control que tiene el foco del teclado: los pintados a mano no traen ninguno.
+pub fn focus_ring(ui: &egui::Ui, p: &Palette, resp: &egui::Response, rect: Rect, rounding: f32) {
+    // Al llegar con Tab a un control fuera de la vista, la página se desplaza hasta él.
+    if resp.gained_focus() {
+        resp.scroll_to_me(None);
+    }
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            rounding + 2.0,
+            Stroke::new(2.0, p.accent),
+            StrokeKind::Outside,
+        );
+    }
 }
 
 pub fn card<R>(ui: &mut egui::Ui, p: &Palette, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
@@ -213,6 +232,7 @@ pub fn toggle(ui: &mut egui::Ui, p: &Palette, on: &mut bool) -> egui::Response {
     let knob_color = if *on { p.bg } else { p.secondary };
     ui.painter()
         .circle_filled(egui::Pos2::new(knob_x, rect.center().y), 12.0, knob_color);
+    focus_ring(ui, p, &resp, rect, 17.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -267,7 +287,10 @@ pub fn segmented<T: PartialEq + Copy>(
                         .stroke(Stroke::NONE)
                         .corner_radius(7.0)
                         .min_size(Vec2::new(btn_w, 26.0));
-                    if ui.add(btn).clicked() && !selected {
+                    let resp = ui.add(btn);
+                    // Con relleno y borde propios, egui no deja ver cuál tiene el foco.
+                    focus_ring(ui, p, &resp, resp.rect, 7.0);
+                    if resp.clicked() && !selected {
                         *current = *value;
                         changed = true;
                     }
@@ -353,6 +376,7 @@ pub fn button(
             fg,
         );
     }
+    focus_ring(ui, p, &resp, rect, 10.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -377,6 +401,7 @@ pub fn icon_button(
         icon_font(size * 0.46),
         color,
     );
+    focus_ring(ui, p, &resp, rect, 8.0);
     if enabled {
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -474,6 +499,7 @@ pub fn combo_tagged(
         .rect_filled(rect, 8.0, if resp.hovered() { p.hover } else { p.bg });
     ui.painter()
         .rect_stroke(rect, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    focus_ring(ui, p, &resp, rect, 8.0);
     // La etiqueta acompaña al valor elegido solo si ese valor es el etiquetado.
     let chosen_tag = tag
         .filter(|(i, _)| options.get(*i).is_some_and(|o| o.0))
@@ -500,30 +526,36 @@ pub fn combo_tagged(
         .width(width)
         .show(|ui| {
             ui.set_min_width(width - 12.0);
-            for (i, (is_sel, label)) in options.iter().enumerate() {
-                // Se pinta a mano para que el texto quede centrado.
-                let (r, item) =
-                    ui.allocate_exact_size(Vec2::new(width - 12.0, 32.0), Sense::click());
-                if *is_sel || item.hovered() {
-                    ui.painter().rect_filled(r, 6.0, p.hover);
-                }
-                paint_option(
-                    ui,
-                    p,
-                    r.center(),
-                    label,
-                    tag.filter(|t| t.0 == i).map(|t| t.1),
-                    if *is_sel { p.text } else { p.secondary },
-                    width - 20.0,
-                );
-                if item
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    chosen = Some(i);
-                    ui.close();
-                }
-            }
+            // Con muchas opciones se desplaza en vez de salirse de la ventana.
+            let max_height = (ui.ctx().content_rect().height() - 32.0).max(64.0);
+            egui::ScrollArea::vertical()
+                .max_height(max_height)
+                .show(ui, |ui| {
+                    for (i, (is_sel, label)) in options.iter().enumerate() {
+                        // Se pinta a mano para que el texto quede centrado.
+                        let (r, item) =
+                            ui.allocate_exact_size(Vec2::new(width - 12.0, 32.0), Sense::click());
+                        if *is_sel || item.hovered() || item.has_focus() {
+                            ui.painter().rect_filled(r, 6.0, p.hover);
+                        }
+                        paint_option(
+                            ui,
+                            p,
+                            r.center(),
+                            label,
+                            tag.filter(|t| t.0 == i).map(|t| t.1),
+                            if *is_sel { p.text } else { p.secondary },
+                            width - 20.0,
+                        );
+                        if item
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            chosen = Some(i);
+                            ui.close();
+                        }
+                    }
+                });
         });
     chosen
 }
@@ -557,45 +589,6 @@ pub fn select<T: PartialEq + Copy>(
         }
         None => false,
     }
-}
-
-/// Etiqueta de estado con punto de color (p. ej. "Conectado").
-pub fn status_pill(ui: &mut egui::Ui, p: &Palette, text: &str, color: Color32) {
-    let font = FontId::proportional(12.0);
-    let w = ui
-        .painter()
-        .layout_no_wrap(text.to_string(), font.clone(), color)
-        .size()
-        .x
-        + 30.0;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 24.0), Sense::hover());
-    ui.painter().rect_filled(
-        rect,
-        12.0,
-        Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 28),
-    );
-    ui.painter().rect_stroke(
-        rect,
-        12.0,
-        Stroke::new(
-            1.0,
-            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 70),
-        ),
-        StrokeKind::Inside,
-    );
-    ui.painter().circle_filled(
-        egui::Pos2::new(rect.min.x + 12.0, rect.center().y),
-        3.5,
-        color,
-    );
-    ui.painter().text(
-        egui::Pos2::new(rect.min.x + 22.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        text,
-        font,
-        color,
-    );
-    let _ = p;
 }
 
 /// Área con scroll que llega hasta el borde derecho de la ventana (la barra queda al ras);
@@ -649,5 +642,143 @@ pub fn icon_primary_button(
         icon_font(16.0),
         p.bg,
     );
+    focus_ring(ui, p, &resp, rect, 10.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_with_more_content_shows_it_without_hovering() {
+        let ctx = egui::Context::default();
+        style(&ctx, &crate::theme::palette("dark"));
+        let scroll = ctx.global_style().spacing.scroll;
+        assert!(scroll.dormant_handle_opacity >= 0.4);
+    }
+
+    /// Un fotograma sin ventana: las texturas no tienen dónde cargarse.
+    fn run(
+        ctx: &egui::Context,
+        input: egui::RawInput,
+        add: impl FnMut(&mut egui::Ui),
+    ) -> egui::FullOutput {
+        let mut output = ctx.run_ui(input, add);
+        output.textures_delta.clear();
+        output
+    }
+
+    /// Interfaz sin ventana: las fuentes de la app y una pantalla del tamaño pedido.
+    fn headless(size: Vec2) -> (egui::Context, egui::RawInput, Palette) {
+        let ctx = egui::Context::default();
+        setup(&ctx);
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        run(&ctx, input.clone(), |_| {});
+        (ctx, input, crate::theme::palette("dark"))
+    }
+
+    /// ¿Se ha pintado un aro de foco (trazo de 2 puntos, sin relleno)?
+    fn has_ring(shape: &egui::Shape) -> bool {
+        match shape {
+            egui::Shape::Rect(r) => r.stroke.width == 2.0 && r.fill == Color32::TRANSPARENT,
+            egui::Shape::Vec(list) => list.iter().any(has_ring),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn tab_scrolls_the_page_to_the_focused_control() {
+        let (ctx, input, p) = headless(Vec2::new(200.0, 100.0));
+        let mut control = Rect::NOTHING;
+        let mut tab = input.clone();
+        tab.events.push(egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        // El desplazamiento es animado: se dejan pasar fotogramas.
+        for frame in std::iter::once(tab).chain(std::iter::repeat_n(input, 60)) {
+            run(&ctx, frame, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.add_space(400.0);
+                    control = icon_button(ui, &p, ICON_CLOSE, 28.0, true).rect;
+                });
+            });
+        }
+        assert!(control.bottom() <= 100.0, "{control:?}");
+    }
+
+    #[test]
+    fn hand_painted_controls_show_the_keyboard_focus() {
+        type Widget = fn(&mut egui::Ui, &Palette) -> egui::Response;
+        let widgets: [(&str, Widget); 6] = [
+            ("segmented", |ui, p| {
+                segmented(ui, p, &mut 1, &[(1, "a"), (2, "b")]);
+                ui.response()
+            }),
+            ("button", |ui, p| button(ui, p, None, "Probar", false, None)),
+            ("toggle", |ui, p| toggle(ui, p, &mut true)),
+            ("icon", |ui, p| icon_button(ui, p, ICON_CLOSE, 28.0, true)),
+            ("primary", |ui, p| {
+                icon_primary_button(ui, p, ICON_SEND, 40.0)
+            }),
+            ("combo", |ui, p| {
+                combo(ui, p, "salt", "a", 120.0, &[(true, "a".into())]);
+                ui.response()
+            }),
+        ];
+        for (name, widget) in widgets {
+            let (ctx, input, p) = headless(Vec2::new(560.0, 420.0));
+            let without = run(&ctx, input.clone(), |ui| {
+                widget(ui, &p);
+            });
+            assert!(!without.shapes.iter().any(|s| has_ring(&s.shape)), "{name}");
+            // El primer Tab lleva el foco al primer control.
+            let mut press = input.clone();
+            press.events.push(egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            run(&ctx, press, |ui| {
+                widget(ui, &p);
+            });
+            let focused = run(&ctx, input.clone(), |ui| {
+                widget(ui, &p);
+            });
+            assert!(focused.shapes.iter().any(|s| has_ring(&s.shape)), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_long_dropdown_stays_inside_the_window() {
+        let (ctx, input, p) = headless(Vec2::new(560.0, 420.0));
+        let options: Vec<(bool, String)> =
+            (0..100).map(|i| (i == 0, format!("Perfil {i}"))).collect();
+        let mut popup = egui::Id::NULL;
+        let mut frame = || {
+            run(&ctx, input.clone(), |ui| {
+                popup = ui.make_persistent_id("profiles");
+                combo(ui, &p, "profiles", "Perfil 0", 200.0, &options);
+            });
+            popup
+        };
+        let id = frame();
+        egui::Popup::open_id(&ctx, id);
+        for _ in 0..3 {
+            frame();
+        }
+        let area = ctx
+            .memory(|m| m.area_rect(id))
+            .expect("el menú está abierto");
+        assert!(area.min.y >= 0.0 && area.max.y <= 420.0, "{area:?}");
+    }
 }

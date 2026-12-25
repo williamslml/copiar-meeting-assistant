@@ -22,6 +22,6 @@ Cómo se eligen y se actualizan, con las de seguridad primero: [dependencies.md]
 
 ## Datos
 
-- La clave, el contexto, los perfiles, los adjuntos y el historial se guardan cifrados con DPAPI en `%APPDATA%\copiar-config`.
+- Las claves, el contexto, los perfiles, los adjuntos y el historial se guardan cifrados con DPAPI en `%APPDATA%\copiar-config`.
 - El audio y las capturas se envían a Google solo durante una sesión activa.
 - Se protege de otro usuario y de la copia a otro equipo, no de un programa que se ejecute con el mismo usuario.

@@ -6,7 +6,7 @@ pub enum Lang {
 }
 
 impl Lang {
-    pub fn tr(self, s: &'static str) -> &'static str {
+    pub fn tr(self, s: &str) -> &str {
         if self == Lang::En {
             return s;
         }
@@ -18,6 +18,10 @@ impl Lang {
             // Inicio
             "Start session" => "Empezar",
             "Gemini API key" => "Clave API de Gemini",
+            "Paste your key first." => "Pega primero tu clave.",
+            "Screen: sent only when it helps" => "Pantalla: la envía solo cuando ayuda",
+            "Screen: always sent when it changes" => "Pantalla: se envía siempre que cambia",
+            "Screen: not sent (audio only)" => "Pantalla: no se envía (solo audio)",
             // Bienvenida
             "Your real-time AI copilot that listens, watches and gives you clarity and instant answers, adapting to any situation." => {
                 "Tu copiloto de IA en tiempo real que escucha, observa y te ofrece claridad y respuestas al momento, adaptándose a cualquier situación."
@@ -26,7 +30,6 @@ impl Lang {
             "Go to Connection" => "Ir a Conexión",
             "No sessions yet. Start one from Get Started." => "Aún no hay sesiones. Inicia una desde Comenzar.",
             "Copy conversation" => "Copiar conversación",
-            "Delete?" => "¿Borrar?",
             "Profiles" => "Perfiles",
             "Create your own and choose it in Get Started." => "Crea los tuyos y elígelos en Comenzar.",
             "New profile" => "Nuevo perfil",
@@ -44,7 +47,6 @@ impl Lang {
             "Getting the assistant ready... you can continue meanwhile." => "Preparando el asistente... mientras tanto puedes continuar.",
             "The assistant could not finish getting ready. Try again later." => "El asistente no pudo terminar de prepararse. Inténtalo más tarde.",
             "Your key has no option that works with this app." => "Tu clave no tiene ninguna opción que funcione con esta app.",
-            "Everything is ready." => "Todo listo.",
             "Model" => "Modelo",
             "Opacity" => "Opacidad",
             "Response type" => "Tipo de respuesta",
@@ -66,9 +68,20 @@ impl Lang {
             "Play something and watch the bar." => "Reproduce algo y mira la barra.",
             "Audio is heard." => "Se oye el audio.",
             "Too quiet to be picked up. Turn the volume up." => "Suena muy bajo para captarlo. Sube el volumen.",
-            "No output device found. Connect speakers or headphones." => "No hay dispositivo de salida. Conecta altavoces o audífonos.",
+            "Could not open the audio output. Check that speakers or headphones are connected and free." => "No se pudo abrir la salida de audio. Revisa que los altavoces o audífonos estén conectados y libres.",
             "Nothing was heard. Check your output device." => "No se oyó nada. Revisa el dispositivo de salida.",
             "Save quota" => "Ahorrar cuota",
+            "More keys (one per account)" => "Más claves (una por cuenta)",
+            "When a key runs out of free quota, the session continues with the next one." => "Cuando una clave agota su cuota gratuita, la sesión sigue con la siguiente.",
+            "Account" => "Cuenta",
+            "Move up" => "Subir",
+            "Remove key" => "Quitar clave",
+            "Same model as the main key" => "El mismo modelo que la principal",
+            "Add key" => "Agregar clave",
+            "Show or hide details" => "Mostrar u ocultar detalles",
+            "For example, the account email" => "Por ejemplo, el correo de la cuenta",
+            "Main key" => "Clave principal",
+            "Now using:" => "Ahora se usa:",
             "Uses less per conversation so your free quota lasts longer. Applies to the next session." => "Gasta menos en cada conversación para que la cuota gratuita dure más. Se aplica en la próxima sesión.",
             "Recommended" => "Recomendado",
             "The app picks the best option for you." => "La app elige sola la mejor opción.",
@@ -79,7 +92,6 @@ impl Lang {
             "Answers for the audience during a talk." => "Respuestas al público durante una exposición.",
             "Strategic replies about price and terms." => "Réplicas estratégicas sobre precios y condiciones.",
             "Direct answer with a short reason." => "Respuesta directa con una justificación breve.",
-            "Yes, delete" => "Sí, borrar",
             "Get started" => "Comenzar",
             "Back" => "Atrás",
             // Personalización de IA
@@ -119,9 +131,6 @@ impl Lang {
             "Language" => "Idioma",
             "App language" => "Idioma de la app",
             "Meeting language" => "Idioma de la reunión",
-            "Mode" => "Modo",
-            "Audio only" => "Solo audio",
-            "Audio + screen" => "Audio + pantalla",
             "Appearance" => "Apariencia",
             "Theme" => "Tema",
             "App icon" => "Icono de la app",
@@ -145,6 +154,10 @@ impl Lang {
             "Click a shortcut to change it. Esc cancels." => "Haz clic en un atajo para cambiarlo. Esc cancela.",
             "Press keys..." => "Presiona las teclas...",
             "Add Ctrl or Alt to the key" => "Añade Ctrl o Alt a la tecla",
+            "That key cannot be used" => "Esa tecla no se puede usar",
+            "The app could not start. Update your graphics driver and try again." => {
+                "La app no pudo arrancar. Actualiza el controlador de vídeo y vuelve a intentarlo."
+            }
             "That shortcut is already in use" => "Ese atajo ya está en uso",
             "Some shortcuts are used by another app" => "Otra app ya usa algunos atajos",
             "Could not open the audio output; retrying" => "No pude abrir la salida de audio; reintentando",
@@ -189,7 +202,6 @@ impl Lang {
             "Show key" => "Mostrar clave",
             "Hide key" => "Ocultar clave",
             "Edit" => "Editar",
-            "Your key is stored only on this computer." => "Tu clave se guarda solo en este equipo.",
             "Verifying connection..." => "Verificando conexión...",
             "Next" => "Siguiente",
             "Connect your Gemini key" => "Conecta tu clave de Gemini",
@@ -234,6 +246,35 @@ impl Lang {
             "Never" => "Nunca",
             "Screen context" => "Contexto de pantalla",
             "When the assistant looks at your screen. Auto sends it only when it helps." => "Cuándo usa el asistente tu pantalla. Auto la envía solo cuando ayuda.",
+            "(The answer was cut off: the connection was interrupted. Ask again.)" => "(La respuesta quedó a medias: se cortó la conexión. Vuelve a preguntar.)",
+            "This key has no model compatible with Gemini Live. Check it or use another one." => "Esta clave no tiene ningún modelo compatible con Gemini Live. Revísala o usa otra.",
+            "Quota exhausted. Try again later or choose another model." => "Se agotó la cuota. Inténtalo más tarde o elige otro modelo.",
+            "The key was rejected. Check it in Connection." => "La clave fue rechazada. Revísala en Conexión.",
+            "That model is no longer available. Test the connection and choose another one." => "Ese modelo ya no está disponible. Prueba la conexión y elige otro.",
+            "The answer came back empty. Ask again." => "La respuesta llegó vacía. Vuelve a preguntar.",
+            "Google is busy right now. Try again in a moment." => "Google está saturado. Inténtalo en un momento.",
+            "Could not reach Google. Check your connection and try again." => "No se pudo contactar con Google. Revisa tu conexión e inténtalo de nuevo.",
+            "Something went wrong. Try again." => "Algo salió mal. Inténtalo de nuevo.",
+            "Could not capture the screen. Unlock it and try again." => "No se pudo capturar la pantalla. Desbloquéala y vuelve a intentarlo.",
+            "Could not save. Free up space or close the program using the file, then reopen the app." => "No se pudo guardar. Libera espacio o cierra el programa que usa el archivo y vuelve a abrir la app.",
+            "Could not delete. Close the program using the file." => "No se pudo borrar. Cierra el programa que usa el archivo.",
+            "Reading the files..." => "Leyendo los archivos...",
+            "Loading..." => "Cargando...",
+            "The file is too large (30 MB maximum)." => "El archivo es demasiado grande (máximo 30 MB).",
+            "No text was found in the file." => "No se encontró texto en el archivo.",
+            "Unsupported file: save it as UTF-8 text, PDF or DOCX." => "Formato no soportado: guárdalo como texto UTF-8, PDF o DOCX.",
+            "The PDF could not be read." => "No se pudo leer el PDF.",
+            "The PDF has a password: save a copy without it." => "El PDF tiene contraseña: guarda una copia sin ella.",
+            "The DOCX file is not valid. Open it and save it again as DOCX." => {
+                "El DOCX no es válido. Ábrelo y vuelve a guardarlo como DOCX."
+            }
+            "AltGr sends Ctrl+Alt, so this shortcut would stop you from typing symbols like @. Use another one." => {
+                "AltGr envía Ctrl+Alt: con este atajo no podrías escribir signos como @. Usa otro."
+            }
+            "That is a folder: add its files one by one." => "Es una carpeta: agrega sus archivos uno por uno.",
+            "No permission to read the file." => "No hay permiso para leer el archivo.",
+            "The file no longer exists." => "El archivo ya no existe.",
+            "The file could not be read. Close the program using it and try again." => "No se pudo leer el archivo. Cierra el programa que lo usa y vuelve a intentarlo.",
             _ => s,
         }
     }
@@ -257,6 +298,9 @@ impl Lang {
         };
         if !exact.is_empty() {
             return exact.to_string();
+        }
+        if let Some(rest) = s.strip_prefix("Error: ") {
+            return format!("Error: {}", self.tr(rest));
         }
         if let Some(rest) = s.strip_prefix("Reconnecting... (") {
             return format!("Reconectando... ({rest}");
@@ -286,6 +330,16 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn no_text_of_the_app_is_a_question() {
+        // La parte de la tabla, sin las pruebas.
+        let table = include_str!("i18n.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap();
+        assert!(!table.contains('¿') && !table.contains("?\" =>"));
     }
 
     #[test]
@@ -346,6 +400,31 @@ mod tests {
         );
         assert_eq!(Lang::En.tr_dyn("Listening..."), "Listening...");
         assert_eq!(Lang::Es.tr_dyn("Error: x"), "Error: x");
+    }
+
+    #[test]
+    fn service_errors_are_translated() {
+        use crate::gemini::{error_advice, CUT_NOTE, NO_COMPATIBLE_MODEL};
+        let mut keys = vec![CUT_NOTE, NO_COMPATIBLE_MODEL];
+        keys.extend(
+            [
+                "429",
+                "403 Forbidden",
+                "404 Not Found",
+                "la respuesta llegó vacía",
+                "503 Service Unavailable",
+                "connection refused",
+                "xyz",
+            ]
+            .map(error_advice),
+        );
+        for key in keys {
+            assert_ne!(Lang::Es.tr(key), key, "sin traducir");
+            assert_eq!(
+                Lang::Es.tr_dyn(&format!("Error: {key}")),
+                format!("Error: {}", Lang::Es.tr(key))
+            );
+        }
     }
 
     /// Busca una clave en la tabla aunque no sea `'static` (solo para pruebas).

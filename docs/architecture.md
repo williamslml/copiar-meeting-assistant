@@ -33,6 +33,7 @@ flowchart LR
   m_platform["platform"]
   m_brand["brand"]
   m_main --> m_app
+  m_main --> m_attachments
   m_app --> m_appicon
   m_app --> m_attachments
   m_app --> m_bench
@@ -73,6 +74,7 @@ flowchart LR
   m_tray --> m_i18n
   m_appicon --> m_brand
   m_appicon --> m_i18n
+  m_core --> m_attachments
   m_core --> m_bench
   m_core --> m_gemini
   m_gemini --> m_core

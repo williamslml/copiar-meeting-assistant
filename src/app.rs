@@ -98,10 +98,22 @@ pub struct App {
     was_live: bool,
     saved_win: Option<(Vec2, Pos2)>,
     last_win_save: Instant,
+    /// Cambios de preferencias escritos a mano que aún no se han guardado.
+    pub prefs_dirty: Option<Instant>,
+    /// Lo mismo para los nombres y las claves de repuesto.
+    pub creds_dirty: Option<Instant>,
     pub win_right: f32,
     pub test: TestState,
     pub attachments: Vec<attachments::Attachment>,
     pub attach_msg: String,
+    /// Tandas de archivos que todavía se están leyendo.
+    pub reading_files: usize,
+    /// Cuántas veces se ha borrado todo: lo que se estaba leyendo antes ya no se guarda.
+    erase_no: u64,
+    /// La interfaz pidió el diálogo de archivos; se abre donde está el identificador de la ventana.
+    pub pick_files: bool,
+    /// Respuesta mostrada que aún no está en el historial.
+    unsaved: Option<u64>,
     pub keybinds: store::Keybinds,
     pub lang: Lang,
     pub pal: Palette,
@@ -119,6 +131,16 @@ pub struct App {
     session_no: Arc<AtomicU64>,
     /// Pruebas de modelos en curso (se cortan al empezar una reunión para no gastar su cuota).
     eval_task: Option<tokio::task::AbortHandle>,
+    /// Nombre de la clave a la que pasó la sesión al agotarse la cuota.
+    pub key_in_use: Option<String>,
+    /// Resultado de "Probar" en las claves de repuesto, por clave.
+    pub key_tests: std::collections::HashMap<String, TestState>,
+    /// Clave de repuesto desplegada en la pantalla de Conexión.
+    pub open_key: Option<usize>,
+    /// La clave recién agregada: hay que desplazar la pantalla hasta ella.
+    pub reveal_key: bool,
+    /// El último envío en vivo, para que el siguiente salga después.
+    request_task: Option<tokio::task::JoinHandle<()>>,
     pub questions: Vec<String>,
     pub heard: String,
     pub cur: usize,
@@ -130,6 +152,8 @@ pub struct App {
     pub current_session: Option<store::Session>,
     // Historial
     pub sessions: Vec<store::Session>,
+    pub history_loading: bool,
+    history_request: u64,
     pub selected_session: Option<usize>,
     pub hist_tab: u8,
     pub search: String,
@@ -163,7 +187,9 @@ impl App {
         store::seal_old_files();
         let config = store::load_config();
         let creds = store::load_credentials();
-        let prefs = store::load_prefs();
+        let mut prefs = store::load_prefs();
+        let custom_profiles = profiles::load();
+        prefs.selected_profile = profiles::selection(&custom_profiles, &prefs.selected_profile);
         let keybinds = store::load_keybinds();
         let lang = if prefs.ui_language == "en" {
             Lang::En
@@ -222,10 +248,16 @@ impl App {
             was_live: false,
             saved_win: None,
             last_win_save: Instant::now(),
+            prefs_dirty: None,
+            creds_dirty: None,
             win_right: 0.0,
             test: TestState::Idle,
             attachments: attachments::load(),
             attach_msg: String::new(),
+            reading_files: 0,
+            erase_no: 0,
+            pick_files: false,
+            unsaved: None,
             keybinds,
             lang,
             pal,
@@ -237,6 +269,11 @@ impl App {
             response_ids: Vec::new(),
             session_no: Default::default(),
             eval_task: None,
+            key_in_use: None,
+            key_tests: Default::default(),
+            open_key: None,
+            reveal_key: false,
+            request_task: None,
             questions: Vec::new(),
             heard: String::new(),
             cur: 0,
@@ -247,13 +284,15 @@ impl App {
             click_through: false,
             current_session: None,
             sessions: Vec::new(),
+            history_loading: false,
+            history_request: 0,
             selected_session: None,
             hist_tab: 0,
             search: String::new(),
             capturing_keybind: None,
             confirm_delete_all: false,
             confirm_delete_row: None,
-            profiles: profiles::load(),
+            profiles: custom_profiles,
             profile_edit: None,
             profile_error: None,
             confirm_delete_profile: None,
@@ -398,6 +437,7 @@ impl App {
 
     /// Aplica el icono y el nombre elegidos a la barra de tareas y a la bandeja.
     pub fn apply_icons(&mut self, ctx: &egui::Context) {
+        tray::set_lang(self.lang);
         let (taskbar, tray) = appicon::effective(
             appicon::Style::from_key(&self.prefs.app_icon),
             appicon::Target::from_key(&self.prefs.icon_target),
@@ -433,7 +473,7 @@ impl App {
         if self.live.is_none() {
             return;
         }
-        let mut failed = false;
+        let mut busy = Vec::new();
         for (name, combo) in &self.keybinds {
             let (Some(action), Some(hk)) = (Action::from_key(name), keys::parse(combo)) else {
                 continue;
@@ -442,12 +482,12 @@ impl App {
                 map.insert(hk.id(), action);
                 self.registered.push(hk);
             } else {
-                failed = true;
+                busy.push(combo.clone());
             }
         }
         drop(map);
-        if failed {
-            self.show_toast(self.lang.tr("Some shortcuts are used by another app"));
+        if !busy.is_empty() {
+            self.show_toast(&busy_shortcuts_message(self.lang, &busy));
         }
     }
 
@@ -494,8 +534,8 @@ impl App {
 
     /// Prueba los modelos en vivo de la lista que aún no tienen resultado.
     pub fn evaluate_models(&mut self) {
-        let key = self.creds.api_key.trim().to_string();
-        if key.is_empty() || self.evaluating.is_some() || self.is_live() {
+        let keys = self.all_keys();
+        if self.creds.api_key.trim().is_empty() || self.evaluating.is_some() || self.is_live() {
             return;
         }
         let targets = bench::pending(&self.evals, &self.models);
@@ -511,15 +551,17 @@ impl App {
             let stop = std::sync::atomic::AtomicBool::new(false);
             let base = gemini::live_base();
             let timeouts = bench::Timeouts::default();
+            let current = std::sync::atomic::AtomicUsize::new(0);
             futures_util::stream::iter(targets)
                 .for_each_concurrent(bench::PARALLEL, |model| {
-                    let (stop, base, key, timeouts, em) = (&stop, &base, &key, &timeouts, &em);
+                    let (stop, base, keys, timeouts, em) = (&stop, &base, &keys, &timeouts, &em);
+                    let current = &current;
                     async move {
                         if stop.load(std::sync::atomic::Ordering::Relaxed) {
                             return;
                         }
-                        let result = bench::probe(base, key, &model, timeouts).await;
-                        if gemini::stops_model_tests(&result.error) {
+                        let result = bench::probe_any(base, keys, current, &model, timeouts).await;
+                        if bench::stops_batch(&result.error) {
                             stop.store(true, std::sync::atomic::Ordering::Relaxed);
                         }
                         em.emit(Ev::Eval(result));
@@ -580,8 +622,9 @@ impl App {
 
     pub fn stop_audio_test(&mut self) {
         if let Some(t) = self.audio_test.take() {
-            t.capture.stop();
-            self.audio_result = Some(audio::check_level(t.peak));
+            // La captura vio todos los búferes; el medidor, solo el último de cada vuelta.
+            let peak = t.capture.stop();
+            self.audio_result = Some(audio::check_level(peak.max(t.peak)));
         }
     }
 
@@ -599,22 +642,30 @@ impl App {
         }
     }
 
+    // ---------- Historial ----------
+    pub fn open_history(&mut self) {
+        self.selected_session = None;
+        self.sessions.clear();
+        self.history_loading = true;
+        self.history_request += 1;
+        read_history(self.em.clone(), self.history_request, store::load_sessions);
+    }
+
     // ---------- Adjuntos ----------
     pub fn add_attachment_paths(&mut self, paths: Vec<std::path::PathBuf>) {
-        let mut errors = Vec::new();
-        for p in paths {
-            match attachments::add_from_path(&p) {
-                Ok(a) => self.attachments.push(a),
-                Err(e) => errors.push(format!(
-                    "{}: {e}",
-                    p.file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_default()
-                )),
-            }
+        if paths.is_empty() {
+            return;
         }
-        attachments::save(&self.attachments);
-        self.attach_msg = errors.join("\n");
+        self.reading_files += 1;
+        let (em, erased, lang) = (self.em.clone(), self.erase_no, self.lang);
+        std::thread::spawn(move || {
+            let (found, errors) = read_attachments(&paths, lang);
+            em.emit(Ev::Attachments {
+                erased,
+                found,
+                errors,
+            });
+        });
     }
 
     // ---------- Sesión ----------
@@ -644,6 +695,13 @@ impl App {
         let params = SessionParams {
             base_url: gemini::live_base(),
             saving,
+            response_timeout: gemini::RESPONSE_TIMEOUT,
+            spares: spares(
+                &self.creds.extra,
+                &key,
+                &self.config.gemini_live_model,
+                self.lang.tr("Account"),
+            ),
             api_key: key,
             model: self.config.gemini_live_model.clone(),
             system_prompt: self.system_prompt(self.prefs.google_search_enabled),
@@ -651,6 +709,7 @@ impl App {
             google_search: self.prefs.google_search_enabled,
             silence_ms: self.prefs.reply_delay_ms,
         };
+        self.key_in_use = None;
         self.stop_audio_test();
         let heard_log = SharedHeard::default();
         self.heard_log = heard_log.clone();
@@ -677,8 +736,10 @@ impl App {
             heard_log,
             self.screen_mode.clone(),
             paused,
+            session.ready_handle(),
             em,
             saving,
+            screen::grab,
         ));
         let id = store::now_ms();
         let s = store::Session {
@@ -746,9 +807,25 @@ impl App {
 
     pub fn end_session(&mut self) {
         self.simulating = false;
+        self.key_in_use = None;
         self.session_no.fetch_add(1, Ordering::SeqCst);
         self.analyzing = false;
         self.click_through = false;
+        let partial = partial_turn(
+            self.unsaved.take(),
+            &self.response_ids,
+            &self.questions,
+            &self.responses,
+        );
+        if let (Some(s), Some((question, answer))) = (&mut self.current_session, partial) {
+            s.conversation_history.push(store::Turn {
+                timestamp: store::now_ms(),
+                transcription: question.trim().into(),
+                ai_response: answer.trim().into(),
+            });
+            s.last_updated = store::now_ms();
+            store::save_session(s);
+        }
         self.current_session = None;
         if let Some(live) = self.live.take() {
             if let Some(c) = &live.capture {
@@ -762,17 +839,15 @@ impl App {
 
     /// Acción rápida (botón): envía una instrucción predefinida sin escribir.
     pub fn quick_ask(&mut self, label: &str, prompt: &str) {
-        self.ask(label, prompt.to_string(), false);
+        self.ask(label, prompt.to_string(), Origin::Button);
     }
 
     pub fn send_text(&mut self) {
-        let t = self.text_input.trim().to_string();
-        if t.is_empty() {
-            return;
-        }
-        let label: String = t.chars().take(80).collect();
-        self.ask(&label, t, false);
-        self.text_input.clear();
+        let mut input = std::mem::take(&mut self.text_input);
+        submit_typed(&mut input, |label, text| {
+            self.ask(&label, text, Origin::Typed)
+        });
+        self.text_input = input;
     }
 
     /// Botón de pantalla: mira la pantalla y lo que se ha oído, y responde.
@@ -787,24 +862,32 @@ impl App {
         };
         let prompt =
             prompts::screenshot_request(&self.prefs.selected_language, &self.prefs.answer_language);
-        self.ask(label, prompt, true);
+        self.ask(label, prompt, Origin::Screen);
     }
 
     /// Punto único para texto escrito, botones rápidos y el botón de pantalla.
     /// Siempre se responde con lo que se oye; la pantalla se añade solo si hace falta (o si el usuario la pide).
-    fn ask(&mut self, label: &str, prompt: String, force_screen: bool) {
+    /// Devuelve `false` si no se pudo pedir (sin sesión, sin modelo o con otra petición en curso).
+    fn ask(&mut self, label: &str, prompt: String, origin: Origin) -> bool {
         if self.simulating {
             self.simulated_reply(label);
-            return;
+            return true;
         }
-        let Some(live) = &self.live else { return };
+        let Some(live) = &self.live else {
+            return false;
+        };
+        if blocks_repeat(live.session.is_ready(), self.analyzing) {
+            return false;
+        }
+        let force_screen = origin == Origin::Screen;
         let mode = ScreenMode::from_pref(&self.prefs.screen_mode);
         let recent = self
             .heard_log
             .lock()
             .map(|h| h.recent(30))
             .unwrap_or_default();
-        let want_screen = vision::wants_screen(mode, force_screen, &prompt, &recent);
+        let want_screen =
+            vision::wants_screen(mode, force_screen, typed_part(origin, &prompt), &recent);
         self.heard = label.to_string();
         self.status = "Message sent...".into();
         if force_screen {
@@ -816,33 +899,55 @@ impl App {
             // Sesión en vivo: el fotograma (si hace falta) y la petición viajan juntos y en orden.
             let tx = live.session.sender();
             let em = self.session_emitter();
-            self.rt.spawn(async move {
-                if want_screen {
-                    if let Ok(Ok(shot)) =
-                        tokio::task::spawn_blocking(|| screen::capture(1024, 65)).await
-                    {
-                        let _ = tx.send(Cmd::Frame(shot.jpeg_b64));
-                        em.emit(Ev::FrameSent);
-                        tokio::time::sleep(gemini::FRAME_SETTLE).await;
+            let quality = screen::quality_of(&self.prefs.selected_image_quality);
+            let lang = self.lang;
+            spawn_in_order(self.rt.handle(), &mut self.request_task, async move {
+                // La captura se envía ya y va también con la petición, por si hay que repetirla tras un corte.
+                let mut frame = None;
+                if want_screen && em.is_current() {
+                    let shot =
+                        tokio::task::spawn_blocking(move || screen::capture(1024, quality)).await;
+                    match screen_reply(force_screen, shot.ok().and_then(Result::ok)) {
+                        Ok(Some(shot)) => {
+                            frame = Some(shot.jpeg_b64.clone());
+                            let _ = tx.send(Cmd::Frame(shot.jpeg_b64));
+                            em.emit(Ev::FrameSent);
+                            tokio::time::sleep(gemini::FRAME_SETTLE).await;
+                        }
+                        // Si no se pidió la pantalla, se responde solo con el audio.
+                        Ok(None) => {}
+                        Err(failed) => {
+                            em.emit(Ev::Response {
+                                id: crate::core::next_id(),
+                                text: lang.tr(failed).to_string(),
+                            });
+                            em.emit(Ev::AnalysisDone);
+                            return;
+                        }
                     }
-                    // Si no se pudo capturar, se responde solo con el audio.
                 }
                 let _ = tx.send(Cmd::Text {
                     label: shown,
                     text: prompt,
+                    frame,
                 });
             });
         } else {
             // Respaldo: la sesión se está reconectando. Se responde por HTTP con lo oído (y la pantalla si hace falta).
-            self.ask_http(label, prompt, want_screen);
+            return self.ask_http(label, prompt, want_screen, force_screen);
         }
+        true
     }
 
-    fn ask_http(&mut self, label: &str, prompt: String, with_screen: bool) {
+    fn ask_http(&mut self, label: &str, prompt: String, with_screen: bool, required: bool) -> bool {
         self.analyzing = true;
         self.analyze_started = Some(Instant::now());
         let em = self.session_emitter();
-        let key = self.creds.api_key.clone();
+        let mut keys = self.all_keys();
+        // Se empieza por la clave con la que va la sesión: las anteriores ya se quedaron sin cuota.
+        if let Some(live) = &self.live {
+            start_with_key(&mut keys, &live.session.active_key());
+        }
         let quality = self.prefs.selected_image_quality.clone();
         // El modelo sale de la lista de Google; sin ella no se inventa ninguno.
         let Some(model) = self.vision_model.clone() else {
@@ -852,7 +957,7 @@ impl App {
                 .tr("No model available. Test the connection again.")
                 .to_string();
             self.add_response(crate::core::next_id(), msg);
-            return;
+            return false;
         };
         let system = self.system_prompt(false);
         let transcript = self
@@ -867,8 +972,14 @@ impl App {
         };
         let label = label.to_string();
         let others = self.vision_models.clone();
+        let lang = self.lang;
         let id = crate::core::next_id();
+        let cut_note = self.lang.tr(gemini::CUT_NOTE);
         self.rt.spawn(async move {
+            // Si se detuvo la sesión (o se borró todo), no se captura ni se envía nada más.
+            if !em.is_current() {
+                return;
+            }
             let image = if with_screen {
                 tokio::task::spawn_blocking(move || screen::capture_jpeg_b64(&quality))
                     .await
@@ -877,48 +988,74 @@ impl App {
             } else {
                 None
             };
-            // Si un modelo está saturado o sin cuota, se prueba el siguiente (hasta tres).
-            let mut failure = String::new();
-            for model in std::iter::once(model.clone())
-                .chain(others.into_iter().filter(|m| *m != model))
-                .take(3)
-            {
-                match gemini::analyze_image(
-                    &key,
-                    &model,
-                    image.clone(),
-                    Some(&system),
-                    &full,
-                    id,
-                    &em,
-                )
-                .await
-                {
-                    Ok(text) => {
-                        em.emit(Ev::ScreenAnalysis {
-                            prompt: label.clone(),
-                            response: text,
-                            model,
-                        });
-                        failure.clear();
-                        break;
-                    }
-                    Err(e) => {
-                        let retry = gemini::is_transient(&e);
-                        failure = e;
-                        if !retry {
-                            break;
-                        }
-                    }
+            let image = match screen_reply(required, image) {
+                Ok(image) => image,
+                Err(failed) => {
+                    em.emit(Ev::Response {
+                        id,
+                        text: lang.tr(failed).to_string(),
+                    });
+                    em.emit(Ev::AnalysisDone);
+                    return;
                 }
-            }
-            if !failure.is_empty() {
-                em.emit(Ev::Response {
+            };
+            // Si un modelo está saturado o sin cuota se prueba el siguiente, y después otra clave.
+            let models: Vec<String> = std::iter::once(model.clone())
+                .chain(others.into_iter().filter(|m| *m != model))
+                .collect();
+            match gemini::analyze_any(
+                &keys,
+                &models,
+                image,
+                Some(&system),
+                &full,
+                cut_note,
+                id,
+                &em,
+            )
+            .await
+            {
+                Ok((response, model)) => em.emit(Ev::ScreenAnalysis {
+                    prompt: label,
+                    response,
+                    model,
+                }),
+                Err(e) => em.emit(Ev::Response {
                     id,
-                    text: format!("Error: {failure}"),
-                });
+                    text: lang.tr(gemini::error_advice(&e)).to_string(),
+                }),
             }
             em.emit(Ev::AnalysisDone);
+        });
+        true
+    }
+
+    /// Las claves guardadas, sin las vacías, empezando por la principal.
+    fn all_keys(&self) -> Vec<String> {
+        let main = self.creds.api_key.trim();
+        std::iter::once(main.to_string())
+            .filter(|k| !k.is_empty())
+            .chain(
+                spares(&self.creds.extra, main, "", "")
+                    .into_iter()
+                    .map(|s| s.api_key),
+            )
+            .collect()
+    }
+
+    /// Comprueba que Google acepta una clave de repuesto.
+    pub fn test_extra_key(&mut self, key: &str) {
+        let key = key.trim().to_string();
+        if key.is_empty() {
+            self.show_toast(self.lang.tr("Paste your key first."));
+            return;
+        }
+        store::save_credentials(&self.creds);
+        self.key_tests.insert(key.clone(), TestState::Testing);
+        let em = self.em.clone();
+        self.rt.spawn(async move {
+            let error = gemini::list_models(&key).await.err();
+            em.emit(Ev::KeyTested { key, error });
         });
     }
 
@@ -951,10 +1088,15 @@ impl App {
 
     /// Borra los datos del disco y también todo lo que había en memoria, para que nada se vuelva a escribir.
     pub fn erase_all(&mut self, ctx: &egui::Context) {
-        if let Some(task) = self.eval_task.take() {
-            task.abort();
-        }
+        self.forget_evaluation();
+        self.prefs_dirty = None;
+        self.creds_dirty = None;
+        self.erase_no += 1;
+        self.reading_files = 0;
+        self.unsaved = None; // nada se vuelve a guardar
         self.end_session();
+        forget_typed_text(ctx);
+        self.show_key = false;
         if !store::clear_all() {
             self.show_toast(
                 self.lang
@@ -963,6 +1105,9 @@ impl App {
         }
         self.config = store::load_config();
         self.creds = store::load_credentials();
+        self.key_tests.clear();
+        self.open_key = None;
+        self.key_in_use = None;
         self.prefs = store::load_prefs();
         self.keybinds = store::load_keybinds();
         self.lang = if self.prefs.ui_language == "en" {
@@ -971,6 +1116,8 @@ impl App {
             Lang::Es
         };
         self.sessions.clear();
+        self.history_request += 1; // una lectura en curso ya no vale
+        self.history_loading = false;
         self.selected_session = None;
         self.profiles.clear();
         self.profile_edit = None;
@@ -996,6 +1143,14 @@ impl App {
         self.icons_dirty = true;
         self.register_hotkeys();
         self.apply_theme(ctx);
+    }
+
+    /// Corta las pruebas de modelos: su resultado ya no vale (clave cambiada o datos borrados).
+    pub fn forget_evaluation(&mut self) {
+        if let Some(task) = self.eval_task.take() {
+            task.abort();
+        }
+        self.evaluating = None;
     }
 
     /// Cambia el modo de pantalla (Auto → Siempre → Nunca) durante la sesión.
@@ -1048,6 +1203,9 @@ impl App {
             }
             Ev::Response { id, text } => {
                 self.analyzing = false;
+                if self.current_session.is_some() {
+                    self.unsaved = Some(id);
+                }
                 self.put_response(id, text);
             }
             Ev::ClickThroughOff => {
@@ -1058,6 +1216,7 @@ impl App {
                 transcription,
                 response,
             } => {
+                self.unsaved = None;
                 if let Some(s) = &mut self.current_session {
                     s.conversation_history.push(store::Turn {
                         timestamp: store::now_ms(),
@@ -1073,6 +1232,7 @@ impl App {
                 response,
                 model,
             } => {
+                self.unsaved = None;
                 self.vision_model = Some(model.clone()); // el que funcionó va primero la próxima vez
                 if let Some(s) = &mut self.current_session {
                     s.screen_analysis_history.push(store::ScreenAnalysis {
@@ -1085,12 +1245,64 @@ impl App {
                     store::save_session(s);
                 }
             }
-            Ev::AnalysisDone => self.analyzing = false,
+            Ev::Quit => {
+                self.end_session();
+                self.flush_prefs();
+                std::process::exit(0);
+            }
+            Ev::AnalysisDone => {
+                self.analyzing = false;
+                self.unsaved = None; // un aviso de fallo no es una respuesta
+            }
+            Ev::KeySwitched(name) => {
+                let name = if name.is_empty() {
+                    self.lang.tr("Main key").to_string()
+                } else {
+                    name
+                };
+                let notice = self.lang.tr("Now using:");
+                self.show_toast(&format!("{notice} {name}"));
+                self.key_in_use = Some(name);
+            }
+            // Se quitó mientras se probaba: su resultado ya no interesa y no se guarda.
+            Ev::KeyTested { key, .. }
+                if !self
+                    .creds
+                    .extra
+                    .iter()
+                    .any(|k| k.api_key.trim() == key.trim()) => {}
+            Ev::KeyTested { key, error } => {
+                let state = match error {
+                    None => TestState::Ok,
+                    Some(e) => TestState::Err(self.lang.tr(gemini::error_advice(&e)).to_string()),
+                };
+                self.key_tests.insert(key, state);
+            }
+            Ev::Sessions { request, found } => {
+                if request == self.history_request {
+                    self.sessions = found;
+                    self.history_loading = false;
+                }
+            }
+            Ev::Attachments {
+                erased,
+                found,
+                errors,
+            } => {
+                if erased == self.erase_no {
+                    self.reading_files = self.reading_files.saturating_sub(1);
+                    attachments::add_new(&mut self.attachments, found);
+                    attachments::save(&self.attachments);
+                    self.attach_msg = errors;
+                }
+            }
+            Ev::Eval(result)
+                if !keeps_eval(self.evaluating.is_some(), &self.models, &result.model) => {}
             Ev::Eval(result) => {
                 if let Some((done, _)) = &mut self.evaluating {
                     *done += 1;
                 }
-                if bench::is_transient(&result.error) {
+                if bench::inconclusive(&result.error) {
                     self.eval_note = result.error; // cuota o red: no se guarda como fallo del modelo
                 } else {
                     self.evals.retain(|e| e.model != result.model);
@@ -1131,9 +1343,7 @@ impl App {
                     self.evaluate_models(); // solo los que aún no se han probado
                 }
                 Ok(_) => {
-                    self.test = TestState::Err(
-                        "No hay modelos compatibles con Gemini Live para esta clave".into(),
-                    )
+                    self.test = TestState::Err(self.lang.tr(gemini::NO_COMPATIBLE_MODEL).into())
                 }
                 Err(e) => {
                     // Si la clave dejó de valer se olvida la lista; un fallo de red no la borra.
@@ -1141,10 +1351,12 @@ impl App {
                         store::forget_models();
                     }
                     self.models.clear();
-                    self.test = TestState::Err(e);
+                    self.test = TestState::Err(self.lang.tr(gemini::error_advice(&e)).into());
                 }
             },
             Ev::ReconnectFailed(reason) => {
+                // La sesión se acabó: lo que se estaba esperando ya no va a llegar.
+                self.analyzing = false;
                 let text = if reason == "quota" {
                     self.lang
                         .tr("Gemini quota exhausted. Try again later or choose another model.")
@@ -1163,16 +1375,22 @@ impl App {
             .input(|i| i.viewport().monitor_size)
             .map(|s| s.x.min(s.y) * 0.1)
             .unwrap_or(80.0);
-        let pos = ctx.input(|i| i.viewport().outer_rect).map(|r| r.min);
+        let window = ctx.input(|i| i.viewport().outer_rect);
+        let area = platform::work_area(ctx.pixels_per_point());
         let mv = |dx: f32, dy: f32| {
-            if let Some(p) = pos {
-                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(
-                    p.x + dx,
-                    p.y + dy,
-                )));
+            if let Some(r) = window {
+                let mut to = (r.min.x + dx, r.min.y + dy);
+                if let Some(area) = area {
+                    to = platform::keep_inside(to, r.width(), area);
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(to.0, to.1)));
             }
         };
+        // Minimizada no tiene sitio que mover.
+        let minimized = ctx.input(|i| i.viewport().minimized) == Some(true);
         match a {
+            Action::MoveUp | Action::MoveDown | Action::MoveLeft | Action::MoveRight
+                if minimized => {}
             Action::MoveUp => mv(0.0, -step),
             Action::MoveDown => mv(0.0, step),
             Action::MoveLeft => mv(-step, 0.0),
@@ -1208,6 +1426,7 @@ impl App {
 /// Atiende la bandeja en su propio hilo: así funciona aunque la ventana esté oculta.
 /// Clic izquierdo = mostrar la ventana; menú "Salir" = cerrar la app.
 fn spawn_tray_listener(quit_id: MenuId, ctx: egui::Context, em: Emitter) {
+    let quitter = em.clone();
     std::thread::spawn(move || {
         let rx = TrayIconEvent::receiver();
         while let Ok(ev) = rx.recv() {
@@ -1227,6 +1446,9 @@ fn spawn_tray_listener(quit_id: MenuId, ctx: egui::Context, em: Emitter) {
         let rx = MenuEvent::receiver();
         while let Ok(ev) = rx.recv() {
             if ev.id == quit_id {
+                // La app guarda lo que quedó a medias y sale; si no responde, se sale igual.
+                quitter.emit(Ev::Quit);
+                std::thread::sleep(Duration::from_secs(1));
                 std::process::exit(0);
             }
         }
@@ -1255,12 +1477,34 @@ impl eframe::App for App {
         [0.0, 0.0, 0.0, 0.0]
     }
 
+    /// Minimizada, eframe solo llama aquí: atender los eventos (también el borrado de emergencia)
+    /// no puede depender de que la ventana se pinte.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        while let Ok(ev) = self.rx.try_recv() {
+            self.handle_event(ctx, ev);
+        }
+        if crate::secure::take_save_failure() {
+            self.show_toast(
+                self.lang
+                    .tr("Could not save. Free up space or close the program using the file, then reopen the app."),
+            );
+        }
+        if typing_paused([self.prefs_dirty, self.creds_dirty], Instant::now()) {
+            self.flush_prefs();
+        }
+        // Aquí y no al pintar: minimizada, la ventana se cierra sin volver a pintarse.
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.flush_prefs();
+            // Cerrar a media sesión guarda lo que ya se veía.
+            if self.is_live() {
+                self.end_session();
+            }
+        }
+        self.tick_audio_test(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-
-        while let Ok(ev) = self.rx.try_recv() {
-            self.handle_event(&ctx, ev);
-        }
         platform::remember_window(frame);
         // Toda la ventana (también el texto) con la transparencia elegida.
         platform::set_window_opacity(store::window_opacity(self.prefs.window_solidity));
@@ -1274,7 +1518,7 @@ impl eframe::App for App {
         if self.analyzing
             && self
                 .analyze_started
-                .is_some_and(|t| t.elapsed() > Duration::from_secs(40))
+                .is_some_and(|t| analysis_expired(t.elapsed(), 1 + self.creds.extra.len() as u32))
         {
             self.analyzing = false; // por si la respuesta no llega
         }
@@ -1284,11 +1528,22 @@ impl eframe::App for App {
         if self.view != View::Help {
             self.capturing_keybind = None;
         }
-        if self.applied_click_through != self.click_through {
+        // Con la ventana oculta, cambiar el paso de clics la volvería a mostrar: se espera.
+        if self.applied_click_through != self.click_through && platform::is_window_visible() {
             self.applied_click_through = self.click_through;
             ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(self.click_through));
         }
-        self.tick_audio_test(&ctx);
+        if std::mem::take(&mut self.pick_files) {
+            // Con dueño, el diálogo sale delante de la app (que está siempre visible) y no detrás.
+            if let Some(paths) = rfd::FileDialog::new()
+                .add_filter("PDF, MD, DOCX, TXT", &["pdf", "md", "docx", "txt"])
+                .add_filter("*", &["*"])
+                .set_parent(&*frame)
+                .pick_files()
+            {
+                self.add_attachment_paths(paths);
+            }
+        }
         self.window_housekeeping(&ctx);
         self.keyboard_shortcuts(&ctx);
         if let Some(t) = self.key_error_until {
@@ -1323,7 +1578,8 @@ impl eframe::App for App {
         let drag = ui.interact(
             drag_zone,
             ui.make_persistent_id("top_bar"),
-            Sense::click_and_drag(),
+            // Sin foco de teclado: arrastrar la ventana solo se hace con el ratón.
+            Sense::CLICK | Sense::DRAG,
         );
         if drag.drag_started() {
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
@@ -1369,7 +1625,18 @@ impl eframe::App for App {
 
 impl App {
     /// Modo compacto durante la sesión y recuerdo del tamaño y la posición de la ventana.
+    /// Guarda ya lo que estaba esperando a que se dejara de escribir.
+    fn flush_prefs(&mut self) {
+        if self.prefs_dirty.take().is_some() {
+            store::save_prefs(&self.prefs);
+        }
+        if self.creds_dirty.take().is_some() {
+            store::save_credentials(&self.creds);
+        }
+    }
+
     fn window_housekeeping(&mut self, ctx: &egui::Context) {
+        let closing = ctx.input(|i| i.viewport().close_requested());
         let live_now = self.is_live();
         if live_now != self.was_live {
             self.was_live = live_now;
@@ -1378,13 +1645,11 @@ impl App {
                 let size = ctx.input(|i| i.viewport().inner_rect.map(|r| r.size()));
                 let pos = ctx.input(|i| i.viewport().outer_rect.map(|r| r.min));
                 self.saved_win = size.zip(pos);
-                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(420.0, 260.0)));
+                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(420.0, 340.0)));
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(560.0, 420.0)));
-                if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(
-                        (m.x - 590.0).max(0.0),
-                        40.0,
-                    )));
+                if let Some(area) = platform::work_area(ctx.pixels_per_point()) {
+                    let (x, y) = platform::session_position(area, 560.0);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(x, y)));
                 }
             } else {
                 ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(800.0, 460.0)));
@@ -1398,7 +1663,7 @@ impl App {
         if live_now || Instant::now() < self.last_win_save {
             return;
         }
-        if self.last_win_save.elapsed() < Duration::from_secs(1) {
+        if !geometry_due(self.last_win_save.elapsed(), closing) {
             return;
         }
         self.last_win_save = Instant::now();
@@ -1452,26 +1717,30 @@ impl App {
         }
         ui.ctx().request_repaint_after(Duration::from_millis(60));
         let alpha = ((1.8 - age) / 0.4).clamp(0.0, 1.0);
-        let font = egui::FontId::proportional(13.0);
-        let g = ui
-            .painter()
-            .layout_no_wrap(msg.clone(), font, self.pal.text);
-        let size = Vec2::new(g.size().x + 32.0, 34.0);
-        let rect = Rect::from_center_size(Pos2::new(full.center().x, full.max.y - 96.0), size);
-        ui.painter()
-            .rect_filled(rect, 17.0, self.pal.hover.gamma_multiply(alpha));
-        ui.painter().rect_stroke(
-            rect,
-            17.0,
-            Stroke::new(1.0, self.pal.border.gamma_multiply(alpha)),
-            StrokeKind::Inside,
-        );
-        ui.painter().galley(
-            Pos2::new(rect.min.x + 16.0, rect.center().y - g.size().y / 2.0),
-            g,
-            self.pal.text.gamma_multiply(alpha),
-        );
+        paint_toast(ui.painter(), full, msg, &self.pal, alpha);
     }
+}
+
+/// Dibuja el aviso centrado cerca del pie y devuelve el sitio que ocupa.
+fn paint_toast(painter: &egui::Painter, full: Rect, msg: &str, pal: &Palette, alpha: f32) -> Rect {
+    let font = egui::FontId::proportional(13.0);
+    // Un aviso largo pasa a varias líneas en vez de salirse de la ventana.
+    let g = painter.layout(msg.to_string(), font, pal.text, full.width() - 64.0);
+    let size = Vec2::new(g.size().x + 32.0, (g.size().y + 16.0).max(34.0));
+    let rect = Rect::from_center_size(Pos2::new(full.center().x, full.max.y - 96.0), size);
+    painter.rect_filled(rect, 17.0, pal.hover.gamma_multiply(alpha));
+    painter.rect_stroke(
+        rect,
+        17.0,
+        Stroke::new(1.0, pal.border.gamma_multiply(alpha)),
+        StrokeKind::Inside,
+    );
+    painter.galley(
+        Pos2::new(rect.min.x + 16.0, rect.center().y - g.size().y / 2.0),
+        g,
+        pal.text.gamma_multiply(alpha),
+    );
+    rect
 }
 
 /// Marca discreta en la esquina inferior derecha que indica que se puede estirar la ventana.
@@ -1552,4 +1821,399 @@ fn demo_sessions() -> Vec<store::Session> {
         mk(2, 1500, "sales", 5, 0),
         mk(3, 4000, "meeting", 0, 0),
     ]
+}
+
+/// Quién hace la petición.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Typed,
+    Button,
+    Screen,
+}
+
+/// La parte que escribió la persona: es lo único donde se buscan referencias a la pantalla.
+fn typed_part(origin: Origin, prompt: &str) -> &str {
+    // La instrucción fija de un botón nombra la pantalla: buscarla ahí la enviaría en cada clic.
+    match origin {
+        Origin::Typed => prompt,
+        Origin::Button | Origin::Screen => "",
+    }
+}
+
+/// Si la persona pidió la pantalla y no se pudo capturar, se le dice en vez de responder sin ella.
+fn screen_reply<T>(required: bool, shot: Option<T>) -> Result<Option<T>, &'static str> {
+    if required && shot.is_none() {
+        return Err("Could not capture the screen. Unlock it and try again.");
+    }
+    Ok(shot)
+}
+
+/// Un resultado de prueba en cola no vale si la prueba se canceló o la clave cambió.
+fn keeps_eval(evaluating: bool, models: &[String], model: &str) -> bool {
+    evaluating && models.iter().any(|m| m == model)
+}
+
+/// Silencio al teclado tras el que se guarda lo escrito (cifrar en cada tecla traba la interfaz).
+pub(crate) const TYPING_PAUSE: Duration = Duration::from_millis(600);
+
+/// ¿Hay algo escrito sin guardar y ya se dejó de teclear?
+fn typing_paused(pending: [Option<Instant>; 2], now: Instant) -> bool {
+    pending
+        .into_iter()
+        .flatten()
+        .any(|t| now.saturating_duration_since(t) >= TYPING_PAUSE)
+}
+
+/// La posición de la ventana se guarda como mucho una vez por segundo, y siempre al cerrar.
+fn geometry_due(since_last_save: Duration, closing: bool) -> bool {
+    closing || since_last_save >= Duration::from_secs(1)
+}
+
+/// Lo escrito en los campos queda en la memoria de egui (Ctrl+Z): al borrar todo, se olvida.
+pub(crate) fn forget_typed_text(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove_by_type::<egui::widgets::text_edit::TextEditState>());
+}
+
+/// La respuesta que se estaba escribiendo y aún no está en el historial.
+fn partial_turn(
+    unsaved: Option<u64>,
+    ids: &[u64],
+    questions: &[String],
+    responses: &[String],
+) -> Option<(String, String)> {
+    let i = ids.iter().position(|id| Some(*id) == unsaved)?;
+    Some((questions.get(i)?.clone(), responses.get(i)?.clone()))
+}
+
+/// Las peticiones en vivo salen en el orden en que se pulsaron: la que espera una captura no puede
+/// llegar después de la siguiente, o se respondería al clic anterior.
+fn spawn_in_order(
+    rt: &tokio::runtime::Handle,
+    last: &mut Option<tokio::task::JoinHandle<()>>,
+    job: impl std::future::Future<Output = ()> + Send + 'static,
+) {
+    let previous = last.take();
+    *last = Some(rt.spawn(async move {
+        if let Some(previous) = previous {
+            // Con plazo: una captura colgada no puede retener para siempre lo que se pulsa después.
+            let _ = tokio::time::timeout(Duration::from_secs(10), previous).await;
+        }
+        job.await;
+    }));
+}
+
+/// Las claves de repuesto listas para la sesión, con su modelo. Las vacías y las repetidas no
+/// cuentan: repetir una clave no añade cuota.
+fn spares(
+    extra: &[store::ExtraKey],
+    main_key: &str,
+    main_model: &str,
+    account: &str,
+) -> Vec<gemini::Spare> {
+    let mut seen = std::collections::HashSet::from([main_key.trim()]);
+    extra
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| !k.api_key.trim().is_empty() && seen.insert(k.api_key.trim()))
+        .map(|(i, k)| gemini::Spare {
+            name: match k.name.trim() {
+                "" => format!("{account} #{}", i + 2),
+                name => name.to_string(),
+            },
+            api_key: k.api_key.trim().to_string(),
+            model: match k.model.as_str() {
+                "" => main_model.to_string(),
+                model => model.to_string(),
+            },
+        })
+        .collect()
+}
+
+/// Pone delante la clave `active`, conservando el orden de la vuelta.
+fn start_with_key(keys: &mut [String], active: &str) {
+    if let Some(i) = keys.iter().position(|k| k == active) {
+        keys.rotate_left(i);
+    }
+}
+
+/// El aviso de "analizando" solo se apaga solo si la respuesta ya no puede llegar.
+/// Cada clave puede gastar el plazo entero.
+fn analysis_expired(elapsed: Duration, keys: u32) -> bool {
+    elapsed > gemini::ANALYSIS_LIMIT * keys
+}
+
+/// Lee el historial fuera del hilo de la interfaz: con miles de sesiones tarda segundos.
+fn read_history(
+    em: Emitter,
+    request: u64,
+    load: impl FnOnce() -> Vec<store::Session> + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        let found = load();
+        em.emit(Ev::Sessions { request, found });
+    });
+}
+
+/// Envía lo escrito. La caja solo se vacía si de verdad se envió: si no, se perdería.
+fn submit_typed(input: &mut String, ask: impl FnOnce(String, String) -> bool) {
+    let text = input.trim().to_string();
+    if text.is_empty() {
+        return;
+    }
+    let label = text.chars().take(80).collect();
+    if ask(label, text) {
+        input.clear();
+    }
+}
+
+/// Sin conexión en vivo, cada clic sería otra petición HTTP: mientras una sigue, no se repite.
+fn blocks_repeat(live_ready: bool, busy: bool) -> bool {
+    !live_ready && busy
+}
+
+/// Aviso de atajos ocupados, diciendo cuáles.
+fn busy_shortcuts_message(lang: Lang, combos: &[String]) -> String {
+    let mut combos: Vec<&str> = combos.iter().map(String::as_str).collect();
+    combos.sort_unstable();
+    format!(
+        "{}: {}",
+        lang.tr("Some shortcuts are used by another app"),
+        combos.join(", ")
+    )
+}
+
+/// Lee los archivos elegidos (fuera del hilo de la interfaz) y junta los errores en el idioma elegido.
+fn read_attachments(
+    paths: &[std::path::PathBuf],
+    lang: Lang,
+) -> (Vec<attachments::Attachment>, String) {
+    let mut found = Vec::new();
+    let mut errors = Vec::new();
+    for p in paths {
+        match attachments::add_from_path(p) {
+            Ok(a) => found.push(a),
+            Err(e) => errors.push(format!(
+                "{}: {}",
+                p.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                lang.tr(e)
+            )),
+        }
+    }
+    (found, errors.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_typed_stays_in_the_box_when_it_cannot_be_sent() {
+        let mut input = "  mi pregunta ".to_string();
+        submit_typed(&mut input, |_, _| false);
+        assert_eq!(input, "  mi pregunta ");
+        submit_typed(&mut input, |label, text| {
+            label == "mi pregunta" && text == "mi pregunta"
+        });
+        assert!(input.is_empty());
+    }
+
+    #[test]
+    fn typed_text_is_saved_only_after_a_pause() {
+        let now = Instant::now();
+        let paused = now + TYPING_PAUSE;
+        assert!(!typing_paused([None, None], paused));
+        assert!(!typing_paused([None, Some(now)], now));
+        // Preferencias y claves esperan igual.
+        assert!(typing_paused([None, Some(now)], paused));
+        assert!(typing_paused([Some(now), None], paused));
+    }
+
+    #[test]
+    fn closing_saves_the_window_without_waiting() {
+        assert!(!geometry_due(Duration::from_millis(100), false));
+        assert!(geometry_due(Duration::from_millis(100), true));
+        assert!(geometry_due(Duration::from_secs(2), false));
+    }
+
+    #[test]
+    fn reading_the_history_does_not_block_the_window() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let em = Emitter::new(tx, egui::Context::default());
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        read_history(em, 7, move || {
+            // Si se leyera en este hilo, aquí se quedaría hasta agotar el plazo.
+            let waited = wait.recv_timeout(Duration::from_secs(5));
+            assert!(waited.is_ok(), "la lectura bloqueó al que la pidió");
+            vec![store::Session::default()]
+        });
+        release.send(()).unwrap();
+        match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+            Ev::Sessions { request, found } => assert_eq!((request, found.len()), (7, 1)),
+            _ => panic!("se esperaba el historial"),
+        }
+    }
+
+    #[test]
+    fn analysing_stays_while_another_model_may_still_answer() {
+        // Tres modelos, cada uno con 15 s para conectar y 25 s sin recibir nada.
+        assert!(!analysis_expired(Duration::from_secs(119), 1));
+        assert!(analysis_expired(Duration::from_secs(121), 1));
+        // Con una clave de repuesto, el doble.
+        assert!(!analysis_expired(Duration::from_secs(239), 2));
+    }
+
+    #[test]
+    fn a_quick_button_does_not_send_the_screen_because_of_its_own_instruction() {
+        for (_, _, es, en) in crate::views::QUICK_ACTIONS {
+            for prompt in [es, en] {
+                assert!(
+                    !vision::wants_screen(
+                        ScreenMode::Auto,
+                        false,
+                        typed_part(Origin::Button, prompt),
+                        ""
+                    ),
+                    "{prompt}"
+                );
+            }
+        }
+        assert_eq!(typed_part(Origin::Typed, "mira"), "mira");
+    }
+
+    #[test]
+    fn a_requested_screen_that_cannot_be_captured_is_said() {
+        assert!(screen_reply::<u8>(true, None).is_err());
+        assert_eq!(screen_reply::<u8>(false, None), Ok(None));
+        assert_eq!(screen_reply(true, Some(1)), Ok(Some(1)));
+    }
+
+    #[test]
+    fn a_queued_test_result_is_dropped_after_a_cancel_or_a_key_change() {
+        let models = vec!["a".to_string()];
+        assert!(keeps_eval(true, &models, "a"));
+        assert!(!keeps_eval(false, &models, "a"), "prueba cancelada");
+        assert!(!keeps_eval(true, &[], "a"), "la clave cambió");
+    }
+
+    #[test]
+    fn erasing_everything_forgets_the_undo_history_of_the_fields() {
+        use egui::widgets::text_edit::TextEditState;
+        let ctx = egui::Context::default();
+        let id = egui::Id::unique("api_key");
+        TextEditState::default().store(&ctx, id);
+        forget_typed_text(&ctx);
+        assert!(TextEditState::load(&ctx, id).is_none());
+    }
+
+    #[test]
+    fn the_answer_being_written_is_kept_when_the_session_ends() {
+        let (q, a) = (vec!["¿Qué?".to_string()], vec!["Es que…".to_string()]);
+        assert_eq!(
+            partial_turn(Some(7), &[7], &q, &a),
+            Some(("¿Qué?".into(), "Es que…".into()))
+        );
+        assert_eq!(partial_turn(None, &[7], &q, &a), None, "ya guardada");
+    }
+
+    #[test]
+    fn a_button_is_not_repeated_while_the_fallback_answers() {
+        assert!(blocks_repeat(false, true));
+        assert!(!blocks_repeat(false, false));
+        assert!(
+            !blocks_repeat(true, true),
+            "en vivo un segundo botón es legítimo"
+        );
+    }
+
+    #[test]
+    fn each_spare_key_goes_once_with_its_own_model() {
+        let key = |name: &str, api_key: &str, model: &str| store::ExtraKey {
+            name: name.into(),
+            api_key: api_key.into(),
+            model: model.into(),
+        };
+        let extra = [
+            key("", " b ", ""),
+            key("vacía", "  ", ""),
+            key("Trabajo", "c", "otro"),
+            key("la principal", "a ", ""),
+            key("repetida", "c", ""),
+        ];
+        let out = spares(&extra, "a", "principal", "Cuenta");
+        let got: Vec<_> = out
+            .iter()
+            .map(|s| (s.name.as_str(), s.api_key.as_str(), s.model.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [("Cuenta #2", "b", "principal"), ("Trabajo", "c", "otro")]
+        );
+    }
+
+    #[test]
+    fn a_new_request_starts_with_the_key_in_use() {
+        let mut keys = ["a", "b", "c"].map(String::from);
+        start_with_key(&mut keys, "b");
+        assert_eq!(keys, ["b", "c", "a"]);
+        start_with_key(&mut keys, "otra");
+        assert_eq!(keys, ["b", "c", "a"]);
+    }
+
+    #[test]
+    fn requests_leave_in_the_order_they_were_pressed() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut last = None;
+        // La primera espera la captura de la pantalla; la segunda no captura nada.
+        for (label, wait) in [("Capturar", 200u64), ("Resumir", 0)] {
+            let tx = tx.clone();
+            spawn_in_order(rt.handle(), &mut last, async move {
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+                tx.send(label).unwrap();
+            });
+        }
+        let sent: Vec<_> = (0..2)
+            .map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap())
+            .collect();
+        assert_eq!(sent, ["Capturar", "Resumir"]);
+    }
+
+    #[test]
+    fn a_long_notice_stays_inside_the_smallest_window() {
+        let ctx = egui::Context::default();
+        // La ventana de sesión más pequeña.
+        let full = Rect::from_min_size(Pos2::ZERO, Vec2::new(420.0, 340.0));
+        let keys: Vec<String> = store::default_keybinds().into_values().collect();
+        let msg = busy_shortcuts_message(Lang::Es, &keys);
+        let mut rect = Rect::NOTHING;
+        let input = egui::RawInput {
+            screen_rect: Some(full),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            rect = paint_toast(ui.painter(), full, &msg, &theme::palette("dark"), 1.0);
+        });
+        out.textures_delta.clear();
+        assert!(full.contains_rect(rect), "{rect:?}");
+    }
+
+    #[test]
+    fn a_busy_shortcut_is_named() {
+        let msg = busy_shortcuts_message(Lang::Es, &["Ctrl+Shift+E".into(), "Ctrl+M".into()]);
+        assert!(msg.ends_with(": Ctrl+M, Ctrl+Shift+E"), "{msg}");
+    }
+
+    #[test]
+    fn attachment_errors_come_in_the_interface_language() {
+        let missing = std::env::temp_dir().join("copiar-no-existe.txt");
+        let (found, errors) = read_attachments(&[missing], Lang::Es);
+        assert!(found.is_empty());
+        assert_eq!(errors, "copiar-no-existe.txt: El archivo ya no existe.");
+    }
 }

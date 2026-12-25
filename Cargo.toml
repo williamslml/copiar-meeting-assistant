@@ -1,6 +1,6 @@
 [package]
 name = "copiar-rs"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Asistente de reuniones con IA en tiempo real para Windows: escucha el audio del sistema y responde en texto con Gemini Live."
 keywords = ["meeting-assistant", "gemini", "ai", "windows", "egui"]
@@ -30,7 +30,7 @@ pdf-extract = "0.12.1"
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.101"
-features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Security_Cryptography"]
+features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_JobObjects"]
 
 [dev-dependencies]
 tokio = { version = "1.54.2", features = ["net", "rt", "macros", "time"] }
