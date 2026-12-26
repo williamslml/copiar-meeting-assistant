@@ -22,6 +22,9 @@ pub enum Out {
         id: u64,
         question: String,
         answer: String,
+        /// Lo que pidió la persona (vacío si no pidió nada) y lo que dijo la otra: `question` los junta.
+        request: String,
+        said: String,
     },
 }
 
@@ -29,6 +32,8 @@ pub enum Out {
 struct Asked {
     id: u64,
     label: String,
+    /// No lo pidió la persona: es lo que se oyó, preguntado por escrito.
+    spoken: bool,
 }
 
 #[derive(Default)]
@@ -59,6 +64,16 @@ pub(crate) fn should_show(asked: bool, realtime: bool, heard: &str) -> bool {
     asked || (realtime && heard.chars().filter(|c| c.is_alphanumeric()).count() >= 4)
 }
 
+/// Lo pedido y lo oído en una línea.
+fn both(label: &str, said: &str) -> String {
+    let join = if label.is_empty() || said.is_empty() {
+        ""
+    } else {
+        " — "
+    };
+    format!("{label}{join}{said}")
+}
+
 impl Turns {
     /// Todo lo oído que aún no pertenece a un turno cerrado.
     pub fn pending_speech(&self) -> String {
@@ -81,7 +96,16 @@ impl Turns {
     }
 
     pub fn request(&mut self, id: u64, label: String) {
-        let asked = Some(Asked { id, label });
+        self.ask(id, label, false);
+    }
+
+    /// Lo que dijo la otra persona, preguntado por escrito.
+    pub fn request_spoken(&mut self, id: u64, said: String) {
+        self.ask(id, said, true);
+    }
+
+    fn ask(&mut self, id: u64, label: String, spoken: bool) {
+        let asked = Some(Asked { id, label, spoken });
         if self.answer.is_empty() {
             self.asked_over_speech = !self.heard.trim().is_empty();
             self.asked = asked;
@@ -144,16 +168,25 @@ impl Turns {
         let mut out = Vec::new();
         // En el historial queda lo pedido; lo oído se añade solo si es habla y no un ruido suelto.
         let heard = self.heard.trim();
-        let question = match &self.asked {
-            Some(asked) if should_show(false, true, heard) => format!("{} — {heard}", asked.label),
-            Some(asked) => asked.label.clone(),
-            None => heard.to_string(),
+        let (label, spoken) = match &self.asked {
+            Some(asked) => (asked.label.trim(), asked.spoken),
+            None => ("", false),
         };
-        if self.shown && !question.trim().is_empty() && !self.answer.trim().is_empty() {
+        let noise = self.asked.is_some() && !should_show(false, true, heard);
+        let heard = if noise { "" } else { heard };
+        let question = both(label, heard);
+        let (request, said) = if spoken {
+            (String::new(), question.clone())
+        } else {
+            (label.to_string(), heard.to_string())
+        };
+        if self.shown && !question.is_empty() && !self.answer.trim().is_empty() {
             out.push(Out::Done {
                 id: self.id,
-                question: question.trim().to_string(),
+                question,
                 answer: self.answer.trim().to_string(),
+                request,
+                said,
             });
         }
         self.answer.clear();
@@ -243,6 +276,50 @@ mod tests {
             done(&t.generation_complete()),
             Some(("cuál es tu experiencia con Python", "Mucha."))
         );
+    }
+
+    #[test]
+    fn a_finished_turn_tells_what_was_said_from_what_was_requested() {
+        // Lo oído, el botón, y si el botón es en realidad lo oído preguntado por escrito.
+        for (heard, asked, question, request, said) in [
+            ("es muy caro", None, "es muy caro", "", "es muy caro"),
+            ("", Some(("Resumir", false)), "Resumir", "Resumir", ""),
+            (
+                "es muy caro",
+                Some(("Resumir", false)),
+                "Resumir — es muy caro",
+                "Resumir",
+                "es muy caro",
+            ),
+            ("", Some(("es caro", true)), "es caro", "", "es caro"),
+            (
+                "y lento",
+                Some(("es caro", true)),
+                "es caro — y lento",
+                "",
+                "es caro — y lento",
+            ),
+        ] {
+            let mut t = Turns::default();
+            t.input(heard);
+            match asked {
+                Some((label, true)) => t.request_spoken(1, label.into()),
+                Some((label, false)) => t.request(1, label.into()),
+                None => {}
+            }
+            t.output("Vale.", true);
+            let out = t.generation_complete();
+            let [Out::Done {
+                question: q,
+                request: r,
+                said: s,
+                ..
+            }] = &out[..]
+            else {
+                panic!("{out:?}")
+            };
+            assert_eq!((&q[..], &r[..], &s[..]), (question, request, said));
+        }
     }
 
     #[test]

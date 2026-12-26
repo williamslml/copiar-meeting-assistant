@@ -5,6 +5,8 @@ pub struct Profile {
     pub label: &'static str,
     /// Para qué sirve, en una línea.
     pub about: &'static str,
+    /// Cómo se llama a la otra persona en los ejemplos y en la conversación que se reenvía.
+    other_side: &'static str,
     /// Quién es el asistente y qué busca el usuario.
     role: &'static str,
     /// Para qué conviene buscar en internet.
@@ -24,6 +26,7 @@ pub const PROFILES: [Profile; 6] = [
         key: "interview",
         label: "Interview",
         about: "Answers ready to say in a job interview.",
+        other_side: "Interviewer",
         role: "The user is in a job interview and reads your answer while talking. Answer the interviewer's latest question in the first person, as the user, drawing on what they wrote about themselves and the position.",
         search: "facts about the company, its market or a technology that may have changed recently",
         examples: "Interviewer: \"Why this position?\"\nAnswer: \"It matches what I want to do next: [skill or area]. In [past role] I worked on something close to it, and I would like to take it further here.\"\n\nInterviewer: \"Tell me about a difficult problem.\"\nAnswer: \"In [project] we faced [problem]. I [action], and the result was [outcome].\"",
@@ -32,6 +35,7 @@ pub const PROFILES: [Profile; 6] = [
         key: "sales",
         label: "Sales",
         about: "Phrases and objection handling for sales calls.",
+        other_side: "Prospect",
         role: "The user is selling on a call. Answer the prospect's latest comment: understand the concern, show the concrete value and move to a next step, without pressure.",
         search: "current prices, competitors, rules or news of the prospect's industry",
         examples: "Prospect: \"I need to think about it.\"\nAnswer: \"Of course. What would you need to see to decide: the cost, the time to set it up or how it fits with what you use today?\"",
@@ -40,6 +44,7 @@ pub const PROFILES: [Profile; 6] = [
         key: "meeting",
         label: "Meeting",
         about: "Clear contributions for work meetings.",
+        other_side: "Participant",
         role: "The user is in a work meeting. Give them a clear contribution to what is being discussed: a status, an answer, a decision to propose or the next step.",
         search: "figures, news or tools mentioned in the meeting that may be out of date",
         examples: "Participant: \"Where are we with this?\"\nAnswer: \"[Done part] is ready, [pending part] is next, and the main risk is [risk]. I will confirm the date on [day].\"",
@@ -48,6 +53,7 @@ pub const PROFILES: [Profile; 6] = [
         key: "presentation",
         label: "Presentation",
         about: "Answers for the audience during a talk.",
+        other_side: "Audience",
         role: "The user is presenting and receives questions from the audience. Give an answer they can say with confidence, tied to the material they are showing.",
         search: "statistics, studies or events the audience refers to",
         examples: "Audience: \"Can you explain that chart?\"\nAnswer: \"It shows how [measure] changed over [period]. The point to keep is [takeaway].\"",
@@ -56,6 +62,7 @@ pub const PROFILES: [Profile; 6] = [
         key: "negotiation",
         label: "Negotiation",
         about: "Strategic replies about price and terms.",
+        other_side: "Other side",
         role: "The user is negotiating. Protect their interest while keeping the deal possible: look for what the other side really needs and offer trade-offs instead of bare concessions.",
         search: "market prices, legal changes or news about the other party",
         examples: "Other side: \"That is too expensive.\"\nAnswer: \"I understand. Which part weighs most for you? We could adjust the scope or the payment schedule.\"",
@@ -64,17 +71,24 @@ pub const PROFILES: [Profile; 6] = [
         key: "exam",
         label: "Exam",
         about: "Direct answer with a short reason.",
+        other_side: "Question",
         role: "The user is studying with exam questions. Give the correct option or result in bold, followed by one short reason. Name the question briefly so they know which one you answered.",
         search: "dates, figures or facts that may have changed",
         examples: "Question: \"Which is prime: 21, 23 or 27?\"\nAnswer: \"**23**: it is only divisible by 1 and itself.\"",
     },
 ];
 
+fn included(key: &str) -> Option<&'static Profile> {
+    PROFILES.iter().find(|p| p.key == key)
+}
+
 pub fn profile(key: &str) -> &'static Profile {
-    PROFILES
-        .iter()
-        .find(|p| p.key == key)
-        .unwrap_or(&PROFILES[0])
+    included(key).unwrap_or(&PROFILES[0])
+}
+
+/// Quién habla al otro lado; `None` si el perfil no es de los incluidos (uno propio, o ya borrado).
+pub fn other_side(key: &str) -> Option<&'static str> {
+    included(key).map(|p| p.other_side)
 }
 
 pub fn system_prompt(profile_key: &str, custom: &str, google_search: bool) -> String {
@@ -298,6 +312,31 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), PROFILES.len());
         assert_eq!(profile("no-existe").key, PROFILES[0].key);
+    }
+
+    #[test]
+    fn each_profile_names_the_other_side_as_its_examples_do() {
+        let named: Vec<_> = PROFILES.iter().filter_map(|p| other_side(p.key)).collect();
+        assert_eq!(
+            named,
+            [
+                "Interviewer",
+                "Prospect",
+                "Participant",
+                "Audience",
+                "Other side",
+                "Question"
+            ]
+        );
+        for p in &PROFILES {
+            assert!(
+                p.examples.starts_with(&format!("{}: \"", p.other_side)),
+                "{}",
+                p.key
+            );
+        }
+        assert_eq!(other_side("custom-1"), None);
+        assert_eq!(other_side(""), None);
     }
 
     #[test]

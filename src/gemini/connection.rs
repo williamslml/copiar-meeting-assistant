@@ -2,8 +2,9 @@
 use super::session::State;
 use super::waiting::Request;
 use super::{
-    audio_message, frame_message, live_url, protocol::context_message, setup_message, text_message,
-    CARRIED_WAIT, CONNECT_TIMEOUT, FRAME_SETTLE,
+    audio_message, frame_message, live_url,
+    protocol::{context_message, Exchange},
+    setup_message, text_message, CARRIED_WAIT, CONNECT_TIMEOUT, FRAME_SETTLE,
 };
 use crate::events::{next_id, Cmd, Ev};
 use crate::service_errors::{error_advice, is_quota_error, scrub};
@@ -106,7 +107,7 @@ fn setup_with_memory(state: &State) -> Value {
     } else {
         RESUME_TURNS.1
     };
-    let mut memory = context_message(&state.history, turns).unwrap_or_default();
+    let mut memory = context_message(&state.history, turns, p.other_side).unwrap_or_default();
     // Otra clave puede ser otro modelo: se le cuenta además lo último que se oyó.
     if state.waiting.switching {
         let said = state
@@ -220,6 +221,7 @@ impl Connection<'_> {
                     label,
                     text,
                     frame,
+                    spoken: false,
                 });
                 message
             }
@@ -229,7 +231,11 @@ impl Connection<'_> {
 
     /// Envía una petición guardada y empieza a esperar su respuesta.
     async fn ask(&mut self, request: &Request) -> Result<(), Outcome> {
-        self.turns.request(request.id, request.label.clone());
+        if request.spoken {
+            self.turns.request_spoken(request.id, request.label.clone());
+        } else {
+            self.turns.request(request.id, request.label.clone());
+        }
         self.send_or_drop(text_message(&request.text)).await?;
         self.reply_deadline = Some(self.reply_limit());
         Ok(())
@@ -247,6 +253,7 @@ impl Connection<'_> {
             label: said.clone(),
             text: said,
             frame: None,
+            spoken: true,
         };
         self.state.waiting.request = Some(request.clone());
         self.ask(&request).await
@@ -441,8 +448,14 @@ impl State {
                     id,
                     question,
                     answer,
+                    request,
+                    said,
                 } => {
-                    self.history.push((question.clone(), answer.clone()));
+                    self.history.push(Exchange {
+                        request,
+                        said,
+                        answer: answer.clone(),
+                    });
                     let extra = self.history.len().saturating_sub(RESUME_TURNS.1);
                     self.history.drain(..extra); // no crece sin límite en reuniones largas
                     self.em.emit(Ev::Turn {

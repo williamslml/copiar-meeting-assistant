@@ -134,8 +134,13 @@ pub async fn say(ws: &mut Server, value: Value) {
 
 /// Acepta y devuelve también la dirección pedida (lleva la clave).
 pub async fn accept_at(listener: &tokio::net::TcpListener) -> (Server, String) {
-    use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
     let (stream, _) = accept_tcp(listener).await;
+    handshake(stream).await
+}
+
+/// El saludo de una conexión ya aceptada: devuelve también la dirección pedida.
+pub async fn handshake(stream: tokio::net::TcpStream) -> (Server, String) {
+    use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
     let mut uri = String::new();
     #[allow(clippy::result_large_err)] // lo fija la biblioteca
     let ws = tokio_tungstenite::accept_hdr_async(stream, |req: &Request, res: Response| {
