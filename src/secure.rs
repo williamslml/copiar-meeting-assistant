@@ -262,6 +262,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_file_that_could_not_be_read_is_not_overwritten() {
+        let _data = crate::testing::app_data(); // el aviso de guardado fallido es de toda la app
         use std::os::windows::fs::OpenOptionsExt;
         let p = temp_file("sin-leer.json");
         assert!(save_json(&p, &"lo guardado", true));
@@ -273,6 +274,7 @@ mod tests {
         assert_eq!(load_json::<String>(&p), None);
         drop(lock);
         assert!(!save_json(&p, &"de fábrica", true));
+        assert!(take_save_failure());
         assert_eq!(load_json::<String>(&p).as_deref(), Some("lo guardado"));
         assert!(save_json(&p, &"nuevo", true));
         // borrado mientras seguía sin leer ("Borrar todos los datos"): se puede volver a guardar
@@ -290,6 +292,7 @@ mod tests {
 
     #[test]
     fn a_save_that_fails_says_so_and_leaves_no_temporary_file() {
+        let _data = crate::testing::app_data(); // el aviso de guardado fallido es de toda la app
         let p = temp_file("ocupado-por-carpeta.json");
         std::fs::create_dir_all(&p).unwrap();
         assert!(!save_json(&p, &1, false));
