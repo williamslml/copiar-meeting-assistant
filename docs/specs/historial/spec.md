@@ -61,11 +61,45 @@ El plazo de cada fotograma no cambia: lo que sube, en el peor caso hasta cuatro 
 - Las sesiones guardadas por versiones anteriores se encuentran igual; un archivo dañado no impide buscar en los demás.
 - "Borrar todos los datos" vacía también el buscador y lo encontrado.
 
+## Exportar
+
+Cada fila del historial tiene, junto al botón de copiar, uno que guarda la sesión en un archivo `.md`.
+
+### Comportamiento
+
+- El archivo tiene el mismo texto que la acción de copiar: UTF-8 sin marca de orden de bytes y saltos de línea `LF`. El Bloc de notas lo abre bien: comprobado en Windows 11; el de Windows 10 entiende ese formato desde la versión 1903.
+- Una sesión vacía también se guarda: solo lleva su título.
+- La carpeta y el nombre se eligen en el diálogo de Windows, que añade `.md` si falta y pregunta antes de reemplazar. Mientras está abierto, la ventana se sigue pintando; un doble clic no abre dos.
+- El nombre propuesto es la fecha, la hora y el perfil: `2023-11-14 17-13 Ventas.md`. La fecha va primero para que los archivos salgan en orden y para que ningún perfil dé un nombre reservado de Windows (`CON`, `NUL`).
+- Del perfil se quitan los caracteres que Windows no admite, los invisibles y `%` (el diálogo cambia `%TEMP%` por esa carpeta), y se usan 60 caracteres como máximo.
+- Se escribe en segundo plano y de una pieza: si algo falla, el archivo anterior queda como estaba y no hay uno a medias. Salir de la app espera a que termine, también desde la bandeja y con el borrado de emergencia, que borra antes los datos.
+- Al terminar se lee el nombre del archivo y que no está cifrado; si falla, qué pasó y cómo seguir. Los avisos largos duran más, para que dé tiempo a leerlos.
+- Cancelar no hace nada ni dice nada.
+- El archivo es de la persona: "Borrar todos los datos" y el borrado de emergencia no lo tocan, y la app no recuerda dónde está.
+
+Si la carpeta no admite escritura, casi siempre lo dice antes el propio diálogo de Windows; el aviso de la app cubre lo que el diálogo no ve.
+
+### Fuera de alcance
+
+- Exportar varias sesiones a la vez, una sola reunión del detalle u otros formatos.
+- Cifrar el archivo o incluir lo que copiar no incluye: las instrucciones personalizadas y el modelo.
+
+### Criterios de aceptación
+
+- El archivo es idéntico a lo que se copia, con una sesión normal, vacía o de 5000 turnos, con acentos, emojis y Markdown.
+- Un perfil llamado `CON: "%TEMP%" /\*?` propone un nombre que Windows acepta.
+- Si el archivo que se reemplaza está en uso, la carpeta no admite escritura (aunque el archivo ya exista) o ya no existe, se dice y no cambia nada.
+- Al cerrar la ventana, salir desde la bandeja o usar el borrado de emergencia a mitad de una escritura, el archivo queda entero y sin ningún `.tmp`.
+- Con el diálogo abierto, la ventana sigue respondiendo a los eventos; al cancelar no aparece ningún aviso ni archivo.
+- El botón se alcanza con `Tab`, enseña el foco y un lector de pantalla lee "Guardar en un archivo".
+- Tras "Borrar todos los datos", el archivo sigue ahí.
+
 ## Encaje en el código
 
 | Módulo | Qué hace |
 |---|---|
-| `history_text` | `folded` prepara un texto para compararlo; `Search` busca por partes |
+| `history_text` | `folded` prepara un texto para compararlo; `Search` busca por partes; `markdown` y `file_name` dan el texto y el nombre del archivo |
+| `secure` | `write_outside` escribe de una pieza fuera de la carpeta de la app; `exit` cierra la app sin cortarlo |
 | `md` | `without_latex_marks` quita los delimitadores de fórmulas, para el detalle y para buscar |
-| `app` | Guarda la búsqueda en `HistoryScreen` y la corrige al borrar |
-| `views` | Avanza la búsqueda en cada fotograma y pinta lo encontrado |
+| `app` | Guarda la búsqueda en `HistoryScreen` y la corrige al borrar; `export` pide dónde guardar y escribe por detrás |
+| `views` | Avanza la búsqueda en cada fotograma y pinta lo encontrado; `frame` abre el diálogo |

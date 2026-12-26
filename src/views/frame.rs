@@ -38,6 +38,13 @@ impl eframe::App for App {
             }
         }
         self.paint(ui);
+        if self.export_asked() {
+            let dialog = rfd::FileDialog::new()
+                .add_filter("Markdown", &["md"])
+                .set_title(self.lang.tr("Save session"))
+                .set_parent(&*frame);
+            self.choose_where(|name| dialog.set_file_name(name).save_file());
+        }
     }
 }
 
@@ -126,14 +133,21 @@ impl App {
     fn draw_toast(&mut self, ui: &mut egui::Ui, full: Rect) {
         let Some((msg, t)) = &self.toast else { return };
         let age = t.elapsed().as_secs_f32();
-        if age > 1.8 {
+        let lasts = toast_seconds(msg);
+        if age > lasts {
             self.toast = None;
             return;
         }
         ui.ctx().request_repaint_after(Duration::from_millis(60));
-        let alpha = ((1.8 - age) / 0.4).clamp(0.0, 1.0);
+        let alpha = ((lasts - age) / 0.4).clamp(0.0, 1.0);
         paint_toast(ui.painter(), full, msg, &self.pal, alpha);
     }
+}
+
+/// Cuánto se ve un aviso: da tiempo a leerlo.
+fn toast_seconds(msg: &str) -> f32 {
+    const PER_CHARACTER: f32 = 0.06;
+    (msg.chars().count() as f32 * PER_CHARACTER).clamp(1.8, 10.0)
 }
 
 /// Dibuja el aviso centrado cerca del pie y devuelve el sitio que ocupa.
@@ -218,6 +232,13 @@ mod tests {
     use super::*;
     use crate::testing::{paint, screen};
     use crate::{i18n::Lang, shortcuts, theme};
+
+    #[test]
+    fn a_long_notice_lasts_long_enough_to_be_read() {
+        assert_eq!(toast_seconds("Copiado"), 1.8);
+        assert!(toast_seconds(&"a".repeat(100)) > 5.0);
+        assert_eq!(toast_seconds(&"a".repeat(5_000)), 10.0);
+    }
 
     #[test]
     fn a_long_notice_stays_inside_the_smallest_window() {

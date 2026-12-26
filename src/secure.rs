@@ -1,9 +1,11 @@
 //! Archivos a salvo: se escriben de una pieza (un corte de luz no los deja a medias), los que llevan
 //! datos personales se cifran con la cuenta de Windows (DPAPI) y los dañados se apartan sin perderlos.
 use serde::{de::DeserializeOwned, Serialize};
+use std::fs::File;
+use std::io::{Error, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Marca de los archivos cifrados. Los que no la llevan son de versiones anteriores y se leen igual.
 const MAGIC: &[u8] = b"DPAPI1\n";
@@ -60,18 +62,63 @@ fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let temp = temporary(path);
-    let written = write_synced(&temp, data).and_then(|()| std::fs::rename(&temp, path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    written
+    put_in_place(File::create(&temp)?, &temp, path, data, 1)
 }
 
-/// Escribe y espera a que esté en el disco de verdad.
-fn write_synced(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let mut file = std::fs::File::create(path)?;
-    std::io::Write::write_all(&mut file, data)?;
-    file.sync_all()
+/// Escribe en `temp`, espera a que esté en el disco de verdad y lo pone en `path`, con esos intentos.
+fn put_in_place(
+    mut file: File,
+    temp: &Path,
+    path: &Path,
+    data: &[u8],
+    times: u32,
+) -> std::io::Result<()> {
+    let mut placed = std::io::Write::write_all(&mut file, data).and_then(|()| file.sync_all());
+    drop(file);
+    let written = placed.is_ok();
+    if written {
+        insist(times, || {
+            placed = std::fs::rename(temp, path);
+            placed.is_ok().then_some(())
+        });
+    }
+    placed.map_err(|e| {
+        if std::fs::remove_file(temp).is_err() {
+            // En una carpeta que no deja borrar, al menos queda vacío.
+            let _ = File::create(temp);
+            e
+        } else if written && path.exists() {
+            Error::new(ErrorKind::ResourceBusy, e)
+        } else {
+            e
+        }
+    })
+}
+
+/// Tomado mientras se escribe un archivo de la persona.
+static WRITING_OUTSIDE: Mutex<()> = Mutex::new(());
+
+/// Espera a que termine de escribirse un archivo de la persona. No empieza otro mientras se conserve lo devuelto.
+pub fn finish_writing() -> MutexGuard<'static, ()> {
+    WRITING_OUTSIDE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Cierra la app ya, pero sin dejar a medias un archivo de la persona.
+pub fn exit() -> ! {
+    let _writing = finish_writing();
+    std::process::exit(0)
+}
+
+/// Escribe de una pieza en una carpeta de la persona: no la crea si falta ni toca ningún otro archivo.
+/// Insiste si otro programa retiene el archivo un momento. `ResourceBusy` es que no se dejó reemplazar;
+/// con cualquier otro error, el problema es de la carpeta o del disco.
+pub fn write_outside(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let _writing = finish_writing();
+    let name = format!("{}-{}.tmp", crate::brand::SLUG, crate::clock::now_ms());
+    let temp = path.with_file_name(name);
+    put_in_place(File::create_new(&temp)?, &temp, path, data, 10)
 }
 
 /// Repite algo que falla mientras otro programa retiene un archivo, con una pausa entre intentos.
@@ -316,6 +363,43 @@ mod tests {
         assert!(!p.with_extension("tmp").exists(), "quedó el temporal");
         assert!(take_save_failure());
         assert!(save_json(&temp_file("sano.json"), &1, false));
+    }
+
+    #[test]
+    fn a_write_that_fails_halfway_keeps_the_previous_file() {
+        let path = temp_file("notas.md");
+        let temp = path.with_file_name("a-medias.tmp");
+        std::fs::write(&path, "lo anterior").unwrap();
+        std::fs::write(&temp, "a med").unwrap();
+        // Abierto solo para leer, la escritura falla como con el disco lleno.
+        let broken = File::open(&temp).unwrap();
+        assert!(put_in_place(broken, &temp, &path, b"lo nuevo", 1).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "lo anterior");
+        assert!(!temp.exists(), "quedó el temporal");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_that_does_not_allow_deleting_keeps_no_text_of_a_failed_write() {
+        let dir = crate::testing::TempDir::new();
+        let icacls = |args: &[&str]| {
+            let done = std::process::Command::new("icacls")
+                .arg(&*dir)
+                .args(args)
+                .output();
+            assert!(done.unwrap().status.success());
+        };
+        std::fs::write(dir.join("notas.md"), "").unwrap();
+        icacls(&["/deny", "*S-1-1-0:(OI)(IO)(DE)", "*S-1-1-0:(DC)"]);
+        let written = write_outside(&dir.join("notas.md"), b"privado");
+        let left: Vec<u64> = std::fs::read_dir(&*dir)
+            .unwrap()
+            .map(|e| e.unwrap().metadata().unwrap().len())
+            .collect();
+        icacls(&["/reset", "/T"]);
+        // Ya había un archivo con ese nombre, pero la culpa es de la carpeta.
+        assert_eq!(written.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        assert!(left.iter().all(|size| *size == 0), "{left:?}");
     }
 
     #[cfg(windows)]

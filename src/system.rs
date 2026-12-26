@@ -7,7 +7,7 @@ use crate::{
     events::{Cmd, Emitter, Ev},
     gemini::Endpoint,
     i18n::Lang,
-    keys, platform, screen,
+    keys, platform, screen, secure,
     shortcuts::{self, Action},
     tray, updates,
 };
@@ -141,13 +141,17 @@ fn spawn_tray_listener(quit_id: MenuId, ctx: egui::Context, em: Emitter) {
         let rx = MenuEvent::receiver();
         while let Ok(ev) = rx.recv() {
             if ev.id == quit_id {
-                // La app guarda lo que quedó a medias y sale; si no responde, se sale igual.
-                quitter.emit(Ev::Quit);
-                std::thread::sleep(Duration::from_secs(1));
-                std::process::exit(0);
+                quit(&quitter);
             }
         }
     });
+}
+
+/// La app guarda lo que quedó a medias y sale; si no responde, se sale igual.
+fn quit(em: &Emitter) -> ! {
+    em.emit(Ev::Quit);
+    std::thread::sleep(Duration::from_secs(1));
+    secure::exit()
 }
 
 fn spawn_hotkey_listener(map: Shortcuts, em: Emitter) {
@@ -165,4 +169,37 @@ fn spawn_hotkey_listener(map: Shortcuts, em: Emitter) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{child_test, temp_file};
+
+    const CHILD: &str = "COPIAR_QUIT_CHILD";
+
+    /// Hace de app que no atiende la bandeja cuando lo lanza la otra prueba; suelta, no hace nada.
+    #[test]
+    fn quit_child_process() {
+        let Some(path) = std::env::var_os(CHILD) else {
+            return;
+        };
+        let (started, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _writing = secure::finish_writing();
+            started.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(1500)); // un disco más lento que el plazo de salida
+            std::fs::write(path, "entero").unwrap();
+        });
+        wait.recv().unwrap();
+        quit(&Emitter::for_test().0);
+    }
+
+    #[test]
+    fn quitting_from_the_tray_does_not_cut_a_file_being_written() {
+        let file = temp_file("a.md");
+        let mut child = child_test("system::tests::quit_child_process", CHILD, &*file);
+        assert!(child.output().unwrap().status.success());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "entero");
+    }
 }

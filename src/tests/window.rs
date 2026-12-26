@@ -106,16 +106,16 @@ impl Window {
         self.texts().iter().any(|(t, _)| t.contains(text))
     }
 
-    /// Pulsa el texto exacto, como lo haría la persona.
-    pub fn click(&mut self, text: &str) {
+    /// Pulsa el texto exacto, como lo haría la persona. Devuelve lo que se pidió al sistema (copiar, abrir).
+    pub fn click(&mut self, text: &str) -> Vec<egui::OutputCommand> {
         let texts = self.texts();
         let Some((_, rect)) = texts.iter().rfind(|(t, _)| t == text) else {
             panic!("no se ve «{text}» en {:?}", names(&texts));
         };
-        self.click_at(rect.center());
+        self.click_at(rect.center())
     }
 
-    pub fn click_at(&mut self, pos: Pos2) {
+    pub fn click_at(&mut self, pos: Pos2) -> Vec<egui::OutputCommand> {
         let button = |pressed| Event::PointerButton {
             pos,
             button: PointerButton::Primary,
@@ -124,8 +124,9 @@ impl Window {
         };
         self.frame(vec![Event::PointerMoved(pos)]);
         self.frame(vec![button(true)]);
-        self.frame(vec![button(false)]);
+        let released = self.frame(vec![button(false)]);
         self.frame(vec![Event::PointerGone]);
+        released.platform_output.commands
     }
 
     /// Deja pasar fotogramas hasta que se cumpla `done`.

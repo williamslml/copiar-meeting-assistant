@@ -132,6 +132,7 @@ impl IconAt<'_> {
         if !self.enabled {
             return resp;
         }
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, self.enabled, self.tip));
         resp.on_hover_text(self.tip)
             .on_hover_cursor(egui::CursorIcon::PointingHand)
     }

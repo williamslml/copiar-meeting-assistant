@@ -214,15 +214,8 @@ mod tests {
     const CHILD: &str = "COPIAR_PDF_CHILD";
 
     pub(super) fn child_command(path: &Path) -> Command {
-        let mut c = Command::new(std::env::current_exe().unwrap());
-        c.args([
-            "attachments::pdf::tests::pdf_child_process",
-            "--exact",
-            "--nocapture",
-            "--quiet",
-        ])
-        .env(CHILD, path);
-        c
+        let test = "attachments::pdf::tests::pdf_child_process";
+        crate::testing::child_test(test, CHILD, path)
     }
 
     /// Hace de proceso hijo cuando lo lanza otra prueba; suelta, no hace nada.

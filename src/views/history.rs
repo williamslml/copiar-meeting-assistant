@@ -14,6 +14,7 @@ const SEARCH_BUDGET: Duration = Duration::from_millis(6);
 enum RowAction {
     Open,
     Copy,
+    Save,
     AskDelete,
     Answer(Confirm),
 }
@@ -101,6 +102,7 @@ impl App {
                 ctx.copy_text(history_text::markdown(session, &self.profiles, self.lang));
                 self.show_toast(self.lang.tr("Copied"));
             }
+            RowAction::Save => self.export_session(i),
             RowAction::AskDelete => {
                 self.history.confirm_row = Some(session.session_id.clone());
                 self.history.refocus = by_keyboard;
@@ -146,7 +148,7 @@ impl App {
             pal.text,
         );
         // Con un perfil de nombre largo, se recorta antes de llegar a los botones de la fila.
-        let buttons_w = if confirming { 204.0 } else { 110.0 };
+        let buttons_w = if confirming { 204.0 } else { 146.0 };
         let preview = one_line(
             ui,
             &history_text::preview(session, &self.profiles, self.lang),
@@ -220,6 +222,10 @@ impl App {
         let copy = self.lang.tr("Copy conversation");
         if clicked(88.0, &format!("copy-{id}"), ICON_COPY, copy, pal.text) {
             return Some(RowAction::Copy);
+        }
+        let save = self.lang.tr("Save to a file");
+        if clicked(124.0, &format!("save-{id}"), ICON_SAVE, save, pal.text) {
+            return Some(RowAction::Save);
         }
         None
     }

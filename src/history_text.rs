@@ -1,4 +1,4 @@
-//! El historial contado con palabras: fechas, resumen de una sesión y su texto para copiar.
+//! El historial contado con palabras: fechas, resumen de una sesión y su texto para copiar o guardar.
 use crate::{
     clock,
     history::Session,
@@ -85,6 +85,35 @@ pub fn markdown(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
         ));
     }
     out
+}
+
+/// Nombre propuesto para el archivo de la sesión: "2023-11-14 17-13 Ventas.md".
+/// Empieza por la fecha: así ningún perfil puede dar un nombre reservado de Windows (CON, NUL...).
+pub fn file_name(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
+    /// Sitio de sobra para reconocerlo sin acercarse al máximo de Windows (255).
+    const MAX_PROFILE: usize = 60;
+    let when = clock::local(s.created_at).map_or_else(
+        || lang.tr("Session").to_string(),
+        |d| {
+            let (year, month, day) = (d.year, d.month, d.day);
+            format!("{year}-{month:02}-{day:02} {:02}-{:02}", d.hour, d.minute)
+        },
+    );
+    let allowed = profile(s, profiles, lang).replace(not_for_file_names, " ");
+    let words: Vec<&str> = allowed.split_whitespace().collect();
+    let short: String = words.join(" ").chars().take(MAX_PROFILE).collect();
+    format!("{}.md", format!("{when} {short}").trim_end())
+}
+
+/// Lo que Windows no admite en un nombre de archivo, los caracteres invisibles, que lo falsean, y `%`: el
+/// diálogo cambia `%TEMP%` por la carpeta de ese nombre y entonces rechaza el nombre.
+fn not_for_file_names(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '%'
+        )
+        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
 /// El texto para comparar: en minúsculas y sin acentos ("Migración" y "migracion" son iguales).
@@ -213,6 +242,47 @@ mod tests {
         let text = markdown(&s, &[], Lang::Es);
         assert!(text.starts_with("# Ventas · "), "{text}");
         assert!(text.ends_with(&expected), "{text}");
+    }
+
+    #[test]
+    fn any_profile_gives_a_file_name_that_windows_admits() {
+        let mut s = Session {
+            created_at: 1_700_049_600_000,
+            profile: Some("custom-1".into()),
+            ..Default::default()
+        };
+        let named = |s: &Session, name: &str| {
+            let profile = CustomProfile {
+                id: "1".into(),
+                name: name.into(),
+                instructions: String::new(),
+            };
+            file_name(s, &[profile], Lang::Es)
+        };
+        let at = time(s.created_at).replace(':', "-");
+        let day = clock::local(s.created_at).unwrap().day;
+        let when = format!("2023-11-{day} {at}");
+        for (name, expected) in [
+            ("Año €: ¿qué?", " Año € ¿qué"),
+            (r#"a<b>c:d"e/f\g|h?i*j"#, " a b c d e f g h i j"),
+            (r"..\..\C:\Windows", " .. .. C Windows"),
+            ("uno\n\tdos\0", " uno dos"),
+            ("factura\u{202e}fdp", " factura fdp"),
+            ("%TEMP% al 100 %", " TEMP al 100"),
+            ("CON", " CON"),
+            ("Dr. Pérez. ", " Dr. Pérez."),
+            ("日本 🙂", " 日本 🙂"),
+            ("***", ""),
+        ] {
+            assert_eq!(named(&s, name), format!("{when}{expected}.md"), "{name}");
+        }
+        assert!(named(&s, &"🙂".repeat(5_000)).encode_utf16().count() < 160);
+        // Una fecha imposible, de un archivo editado a mano: tampoco queda un nombre reservado.
+        s.created_at = u64::MAX;
+        assert_eq!(named(&s, "NUL"), "Sesión NUL.md");
+        s.profile = None;
+        s.created_at = 1_700_049_600_000;
+        assert_eq!(file_name(&s, &[], Lang::En), format!("{when} Session.md"));
     }
 
     #[test]

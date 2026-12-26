@@ -52,7 +52,7 @@ Un atajo nuevo necesita `Ctrl` o `Alt` (o ser una tecla `F`) y no puede repetir 
 
 ## Historial
 
-Las sesiones guardadas se buscan por lo que se habló en ellas. Ver [historial](../historial/spec.md).
+Las sesiones guardadas se buscan por lo que se habló en ellas y se guardan en un archivo `.md`. Ver [historial](../historial/spec.md).
 
 ## Datos
 
@@ -64,7 +64,7 @@ El audio y las capturas se envían a Google (Gemini) únicamente mientras hay un
 
 Al abrirse, la app pregunta a GitHub si hay una versión más nueva, sin enviar ningún dato tuyo; se puede desactivar. Ver [aviso de versión nueva](../aviso-de-version/spec.md).
 
-"Borrar todos los datos" en Configuración borra todo lo que hay en esa carpeta y deja solo los ajustes de fábrica.
+"Borrar todos los datos" en Configuración borra todo lo que hay en esa carpeta y deja solo los ajustes de fábrica. Las sesiones exportadas a un archivo están fuera de ella: no se borran.
 
 ## Nombre
 

@@ -59,6 +59,16 @@ Al terminar, la respuesta aparece en la ventana y puedes copiarla.
 
 Al terminar, ves la conversación. Al volver, tu búsqueda sigue ahí.
 
+### Guardar una sesión en un archivo
+
+1. Abre **Historial**.
+2. En la fila de la sesión, pulsa el botón del disquete, **Guardar en un archivo**.
+3. Elige la carpeta y, si quieres, cambia el nombre. Pulsa **Guardar**.
+
+Al terminar, tienes un archivo `.md` con el mismo texto que al copiar la conversación. Se abre con el Bloc de notas o con cualquier editor.
+
+Ese archivo **no está cifrado**: puede leerlo cualquiera que llegue a él. Queda fuera de la app, así que **Borrar todos los datos** no lo borra; si ya no lo quieres, bórralo tú.
+
 ### Crear un perfil propio
 
 1. Abre **Perfiles**.
@@ -83,7 +93,7 @@ Con **Descartar**, el aviso no vuelve a salir hasta la siguiente versión. Para 
 2. Pulsa **Borrar todos los datos**.
 3. Confirma.
 
-Al terminar, se borran las claves, los perfiles, los adjuntos y el historial. No se puede deshacer.
+Al terminar, se borran las claves, los perfiles, los adjuntos y el historial. No se puede deshacer. Los archivos en los que guardaste una sesión siguen donde los dejaste.
 
 ## Problemas frecuentes
 
@@ -93,6 +103,8 @@ Al terminar, se borran las claves, los perfiles, los adjuntos y el historial. No
 | Se agotó la cuota de Gemini. Prueba más tarde o elige otro modelo. | Llegaste al límite de todas tus claves. | Espera, elige otro modelo o agrega la clave de otra cuenta en **Conexión**. |
 | Se perdió la conexión. Vuelve a empezar la sesión. | La sesión en vivo se cortó. | Revisa tu internet y empieza otra sesión. |
 | No se pudo abrir la salida de audio. Revisa que los altavoces o audífonos estén conectados y libres. | Windows no tiene salida de audio o la usa otro programa. | Conecta un dispositivo, cierra el programa que lo use y prueba otra vez. |
+| No se pudo guardar. No tienes permiso en esa carpeta. Elige otra. | Windows no te deja escribir en esa carpeta. | Guarda la sesión en otra, como Documentos. |
+| No se pudo reemplazar el archivo. Cierra el programa que lo usa o elige otro nombre. | Otro programa tiene abierto el archivo que ibas a reemplazar, que sigue como estaba. | Cierra ese programa o guarda con otro nombre. |
 | Suena muy bajo para captarlo. Sube el volumen. | El volumen del equipo es bajo. | Súbelo y pulsa **Probar audio**. |
 | Tu clave no tiene ninguna opción que funcione con esta app. | La clave no da acceso a un modelo compatible. | Crea otra clave en Google AI Studio. |
 | Otra app ya usa algunos atajos | Dos aplicaciones usan la misma combinación. | Cambia el atajo en **Atajos**. |

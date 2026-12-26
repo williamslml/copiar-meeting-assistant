@@ -11,6 +11,7 @@ Los términos del negocio y cómo se llaman en el código. Si un término aparec
 | Borrado de emergencia | Acción de borrado que se lanza con un atajo | `EmergencyErase` |
 | Clave de repuesto | Clave de otra cuenta, para cuando se agota la cuota | `ExtraKey`, `Spare` |
 | Clic a través | La ventana deja pasar los clics | `ToggleClickThrough` |
+| Exportar | Guardar una sesión del historial en un archivo `.md`, fuera de la app y sin cifrar | `export_session` |
 | Modo de pantalla | Cuándo se envía la pantalla | `ScreenMode` |
 | Perfil | Papel e instrucciones para un tipo de reunión | `CustomProfile` |
 | Sesión | Conexión en vivo mientras dura la reunión | `Session` |

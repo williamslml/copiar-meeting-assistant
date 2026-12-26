@@ -90,6 +90,11 @@ pub enum Ev {
         erased: u64,
         version: String,
     },
+    /// Se guardó una sesión en el archivo de ese nombre, o por qué no se pudo.
+    Exported {
+        file: String,
+        error: Option<&'static str>,
+    },
     /// "Salir" en la bandeja: se guarda lo que quede a medias y se cierra.
     Quit,
     /// Archivos adjuntos ya leídos. `erased` descarta los que se pidieron antes de borrar todo.

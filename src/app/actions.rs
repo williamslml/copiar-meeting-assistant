@@ -1,6 +1,6 @@
 //! Los atajos globales: registrarlos y hacer lo que pide cada uno.
 use super::*;
-use crate::{keys, platform, shortcuts::Action};
+use crate::{keys, platform, secure, shortcuts::Action};
 
 /// Cuántas veces se intenta el borrado de emergencia; en cada una se espera un momento a lo que esté en uso.
 const ERASE_TRIES: usize = 6;
@@ -62,7 +62,7 @@ impl App {
                 self.end_session();
                 // Con la ventana oculta no se puede avisar: si algo sigue en uso, se insiste antes de salir.
                 let _ = (0..ERASE_TRIES).any(|_| settings::erase_everything());
-                std::process::exit(0); // nada debe volver a escribir datos
+                secure::exit(); // nada debe volver a escribir datos
             }
         }
     }
