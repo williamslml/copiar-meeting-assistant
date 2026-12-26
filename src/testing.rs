@@ -6,6 +6,7 @@ use serde_json::Value;
 use std::io::{Read, Write};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -93,6 +94,15 @@ pub fn data_dir() -> PathBuf {
         .unwrap_or_else(PoisonError::into_inner)
         .clone()
         .expect("esta prueba toca los datos de la app: debe empezar con testing::app_data()")
+}
+
+/// Lanza `test` en otro proceso, con `value` en la variable `var`: para lo que cierra o mata el proceso.
+pub fn child_test(test: &str, var: &str, value: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child
+        .args([test, "--exact", "--nocapture", "--quiet"])
+        .env(var, value);
+    child
 }
 
 pub type Server = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;

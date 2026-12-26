@@ -72,6 +72,26 @@ impl Lang {
             "Go to Connection" => "Ir a Conexión",
             "No sessions yet. Start one from Get Started." => "Aún no hay sesiones. Inicia una desde Comenzar.",
             "Copy conversation" => "Copiar conversación",
+            "Save to a file" => "Guardar en un archivo",
+            "Save session" => "Guardar sesión",
+            "Session saved in {file}. The file is not encrypted." => {
+                "Sesión guardada en {file}. El archivo no está cifrado."
+            }
+            "Could not save. You do not have permission in that folder. Choose another one." => {
+                "No se pudo guardar. No tienes permiso en esa carpeta. Elige otra."
+            }
+            "Could not save. That folder is no longer there. Choose another one." => {
+                "No se pudo guardar. Esa carpeta ya no está. Elige otra."
+            }
+            "Could not save. There is no space left. Free up some or choose another folder." => {
+                "No se pudo guardar. No queda espacio. Libera un poco o elige otra carpeta."
+            }
+            "Could not replace the file. Close the program using it or choose another name." => {
+                "No se pudo reemplazar el archivo. Cierra el programa que lo usa o elige otro nombre."
+            }
+            "Could not save the file. Try again or choose another folder." => {
+                "No se pudo guardar el archivo. Vuelve a intentarlo o elige otra carpeta."
+            }
             "Profiles" => "Perfiles",
             "Create your own and choose it in Get Started." => "Crea los tuyos y elígelos en Comenzar.",
             "New profile" => "Nuevo perfil",

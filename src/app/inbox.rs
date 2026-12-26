@@ -62,6 +62,7 @@ impl App {
                     self.on_attachments(found, errors);
                 }
             }
+            Ev::Exported { file, error } => self.on_exported(&file, error),
             Ev::Shortcut(action) => self.handle_action(ctx, action),
             Ev::ClickThroughOff => {
                 self.click_through = false;
@@ -75,7 +76,7 @@ impl App {
             Ev::Quit => {
                 self.end_session();
                 self.flush_prefs();
-                std::process::exit(0);
+                crate::secure::exit();
             }
         }
     }

@@ -27,6 +27,7 @@ pub const ICON_ATTACH: &str = "\u{E723}";
 pub const ICON_DOC: &str = "\u{E8A5}";
 pub const ICON_CHECK: &str = "\u{E73E}";
 pub const ICON_COPY: &str = "\u{E8C8}";
+pub const ICON_SAVE: &str = "\u{E74E}";
 pub const ICON_PAUSE: &str = "\u{E769}";
 
 pub fn icon_font(size: f32) -> FontId {

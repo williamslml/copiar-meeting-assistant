@@ -144,6 +144,7 @@ flowchart LR
   m_profiles --> m_prompts
   m_profiles --> m_store
   m_screen --> m_platform
+  m_secure --> m_brand
   m_secure --> m_clock
   m_settings --> m_i18n
   m_settings --> m_store
@@ -163,6 +164,7 @@ flowchart LR
   m_system --> m_keys
   m_system --> m_platform
   m_system --> m_screen
+  m_system --> m_secure
   m_system --> m_shortcuts
   m_system --> m_tray
   m_system --> m_updates
@@ -176,9 +178,11 @@ flowchart LR
   m_tests --> m_models
   m_tests --> m_profiles
   m_tests --> m_settings
+  m_tests --> m_shortcuts
   m_tests --> m_status
   m_tests --> m_system
   m_tests --> m_testing
+  m_tests --> m_ui
   m_tray --> m_appicon
   m_tray --> m_i18n
   m_turns --> m_events
@@ -241,9 +245,9 @@ flowchart LR
 | `store` | Carpeta de datos: leer, escribir y borrar |
 | `settings` | Ajustes, claves y estado de la app |
 | `history` | Historial de sesiones |
-| `history_text` | El historial en palabras: fechas, resumen, búsqueda y texto para copiar |
 | `system` | Bandeja, atajos globales, audio, pantalla, navegador y servicios de Google y GitHub que usa la app |
 | `updates` | Última versión publicada en GitHub y si es más nueva |
+| `history_text` | El historial en palabras: fechas, resumen, búsqueda, y texto y nombre de archivo para copiar o guardar |
 | `tests` | Pruebas de los flujos y las pantallas completas |
 | `testing` | Carpetas, datos y servidores simulados para las pruebas |
 | `secure` | Escritura segura y cifrado |

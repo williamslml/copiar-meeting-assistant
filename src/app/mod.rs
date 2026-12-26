@@ -5,6 +5,7 @@ mod ask;
 mod audio_test;
 mod connection;
 mod demo;
+mod export;
 mod files;
 mod history_edit;
 mod inbox;
@@ -242,6 +243,7 @@ pub struct App {
     pub keys: KeysScreen,
     pub files: FilesCard,
     pub history: HistoryScreen,
+    exporting: export::Exporting,
     pub profile: ProfilesScreen,
     /// Atajo que se está cambiando.
     pub capturing_keybind: Option<String>,
@@ -319,6 +321,7 @@ impl App {
             keys: Default::default(),
             files: Default::default(),
             history: Default::default(),
+            exporting: Default::default(),
             profile: Default::default(),
             capturing_keybind: None,
             confirm_delete_all: false,
@@ -377,6 +380,7 @@ impl App {
             if self.is_live() {
                 self.end_session();
             }
+            drop(crate::secure::finish_writing()); // no a un diálogo abierto
         }
         self.watch_audio();
         self.tick_audio_test(ctx);

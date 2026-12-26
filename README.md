@@ -76,6 +76,7 @@ No hay cuentas, servidor propio ni telemetría. Usa la app respetando las normas
 | Dato | Lugar |
 |---|---|
 | Clave, contexto, perfiles, adjuntos e historial | `%APPDATA%\copiar-config`, cifrados con tu cuenta de Windows. |
+| Sesiones que guardas en un archivo | En la carpeta que elijas, **sin cifrar**. "Borrar todos los datos" no las borra. |
 | Audio y capturas | Se envían a Google solo durante una sesión activa. |
 | Consulta de la última versión | Al abrirse, la app pregunta a GitHub sin enviar datos tuyos. Se desactiva en **Configuración**. |
 
