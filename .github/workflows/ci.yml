@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  # La lanza release-please.yml: GitHub no avisa a la CI de las solicitudes que abre un flujo.
+  # La lanza release-please.yml: GitHub retiene la CI de las solicitudes que abre un flujo.
   workflow_dispatch:
 
 permissions:
@@ -48,3 +48,27 @@ jobs:
       - name: Ejecutar las pruebas con cobertura
         run: |
           cargo llvm-cov --locked
+
+  # GitHub no cuenta en una solicitud los trabajos lanzados con workflow_dispatch. Su resultado se
+  # publica como estado del commit, que sí cuenta para la protección de main.
+  report:
+    name: Informar del resultado
+    needs: test
+    if: always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'release-please--')
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Publicar el resultado de las pruebas en el commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.test.result }}
+        # "context" es el nombre del trabajo de las pruebas, el que exige main.
+        run: |
+          state=failure
+          if [ "$RESULT" = success ]; then state=success; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state="$state" \
+            -f context=Pruebas \
+            -f description="Resultado de las pruebas: $RESULT" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

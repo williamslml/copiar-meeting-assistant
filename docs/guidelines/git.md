@@ -29,3 +29,4 @@ Cómo se nombran y se suben los cambios en este proyecto. Las reglas que el asis
 
 - SemVer y tag `vX.Y.Z`, publicadas solo cuando hay algo que entregar y cuando la persona lo decide.
 - El CHANGELOG lo escribe release-please desde los commits.
+- La solicitud de versión no necesita que apruebes ninguna ejecución, aunque GitHub muestre el aviso: `Pruebas` llega como estado del commit, desde la CI que lanza `release-please.yml`.
