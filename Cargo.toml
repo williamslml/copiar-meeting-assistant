@@ -1,6 +1,6 @@
 [package]
 name = "copiar-rs"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "Asistente de reuniones con IA en tiempo real para Windows: escucha el audio del sistema y responde en texto con Gemini Live."
 keywords = ["meeting-assistant", "gemini", "ai", "windows", "egui"]

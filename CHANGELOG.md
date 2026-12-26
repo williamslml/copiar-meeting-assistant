@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/williamslml/copiar-meeting-assistant/compare/v0.1.2...v0.1.3) (2026-12-26)
+
+
+### Fixed
+
+* **connection:** aclarar las claves de API y meter el ojo en el campo ([35f0cde](https://github.com/williamslml/copiar-meeting-assistant/commit/35f0cdee5c602cc7180167a5cf8a638ed2f09c22))
+
 ## [0.1.2](https://github.com/williamslml/copiar-meeting-assistant/compare/v0.1.1...v0.1.2) (2026-12-26)
 
 
