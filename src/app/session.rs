@@ -38,19 +38,31 @@ impl App {
             self.prefs.realtime,
             self.meeting.heard_log.clone(),
         );
-        let (capture, problem) = (self.system.listen)(session.sender(), self.prefs.reply_delay_ms);
-        if problem.is_some() {
-            self.show_toast(self.lang.tr("Could not open the audio output; retrying"));
-        }
+        let capture = (self.system.listen)(session.sender(), self.prefs.reply_delay_ms);
         self.watch_screen(&session, &capture, em);
         self.record(|_| {});
         self.live = Some(Live {
             session,
             capture,
             started: Instant::now(),
+            audio_checked: false,
         });
         self.view = View::Assistant;
         self.register_hotkeys();
+    }
+
+    /// Avisa, una vez, de que la salida de audio no se pudo abrir.
+    pub(super) fn watch_audio(&mut self) {
+        let Some(live) = self.live.as_mut().filter(|live| !live.audio_checked) else {
+            return;
+        };
+        let Some(opened) = live.capture.opened() else {
+            return;
+        };
+        live.audio_checked = true;
+        if !opened {
+            self.show_toast(self.lang.tr("Could not open the audio output; retrying"));
+        }
     }
 
     fn session_params(&self) -> SessionParams {
@@ -128,6 +140,10 @@ impl App {
         if !unsaved.is_empty() {
             self.record(|s| unsaved.iter().for_each(|(q, a)| s.add_turn(q, a)));
         }
+        // Quien sale, borra o abre el historial después cuenta con que ya está todo en su archivo.
+        if let Some(saving) = self.meeting.saving.take() {
+            let _ = saving.join();
+        }
         self.meeting = Meeting::default();
         if let Some(live) = self.live.take() {
             live.capture.stop();
@@ -137,11 +153,12 @@ impl App {
         self.register_hotkeys();
     }
 
-    /// Anota algo en la sesión en curso y la guarda.
+    /// Anota algo en la sesión en curso y la guarda por detrás: una larga detendría la ventana.
     pub(super) fn record(&mut self, note: impl FnOnce(&mut history::Session)) {
         if let Some(session) = &mut self.meeting.record {
             note(session);
-            history::save_session(session);
+            let previous = self.meeting.saving.take();
+            self.meeting.saving = Some(save_after(previous, session.clone()));
         }
     }
 
@@ -213,6 +230,19 @@ impl App {
     }
 }
 
+/// Guarda la sesión cuando termine el guardado anterior: el archivo se queda con lo último.
+fn save_after(
+    previous: Option<std::thread::JoinHandle<()>>,
+    session: history::Session,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        if let Some(previous) = previous {
+            let _ = previous.join();
+        }
+        history::save_session(&session);
+    })
+}
+
 impl Meeting {
     /// Las respuestas que se estaban escribiendo: pregunta y texto hasta ahora.
     fn unsaved_answers(&self) -> Vec<(String, String)> {
@@ -256,6 +286,20 @@ mod tests {
         assert_eq!(meeting.unsaved_answers().len(), 1);
         meeting.saved(7);
         assert!(meeting.unsaved_answers().is_empty());
+    }
+
+    #[test]
+    fn saves_go_one_after_another_without_stopping_the_window() {
+        let _data = crate::testing::app_data();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let slow = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+        });
+        let saving = save_after(Some(slow), history::Session::new("interview", ""));
+        assert!(history::load_sessions().is_empty(), "no esperó al anterior");
+        release.send(()).unwrap();
+        saving.join().unwrap();
+        assert_eq!(history::load_sessions().len(), 1);
     }
 
     #[test]

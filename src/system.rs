@@ -29,7 +29,7 @@ pub struct System {
     registered: Vec<HotKey>,
     shortcuts: Shortcuts,
     pub google: Endpoint,
-    pub listen: fn(UnboundedSender<Cmd>, u32) -> (Capture, Option<String>),
+    pub listen: fn(UnboundedSender<Cmd>, u32) -> Capture,
     pub grab: screen::Grab,
 }
 
@@ -61,7 +61,7 @@ impl System {
             registered: Vec::new(),
             shortcuts: Shortcuts::default(),
             google,
-            listen: |_, _| (Capture::silent(), None),
+            listen: |_, _| Capture::silent(),
             grab: || Ok(image::DynamicImage::new_rgb8(64, 36)),
         }
     }

@@ -78,34 +78,24 @@ fn open_stream(shared: &Shared, broken: &Arc<AtomicBool>) -> Result<cpal::Stream
     Ok(stream)
 }
 
-/// Empieza a capturar. Si la salida no se puede abrir, lo dice y sigue intentándolo cada segundo.
-pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> (Capture, Option<String>) {
+/// Empieza a capturar sin hacer esperar a quien llama: abrir la salida puede tardar. Si no se puede,
+/// `Capture::opened` lo dice y se sigue intentando cada segundo.
+pub fn start(tx: UnboundedSender<Cmd>, silence_ms: u32) -> Capture {
     let signals = Signals::new();
     let capture = Capture(signals.clone());
-    let (ready, opened) = std::sync::mpsc::channel::<Option<String>>();
-    std::thread::spawn(move || {
-        capture_until_stopped(tx, signals, silence_ms, |e| drop(ready.send(e)))
-    });
-    let problem = opened.recv().unwrap_or_else(|e| Some(e.to_string()));
-    (capture, problem)
+    std::thread::spawn(move || capture_until_stopped(tx, signals, silence_ms));
+    capture
 }
 
-/// El hilo de la captura. `opened` recibe, una vez, el motivo por el que no se pudo abrir (o nada).
-fn capture_until_stopped(
-    tx: UnboundedSender<Cmd>,
-    signals: Signals,
-    silence_ms: u32,
-    opened: impl FnOnce(Option<String>),
-) {
+fn capture_until_stopped(tx: UnboundedSender<Cmd>, signals: Signals, silence_ms: u32) {
     let listener = tx.clone();
     let resampler = Resampler::new(tx, signals.clone(), silence_ms);
     // Compartido con el vigilante de silencios, con la hora del último dato recibido.
     let shared: Shared = Arc::new(Mutex::new((resampler, Instant::now())));
     let broken = Arc::new(AtomicBool::new(false));
     let mut device = default_device_id();
-    let first = open_stream(&shared, &broken);
-    opened(first.as_ref().err().cloned());
-    let mut stream = first.ok();
+    let mut stream = open_stream(&shared, &broken).ok();
+    let _ = signals.opened.set(stream.is_some()); // solo cuenta la primera vez
     let mut last_check = Instant::now();
     while keep_capturing(&signals.stop, &listener) {
         std::thread::sleep(Duration::from_millis(100));
@@ -138,8 +128,7 @@ mod tests {
     #[ignore]
     fn loopback_delivers_speech_and_closes_it() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let (capture, problem) = start(tx, 1200);
-        assert!(problem.is_none(), "{problem:?}");
+        let capture = start(tx, 1200);
         let mut peak = 0.0f32;
         let (mut audio, mut ends) = (0, 0);
         for _ in 0..80 {
@@ -153,6 +142,7 @@ mod tests {
                 }
             }
         }
+        assert_eq!(capture.opened(), Some(true));
         capture.stop();
         println!("LOOPBACK pico={peak:.3} bloques={audio} finales={ends}");
     }

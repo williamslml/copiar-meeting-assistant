@@ -61,6 +61,8 @@ pub struct Live {
     pub session: Session,
     pub capture: Capture,
     pub started: Instant,
+    /// Ya se dijo si la salida de audio se pudo abrir.
+    audio_checked: bool,
 }
 
 /// Lo que se ve y se guarda de la sesión en curso.
@@ -75,6 +77,8 @@ pub struct Meeting {
     pub key_in_use: Option<String>,
     /// Lo que se escribe en el historial.
     pub record: Option<history::Session>,
+    /// El guardado en curso, que va por detrás.
+    saving: Option<std::thread::JoinHandle<()>>,
     /// Respuestas mostradas que aún no están en el historial.
     unsaved: Vec<u64>,
     /// La petición que se espera y desde cuándo: mientras tanto no se repite.
@@ -349,6 +353,7 @@ impl App {
                 self.end_session();
             }
         }
+        self.watch_audio();
         self.tick_audio_test(ctx);
     }
 }

@@ -8,7 +8,7 @@ pub use resampler::VOICE_RMS;
 
 use crate::clock::now_ms;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Resultado de la prueba de audio previa a la reunión.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -41,6 +41,8 @@ struct Signals {
     /// Nivel más alto de toda la captura: el medidor solo ve el último búfer.
     peak: Arc<AtomicU32>,
     last_sound: Arc<AtomicU64>,
+    /// Si la salida se pudo abrir, cuando se sabe.
+    opened: Arc<OnceLock<bool>>,
 }
 
 impl Signals {
@@ -51,6 +53,7 @@ impl Signals {
             level: Default::default(),
             peak: Default::default(),
             last_sound: Arc::new(AtomicU64::new(now_ms())),
+            opened: Default::default(),
         }
     }
     fn set_level(&self, level: f32) {
@@ -67,7 +70,19 @@ impl Capture {
     /// Una captura que no abre ningún dispositivo.
     #[cfg(test)]
     pub fn silent() -> Self {
-        Self(Signals::new())
+        Self::opening(Some(true))
+    }
+    #[cfg(test)]
+    pub fn opening(result: Option<bool>) -> Self {
+        let signals = Signals::new();
+        if let Some(opened) = result {
+            let _ = signals.opened.set(opened);
+        }
+        Self(signals)
+    }
+    /// ¿Se pudo abrir la salida de audio? Nada mientras se está abriendo.
+    pub fn opened(&self) -> Option<bool> {
+        self.0.opened.get().copied()
     }
     /// Detiene la captura y devuelve el nivel más alto que se oyó.
     pub fn stop(&self) -> f32 {
