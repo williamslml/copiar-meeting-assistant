@@ -24,12 +24,12 @@ impl App {
         let mut done = None;
         let mut add = false;
         card(ui, &pal, |ui| {
-            card_title(ui, &pal, lang.tr("More keys (one per account)"));
+            card_title(ui, &pal, lang.tr("Spare keys"));
             hint(
                 ui,
                 &pal,
                 lang.tr(
-                    "When a key runs out of free quota, the session continues with the next one.",
+                    "Add keys from other Google accounts. If one runs out of quota, the session continues with the next.",
                 ),
             );
             for (i, key) in keys.iter_mut().enumerate() {

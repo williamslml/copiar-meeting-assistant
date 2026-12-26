@@ -12,7 +12,7 @@ fn the_menu_opens_each_screen() {
     let mut w = Window::ready(nowhere());
     for (entry, title) in [
         ("Perfiles", "Mis perfiles"),
-        ("Conexión", "Más claves (una por cuenta)"),
+        ("Conexión", "Claves de repuesto"),
         (
             "Historial",
             "Aún no hay sesiones. Inicia una desde Comenzar.",

@@ -25,7 +25,7 @@ Al terminar, ves el estado **Conectado**.
 Si tienes varias cuentas de Google, cada una tiene su propia cuota gratuita y la app puede pasar de una a otra.
 
 1. Entra en [Google AI Studio](https://aistudio.google.com/apikey) con la otra cuenta y crea una clave.
-2. En **Conexión**, debajo de *Más claves (una por cuenta)*, pulsa **Agregar clave**.
+2. En **Conexión**, en *Claves de repuesto*, pulsa **Agregar clave**.
 3. Ponle un nombre, pega la clave y pulsa **Probar**.
 
 Se usan por orden, empezando por la principal. Cada una puede tener su modelo; los demás ajustes son los de siempre. Cuando una agota su cuota, la sesión sigue con la siguiente y muestra cuál está usando; recuerda los últimos turnos y lo oído hace poco, no la reunión entera. Puedes guardar hasta 5 claves.
