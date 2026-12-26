@@ -12,8 +12,6 @@ mod dev;
 mod e2e;
 mod evals;
 mod events;
-#[cfg(test)]
-mod flow_tests;
 mod gemini;
 mod heard;
 mod history;
@@ -36,6 +34,8 @@ mod store;
 mod system;
 #[cfg(test)]
 mod testing;
+#[cfg(test)]
+mod tests;
 mod theme;
 mod tray;
 mod turns;

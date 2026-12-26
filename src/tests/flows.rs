@@ -1,8 +1,5 @@
 //! Los flujos principales sobre la app entera, sin ventana, bandeja, atajos, audio ni pantalla reales.
-mod screens;
-mod window;
-
-use self::window::*;
+use super::window::*;
 use crate::testing::{http_server, plain, refuse};
 use crate::{app::*, gemini, history, models, settings, status::Status};
 use serde_json::json;

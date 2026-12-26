@@ -18,7 +18,6 @@ flowchart LR
   m_e2e["e2e"]
   m_evals["evals"]
   m_events["events"]
-  m_flow_tests["flow_tests"]
   m_gemini["gemini"]
   m_heard["heard"]
   m_history["history"]
@@ -40,6 +39,7 @@ flowchart LR
   m_store["store"]
   m_system["system"]
   m_testing["testing"]
+  m_tests["tests"]
   m_theme["theme"]
   m_tray["tray"]
   m_turns["turns"]
@@ -114,18 +114,6 @@ flowchart LR
   m_events --> m_models
   m_events --> m_shortcuts
   m_events --> m_status
-  m_flow_tests --> m_app
-  m_flow_tests --> m_attachments
-  m_flow_tests --> m_dev
-  m_flow_tests --> m_gemini
-  m_flow_tests --> m_history
-  m_flow_tests --> m_i18n
-  m_flow_tests --> m_models
-  m_flow_tests --> m_profiles
-  m_flow_tests --> m_settings
-  m_flow_tests --> m_status
-  m_flow_tests --> m_system
-  m_flow_tests --> m_testing
   m_gemini --> m_events
   m_gemini --> m_heard
   m_gemini --> m_models
@@ -167,6 +155,18 @@ flowchart LR
   m_system --> m_screen
   m_system --> m_shortcuts
   m_system --> m_tray
+  m_tests --> m_app
+  m_tests --> m_attachments
+  m_tests --> m_dev
+  m_tests --> m_gemini
+  m_tests --> m_history
+  m_tests --> m_i18n
+  m_tests --> m_models
+  m_tests --> m_profiles
+  m_tests --> m_settings
+  m_tests --> m_status
+  m_tests --> m_system
+  m_tests --> m_testing
   m_tray --> m_appicon
   m_tray --> m_i18n
   m_turns --> m_events
@@ -232,7 +232,7 @@ flowchart LR
 | `history` | Historial de sesiones |
 | `history_text` | El historial en palabras: fechas, resumen, búsqueda y texto para copiar |
 | `system` | Bandeja, atajos globales, audio, pantalla y servicio de Google que usa la app |
-| `flow_tests` | Pruebas de los flujos y las pantallas completas |
+| `tests` | Pruebas de los flujos y las pantallas completas |
 | `testing` | Carpetas, datos y servidores simulados para las pruebas |
 | `secure` | Escritura segura y cifrado |
 | `attachments` | Archivos adjuntos |

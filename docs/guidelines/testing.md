@@ -4,7 +4,7 @@ Qué se prueba en este proyecto y cómo.
 
 ## Qué se prueba
 
-- Flujos y pantallas: la app entera sin ventana, bandeja ni atajos, contra un Gemini local (`src/flow_tests/`).
+- Flujos y pantallas: la app entera sin ventana, bandeja ni atajos, contra un Gemini local (`src/tests/`).
 - Lógica: turnos, visión, datos, cifrado, instrucciones, atajos y cliente de Gemini contra un servidor local.
 - Las pruebas marcadas con `#[ignore]` necesitan equipo o servicios reales y no corren en la CI.
 
@@ -13,7 +13,7 @@ Qué se prueba en este proyecto y cómo.
 | Tipo | Carpeta | Herramienta |
 |---|---|---|
 | Unitarias | En cada archivo de `src/` (`mod tests`) | `cargo test` |
-| De flujo | `src/flow_tests/` | `cargo test flow_tests` |
+| De flujo | `src/tests/` | `cargo test tests::flows` |
 | De extremo a extremo, a mano | `src/e2e.rs` | `cargo test -- --ignored`, con `COPIAR_E2E` y una clave real |
 
 ## Reglas
