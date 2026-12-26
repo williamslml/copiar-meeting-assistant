@@ -1,10 +1,10 @@
 # Guía de uso
 
-Para quien usa copIAr en una reunión, una presentación o una sesión de estudio. Cómo instalarlo y ejecutarlo está en el [README](../README.md).
+Para quien usa copIAr en una reunión, una presentación o una sesión de estudio. Cómo descargarlo, abrirlo por primera vez y actualizarlo está en [Instalación](../README.md#instalación).
 
 ## Antes de empezar
 
-- Un equipo con Windows 10 u 11.
+- Un equipo con Windows 10 u 11 de 64 bits.
 - Altavoces o audífonos: la aplicación escucha el audio del sistema.
 - Una clave de [Google AI Studio](https://aistudio.google.com/apikey).
 - Permiso para usar un asistente, según las normas de tu reunión y la ley sobre escuchar conversaciones.
@@ -25,7 +25,7 @@ Al terminar, ves el estado **Conectado**.
 Si tienes varias cuentas de Google, cada una tiene su propia cuota gratuita y la app puede pasar de una a otra.
 
 1. Entra en [Google AI Studio](https://aistudio.google.com/apikey) con la otra cuenta y crea una clave.
-2. En **Conexión**, debajo de *Más claves (una por cuenta)*, pulsa **Agregar clave**.
+2. En **Conexión**, en *Claves de API*, pulsa **Agregar clave**.
 3. Ponle un nombre, pega la clave y pulsa **Probar**.
 
 Se usan por orden, empezando por la principal. Cada una puede tener su modelo; los demás ajustes son los de siempre. Cuando una agota su cuota, la sesión sigue con la siguiente y muestra cuál está usando; recuerda los últimos turnos y lo oído hace poco, no la reunión entera. Puedes guardar hasta 5 claves.
@@ -72,6 +72,7 @@ Al terminar, se borran las claves, los perfiles, los adjuntos y el historial. No
 
 | Aviso | Causa | Solución |
 |---|---|---|
+| Windows protegió su PC | El ejecutable no está firmado y SmartScreen no lo reconoce. | Comprueba el archivo y decide si abrirlo con los pasos de [Aviso de Windows](../README.md#aviso-de-windows). No desactives la protección. |
 | Se agotó la cuota de Gemini. Prueba más tarde o elige otro modelo. | Llegaste al límite de todas tus claves. | Espera, elige otro modelo o agrega la clave de otra cuenta en **Conexión**. |
 | Se perdió la conexión. Vuelve a empezar la sesión. | La sesión en vivo se cortó. | Revisa tu internet y empieza otra sesión. |
 | No se pudo abrir la salida de audio. Revisa que los altavoces o audífonos estén conectados y libres. | Windows no tiene salida de audio o la usa otro programa. | Conecta un dispositivo, cierra el programa que lo use y prueba otra vez. |

@@ -24,13 +24,11 @@ impl App {
         let mut done = None;
         let mut add = false;
         card(ui, &pal, |ui| {
-            card_title(ui, &pal, lang.tr("More keys (one per account)"));
+            card_title(ui, &pal, lang.tr("API keys"));
             hint(
                 ui,
                 &pal,
-                lang.tr(
-                    "When a key runs out of free quota, the session continues with the next one.",
-                ),
+                lang.tr("If one runs out, the session continues with the next."),
             );
             for (i, key) in keys.iter_mut().enumerate() {
                 ui.push_id(("extra_key", i), |ui| {

@@ -2,8 +2,9 @@
 use super::window::*;
 use crate::events::{Ev, SessionEnd};
 use crate::testing::{http_server, plain, refuse};
+use crate::ui::{ICON_HIDE, ICON_VIEW};
 use crate::{app::*, gemini, history, models, settings, status::Status};
-use eframe::egui::Theme;
+use eframe::egui::{self, Theme};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
@@ -12,7 +13,7 @@ fn the_menu_opens_each_screen() {
     let mut w = Window::ready(nowhere());
     for (entry, title) in [
         ("Perfiles", "Mis perfiles"),
-        ("Conexión", "Más claves (una por cuenta)"),
+        ("Conexión", "Claves de API"),
         (
             "Historial",
             "Aún no hay sesiones. Inicia una desde Comenzar.",
@@ -25,6 +26,38 @@ fn the_menu_opens_each_screen() {
         w.wait("el historial", |a| !a.history.loading);
         assert!(w.shows(title), "{entry}: no se ve «{title}»");
     }
+}
+
+#[test]
+fn the_eye_is_inside_the_key_field_and_the_field_is_as_wide_as_the_button() {
+    let mut w = Window::ready(nowhere());
+    w.app.creds.api_key.clear();
+    w.click("Conexión");
+    let shapes = w.shapes();
+    let texts = texts_in(&shapes);
+    let text = |name: &str| texts.iter().find(|(t, _)| t == name).unwrap().1;
+    // El recuadro más pequeño que rodea un texto es el de su control.
+    let around = |name: &str| {
+        let inner = text(name).center();
+        shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Rect(r) if r.rect.contains(inner) => Some(r.rect),
+                _ => None,
+            })
+            .min_by(|a, b| a.area().total_cmp(&b.area()))
+            .unwrap()
+    };
+    let (field, button) = (around("Pega tu clave aquí"), around("Probar conexión"));
+    assert!(
+        (field.left() - button.left()).abs() < 1.5 && (field.right() - button.right()).abs() < 1.5,
+        "campo {field:?}, botón {button:?}"
+    );
+    assert!(field.contains_rect(text(ICON_VIEW)), "el ojo queda fuera");
+    w.click(ICON_VIEW);
+    assert!(w.app.keys.show, "el ojo muestra la clave");
+    w.click(ICON_HIDE);
+    assert!(!w.app.keys.show, "y la vuelve a ocultar");
 }
 
 #[test]
