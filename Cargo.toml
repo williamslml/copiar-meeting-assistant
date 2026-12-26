@@ -23,14 +23,13 @@ tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"]
 cpal = "0.18.2"
 xcap = "0.11.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream", "rustls"] }
-chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 rfd = "0.18.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 pdf-extract = "0.12.1"
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.101"
-features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_JobObjects"]
+features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Time"]
 
 [dev-dependencies]
 tokio = { version = "1.54.2", features = ["net", "rt", "macros", "time"] }

@@ -123,6 +123,7 @@ flowchart LR
   m_history --> m_clock
   m_history --> m_secure
   m_history --> m_store
+  m_history_text --> m_clock
   m_history_text --> m_history
   m_history_text --> m_i18n
   m_history_text --> m_profiles
@@ -240,7 +241,7 @@ flowchart LR
 | `prompts` | Instrucciones para la IA |
 | `platform` | Funciones de Windows |
 | `brand` | Nombre de la aplicación |
-| `clock` | Hora de los archivos |
+| `clock` | La hora de los archivos y la del reloj del equipo |
 | `dev` | Ayudas de desarrollo |
 
 ## Reglas de dependencia

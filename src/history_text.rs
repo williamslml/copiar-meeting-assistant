@@ -1,14 +1,10 @@
 //! El historial contado con palabras: fechas, resumen de una sesión y su texto para copiar.
 use crate::{
+    clock,
     history::Session,
     i18n::Lang,
     profiles::{self, CustomProfile},
 };
-use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
-
-fn local(ms: u64) -> Option<DateTime<Local>> {
-    Local.timestamp_millis_opt(ms as i64).single()
-}
 
 /// "14 nov 2023 · 17:13", en la hora del equipo.
 pub fn date(ms: u64, lang: Lang) -> String {
@@ -18,20 +14,20 @@ pub fn date(ms: u64, lang: Lang) -> String {
     const EN: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
-    let Some(d) = local(ms) else {
+    let Some(d) = clock::local(ms) else {
         return String::new();
     };
     let months = match lang {
         Lang::Es => ES,
         Lang::En => EN,
     };
-    let month = months[d.month0() as usize];
-    format!("{} {month} {} · {}", d.day(), d.year(), time(ms))
+    let month = months[usize::from(d.month - 1)];
+    format!("{} {month} {} · {}", d.day, d.year, time(ms))
 }
 
 pub fn time(ms: u64) -> String {
-    local(ms)
-        .map(|d| format!("{:02}:{:02}", d.hour(), d.minute()))
+    clock::local(ms)
+        .map(|d| format!("{:02}:{:02}", d.hour, d.minute))
         .unwrap_or_default()
 }
 
