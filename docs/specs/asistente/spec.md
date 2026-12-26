@@ -50,6 +50,10 @@ Se editan en el menú *Atajos*. Los atajos globales solo están activos durante 
 
 Un atajo nuevo necesita `Ctrl` o `Alt` (o ser una tecla `F`) y no puede repetir otro. Con *clic a través* activado, un clic en el icono de la bandeja devuelve el control.
 
+## Historial
+
+Las sesiones guardadas se buscan por lo que se habló en ellas. Ver [historial](../historial/spec.md).
+
 ## Datos
 
 Todo se guarda en `%APPDATA%\copiar-config`: configuración, historial de sesiones, archivos adjuntos y la clave.

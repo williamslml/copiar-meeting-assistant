@@ -66,6 +66,7 @@ flowchart LR
   m_app --> m_gemini
   m_app --> m_heard
   m_app --> m_history
+  m_app --> m_history_text
   m_app --> m_i18n
   m_app --> m_keys
   m_app --> m_logo
@@ -129,6 +130,7 @@ flowchart LR
   m_history_text --> m_clock
   m_history_text --> m_history
   m_history_text --> m_i18n
+  m_history_text --> m_md
   m_history_text --> m_profiles
   m_md --> m_theme
   m_models --> m_store

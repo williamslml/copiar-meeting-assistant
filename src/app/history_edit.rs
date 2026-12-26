@@ -6,6 +6,7 @@ impl App {
     pub fn delete_session(&mut self, i: usize) {
         if history::delete_session(&self.history.list[i].session_id) {
             self.history.list.remove(i);
+            self.history.found.removed(i);
         } else {
             self.show_toast(
                 self.lang
@@ -26,6 +27,8 @@ impl App {
             }
         }
         session.last_updated = clock::now_ms();
+        // Puede que la sesión ya no coincida con lo buscado.
+        self.history.found = Default::default();
         // Las sesiones de ejemplo (variable de pruebas) no se escriben en disco.
         if crate::dev::dev_var("COPIAR_DEMO").is_none() {
             history::save_session(session);

@@ -51,6 +51,14 @@ Al terminar, la ventana se reduce y muestra que está escuchando.
 
 Al terminar, la respuesta aparece en la ventana y puedes copiarla.
 
+### Buscar en el historial
+
+1. Abre **Historial**.
+2. Escribe en **Buscar sesiones...** algo que se dijo, que respondió la app o que se vio en pantalla. No hacen falta mayúsculas ni acentos.
+3. Pulsa la sesión para abrirla.
+
+Al terminar, ves la conversación. Al volver, tu búsqueda sigue ahí.
+
 ### Crear un perfil propio
 
 1. Abre **Perfiles**.
