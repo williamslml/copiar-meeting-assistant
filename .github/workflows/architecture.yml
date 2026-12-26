@@ -2,6 +2,8 @@ name: Arquitectura
 
 on:
   pull_request:
+  # La lanza release-please.yml, igual que la CI.
+  workflow_dispatch:
 
 permissions:
   contents: read
