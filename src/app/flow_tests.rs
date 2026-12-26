@@ -112,8 +112,8 @@ impl Window {
         }
     }
 
-    fn saved_sessions(&self) -> Vec<store::Session> {
-        store::load_sessions()
+    fn saved_sessions(&self) -> Vec<history::Session> {
+        history::load_sessions()
     }
 }
 
@@ -319,7 +319,7 @@ fn screens() -> Vec<Screen> {
                 connected(a);
                 a.view = View::Connection;
                 a.creds.extra = vec![
-                    store::ExtraKey {
+                    settings::ExtraKey {
                         name: "Trabajo".into(),
                         ..Default::default()
                     },
@@ -457,7 +457,7 @@ fn screens() -> Vec<Screen> {
 
 #[test]
 fn every_screen_opens_in_both_themes_and_languages() {
-    let dump = crate::dev_var("COPIAR_SHAPES").map(std::path::PathBuf::from);
+    let dump = crate::dev::dev_var("COPIAR_SHAPES").map(std::path::PathBuf::from);
     for (name, size, prepare, expected) in screens() {
         for (theme, lang) in [("dark", Lang::Es), ("light", Lang::En)] {
             let mut w = Window::open(nowhere());
@@ -572,7 +572,7 @@ fn a_dropped_connection_comes_back_and_the_session_goes_on() {
 fn a_spent_key_gives_way_to_the_next_one_and_says_so() {
     let (gemini, google) = Gemini::new();
     let mut w = Window::ready(google);
-    w.app.creds.extra = vec![store::ExtraKey {
+    w.app.creds.extra = vec![settings::ExtraKey {
         name: "Trabajo".into(),
         api_key: "k-dos".into(),
         model: String::new(),
@@ -610,8 +610,8 @@ fn erasing_everything_leaves_nothing_on_disk_nor_on_screen() {
         std::thread::sleep(Duration::from_millis(50)); // más que la pausa de guardado
     }
     assert!(w.saved_sessions().is_empty());
-    assert!(store::load_credentials().api_key.is_empty());
-    assert!(store::load_prefs().custom_prompt.is_empty());
+    assert!(settings::load_credentials().api_key.is_empty());
+    assert!(settings::load_prefs().custom_prompt.is_empty());
     assert!(w.app.responses.is_empty() && w.app.creds.api_key.is_empty());
     let left: Vec<_> = walk(&w.data.dir);
     assert!(left.iter().all(|t| !t.contains("k-uno")), "{left:?}");
@@ -643,8 +643,8 @@ fn testing_the_key_loads_the_models_and_remembers_it() {
     w.wait("la lista de modelos", |a| a.test == TestState::Ok);
     assert_eq!(w.app.models, ["gemini-9-flash-live"]);
     assert_eq!(w.app.vision_model.as_deref(), Some("gemini-9-flash"));
-    assert_eq!(store::load_credentials().api_key.trim(), "k-uno");
-    assert_eq!(store::load_models().unwrap().live, ["gemini-9-flash-live"]);
+    assert_eq!(settings::load_credentials().api_key.trim(), "k-uno");
+    assert_eq!(models::load_models().unwrap().live, ["gemini-9-flash-live"]);
 }
 
 #[test]
@@ -652,7 +652,7 @@ fn a_saved_session_is_found_opened_and_deleted() {
     let mut w = Window::open_with(nowhere(), |_| {
         let mut s = demo_sessions().remove(0);
         s.session_id = "7".into();
-        store::save_session(&s);
+        history::save_session(&s);
     });
     w.app.config.onboarded = true;
     w.click("Historial");

@@ -20,7 +20,7 @@ pub fn load() -> Vec<CustomProfile> {
 
 pub fn save(list: &[CustomProfile]) {
     // En modo de ejemplo (pruebas) no se escribe nada en disco.
-    if crate::dev_var("COPIAR_DEMO").is_some() {
+    if crate::dev::dev_var("COPIAR_DEMO").is_some() {
         return;
     }
     store::write_private(FILE, list);

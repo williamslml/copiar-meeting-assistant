@@ -13,18 +13,27 @@ flowchart LR
   m_audio["audio"]
   m_bench["bench"]
   m_brand["brand"]
-  m_core["core"]
+  m_clock["clock"]
+  m_dev["dev"]
   m_e2e["e2e"]
+  m_evals["evals"]
+  m_events["events"]
   m_gemini["gemini"]
+  m_heard["heard"]
+  m_history["history"]
   m_i18n["i18n"]
   m_keys["keys"]
   m_logo["logo"]
   m_md["md"]
+  m_models["models"]
   m_platform["platform"]
   m_profiles["profiles"]
   m_prompts["prompts"]
   m_screen["screen"]
   m_secure["secure"]
+  m_service_errors["service_errors"]
+  m_settings["settings"]
+  m_shortcuts["shortcuts"]
   m_store["store"]
   m_system["system"]
   m_testing["testing"]
@@ -38,23 +47,33 @@ flowchart LR
   m_main --> m_appicon
   m_main --> m_attachments
   m_main --> m_brand
+  m_main --> m_dev
   m_main --> m_i18n
   m_main --> m_platform
-  m_main --> m_store
+  m_main --> m_settings
   m_main --> m_system
   m_app --> m_appicon
   m_app --> m_attachments
   m_app --> m_audio
   m_app --> m_bench
-  m_app --> m_core
+  m_app --> m_clock
+  m_app --> m_dev
+  m_app --> m_evals
+  m_app --> m_events
   m_app --> m_gemini
+  m_app --> m_heard
+  m_app --> m_history
   m_app --> m_i18n
   m_app --> m_logo
+  m_app --> m_models
   m_app --> m_platform
   m_app --> m_profiles
   m_app --> m_prompts
   m_app --> m_screen
   m_app --> m_secure
+  m_app --> m_service_errors
+  m_app --> m_settings
+  m_app --> m_shortcuts
   m_app --> m_store
   m_app --> m_system
   m_app --> m_theme
@@ -63,53 +82,73 @@ flowchart LR
   m_appicon --> m_brand
   m_appicon --> m_i18n
   m_attachments --> m_store
-  m_audio --> m_gemini
+  m_audio --> m_clock
+  m_audio --> m_events
+  m_bench --> m_evals
   m_bench --> m_gemini
-  m_bench --> m_secure
-  m_bench --> m_store
-  m_core --> m_attachments
-  m_core --> m_bench
-  m_core --> m_gemini
-  m_core --> m_store
-  m_e2e --> m_core
+  m_bench --> m_service_errors
+  m_e2e --> m_events
   m_e2e --> m_gemini
+  m_e2e --> m_heard
+  m_e2e --> m_models
   m_e2e --> m_profiles
   m_e2e --> m_prompts
-  m_e2e --> m_store
+  m_e2e --> m_service_errors
+  m_e2e --> m_settings
   m_e2e --> m_views
-  m_gemini --> m_core
+  m_evals --> m_dev
+  m_evals --> m_service_errors
+  m_evals --> m_store
+  m_events --> m_attachments
+  m_events --> m_evals
+  m_events --> m_history
+  m_events --> m_models
+  m_events --> m_shortcuts
+  m_gemini --> m_events
+  m_gemini --> m_heard
+  m_gemini --> m_models
+  m_gemini --> m_service_errors
   m_gemini --> m_turns
+  m_history --> m_secure
+  m_history --> m_store
   m_md --> m_theme
+  m_models --> m_store
   m_platform --> m_appicon
+  m_platform --> m_dev
+  m_profiles --> m_dev
   m_profiles --> m_i18n
   m_profiles --> m_prompts
   m_profiles --> m_store
   m_screen --> m_platform
+  m_settings --> m_store
+  m_shortcuts --> m_keys
+  m_shortcuts --> m_secure
+  m_shortcuts --> m_store
   m_store --> m_brand
-  m_store --> m_gemini
-  m_store --> m_keys
   m_store --> m_secure
   m_store --> m_testing
   m_system --> m_appicon
   m_system --> m_audio
-  m_system --> m_core
+  m_system --> m_events
   m_system --> m_gemini
   m_system --> m_i18n
   m_system --> m_keys
   m_system --> m_platform
   m_system --> m_screen
-  m_system --> m_store
+  m_system --> m_shortcuts
   m_system --> m_tray
-  m_testing --> m_store
   m_tray --> m_appicon
   m_tray --> m_i18n
-  m_turns --> m_core
+  m_turns --> m_events
   m_ui --> m_theme
   m_views --> m_app
   m_views --> m_appicon
   m_views --> m_attachments
   m_views --> m_audio
-  m_views --> m_bench
+  m_views --> m_clock
+  m_views --> m_dev
+  m_views --> m_evals
+  m_views --> m_history
   m_views --> m_i18n
   m_views --> m_keys
   m_views --> m_logo
@@ -117,12 +156,13 @@ flowchart LR
   m_views --> m_platform
   m_views --> m_profiles
   m_views --> m_prompts
-  m_views --> m_store
+  m_views --> m_settings
+  m_views --> m_shortcuts
   m_views --> m_theme
   m_views --> m_ui
   m_views --> m_vision
-  m_vision --> m_core
-  m_vision --> m_gemini
+  m_vision --> m_events
+  m_vision --> m_heard
   m_vision --> m_screen
 ```
 
@@ -139,15 +179,22 @@ flowchart LR
 | `appicon` | Iconos alternativos |
 | `i18n` | Traducción inglés y español |
 | `keys` | Atajos de texto a teclas |
-| `core` | Tipos compartidos con los hilos de fondo |
+| `shortcuts` | Atajos globales: acciones, combinaciones de fábrica y elegidas |
+| `events` | Órdenes a la sesión y eventos de los hilos de fondo |
+| `heard` | Memoria de lo oído en la reunión |
 | `gemini` | Cliente de Gemini Live y de imágenes |
 | `turns` | Qué se oyó, qué se pidió y cuándo termina |
 | `audio` | Captura del audio del sistema |
 | `vision` | Cuándo se envía la pantalla |
 | `screen` | Captura de pantalla |
+| `service_errors` | Qué significan los errores de Google y qué se le dice a la persona |
+| `models` | Modelos disponibles y elección sin pruebas |
+| `evals` | Resultados de probar los modelos y recomendación |
 | `bench` | Prueba de modelos |
 | `e2e` | Casos reales contra Gemini |
-| `store` | Datos locales |
+| `store` | Carpeta de datos: leer, escribir y borrar |
+| `settings` | Ajustes, claves y estado de la app |
+| `history` | Historial de sesiones |
 | `system` | Bandeja, atajos globales, audio, pantalla y servicio de Google que usa la app |
 | `testing` | Carpetas, datos y servidores simulados para las pruebas |
 | `secure` | Escritura segura y cifrado |
@@ -156,6 +203,8 @@ flowchart LR
 | `prompts` | Instrucciones para la IA |
 | `platform` | Funciones de Windows |
 | `brand` | Nombre de la aplicación |
+| `clock` | Hora de los archivos |
+| `dev` | Ayudas de desarrollo |
 
 ## Reglas de dependencia
 

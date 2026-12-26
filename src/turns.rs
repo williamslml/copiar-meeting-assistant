@@ -4,7 +4,7 @@
 //! El orden de Gemini es: texto oído → texto de la respuesta → `generationComplete` (texto terminado)
 //! → `turnComplete` (termina su audio, que puede tardar muchos segundos). En ese hueco puede llegar
 //! otra pregunta, hablada o de un botón, y no debe perderse ni mezclarse con la anterior.
-use crate::core;
+use crate::events;
 
 #[derive(Debug, PartialEq)]
 pub enum Out {
@@ -98,7 +98,7 @@ impl Turns {
 
     pub fn output(&mut self, text: &str, realtime: bool) -> Vec<Out> {
         if self.answer.is_empty() {
-            self.id = core::next_id();
+            self.id = events::next_id();
             self.blind = self.heard.trim().is_empty();
         }
         self.realtime = realtime;

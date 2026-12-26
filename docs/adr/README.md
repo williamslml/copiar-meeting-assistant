@@ -8,6 +8,7 @@ Una decisión por archivo, `NNNN-titulo-en-kebab-case.md`, numerado desde `0001`
 
 | Número | Decisión | Estado |
 |---|---|---|
+| [0001](0001-modulos-por-capas.md) | Módulos por capas, con dependencias en un solo sentido | Accepted |
 
 ## Reemplazadas
 

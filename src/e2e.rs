@@ -3,9 +3,10 @@
 //! La carpeta lleva `casos.json` (y los audios e imágenes que cite); escribe `resultados.json`.
 //! Usa la clave y el modelo guardados en la configuración de la app (nunca se muestran).
 
-use crate::core::{Emitter, Ev, SharedHeard};
-use crate::gemini::{self, Cmd, Session, SessionParams};
-use crate::{profiles, prompts, store};
+use crate::events::{self, Cmd, Emitter, Ev};
+use crate::gemini::{self, Session, SessionParams};
+use crate::heard::SharedHeard;
+use crate::{models, profiles, prompts, service_errors, settings};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -250,7 +251,7 @@ fn run_case(
                 let google = gemini::Endpoint::google();
                 let candidates = rt
                     .block_on(gemini::list_models(&google, key))
-                    .map(|l| gemini::vision_candidates(&l.vision))
+                    .map(|l| models::vision_candidates(&l.vision))
                     .unwrap_or_default();
                 for vision in candidates.into_iter().take(3) {
                     turn.status.push(format!("modelo de imagen: {vision}"));
@@ -262,7 +263,7 @@ fn run_case(
                         Some(&system),
                         &step.value,
                         "[cortada]",
-                        crate::core::next_id(),
+                        events::next_id(),
                         &em,
                     )) {
                         Ok((t, _)) => {
@@ -270,7 +271,7 @@ fn run_case(
                             break;
                         }
                         Err(e) => {
-                            let retry = gemini::is_transient(&e);
+                            let retry = service_errors::is_transient(&e);
                             turn.status.push(format!(
                                 "Error: {}",
                                 e.chars().take(120).collect::<String>()
@@ -298,13 +299,13 @@ fn live_cases() {
         return;
     };
     let dir = std::path::PathBuf::from(dir);
-    let key = store::load_credentials().api_key;
+    let key = settings::load_credentials().api_key;
     assert!(
         !key.trim().is_empty(),
         "no hay clave en la configuración indicada por APPDATA"
     );
     let model = std::env::var("COPIAR_E2E_MODEL")
-        .unwrap_or_else(|_| store::load_config().gemini_live_model);
+        .unwrap_or_else(|_| settings::load_config().gemini_live_model);
     let only = std::env::var("COPIAR_E2E_ONLY").unwrap_or_default();
     let text = std::fs::read_to_string(
         dir.join(std::env::var("COPIAR_E2E_CASES").unwrap_or_else(|_| "casos.json".into())),

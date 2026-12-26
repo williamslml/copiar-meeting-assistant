@@ -1,9 +1,10 @@
 use crate::{
     app::{App, TestState, View, SIDEBAR_W, TOP_BAR_H},
+    clock, evals, history,
     i18n::Lang,
     keys,
     logo::Part,
-    md, profiles, prompts, store,
+    md, profiles, prompts, settings, shortcuts,
     theme::THEMES,
     ui::{self, *},
 };
@@ -342,7 +343,7 @@ impl App {
                 ui.add_space(gap(22.0));
                 if button(ui, &pal, None, lang.tr("Get started"), true, Some(260.0)).clicked() {
                     self.config.onboarded = true;
-                    store::save_config(&self.config);
+                    settings::save_config(&self.config);
                 }
             });
         });
@@ -620,7 +621,7 @@ impl App {
     fn extra_keys_card(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal.clone();
         let lang = self.lang;
-        let usable = crate::bench::usable(&self.evals, &self.models);
+        let usable = evals::usable(&self.evals, &self.models);
         let (mut typed, mut chosen) = (false, false);
         let (mut up, mut remove, mut test) = (None, None, None);
         let mut add = false;
@@ -755,13 +756,13 @@ impl App {
                 });
             }
             ui.add_space(10.0);
-            if self.creds.extra.len() < store::MAX_KEYS - 1 {
+            if self.creds.extra.len() < settings::MAX_KEYS - 1 {
                 let width = Some(ui.available_width());
                 add = button(ui, &pal, None, lang.tr("Add key"), false, width).clicked();
             }
         });
         if add {
-            self.creds.extra.push(store::ExtraKey::default());
+            self.creds.extra.push(settings::ExtraKey::default());
             self.open_key = Some(self.creds.extra.len() - 1);
             self.reveal_key = true;
             ui.ctx().request_repaint();
@@ -782,7 +783,7 @@ impl App {
             ui.ctx().request_repaint_after(crate::app::TYPING_PAUSE);
         }
         if chosen || add || up.is_some() || remove.is_some() {
-            store::save_credentials(&self.creds);
+            settings::save_credentials(&self.creds);
         }
         if let Some(key) = test {
             self.test_extra_key(&key);
@@ -793,7 +794,7 @@ impl App {
     fn model_picker(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal.clone();
         let lang = self.lang;
-        let usable = crate::bench::usable(&self.evals, &self.models);
+        let usable = evals::usable(&self.evals, &self.models);
         if usable.is_empty() {
             return;
         }
@@ -818,7 +819,7 @@ impl App {
         ) {
             self.config.gemini_live_model = usable[i].clone();
             self.config.model_chosen_by_user = true;
-            store::save_config(&self.config);
+            settings::save_config(&self.config);
         }
     }
 
@@ -828,7 +829,7 @@ impl App {
         let lang = self.lang;
         ui.add_space(8.0);
         // El aviso solo aparece mientras no hay ningún modelo listo (la primera vez); después se prueba en silencio.
-        let first_time = crate::bench::usable(&self.evals, &self.models).is_empty();
+        let first_time = evals::usable(&self.evals, &self.models).is_empty();
         if let Some((done, total)) = self.evaluating.filter(|_| first_time) {
             ui.label(
                 RichText::new(
@@ -858,8 +859,7 @@ impl App {
                 .size(12.5)
                 .color(pal.amber),
             );
-        } else if !self.evals.is_empty() && crate::bench::best(&self.evals, &self.models).is_none()
-        {
+        } else if !self.evals.is_empty() && evals::best(&self.evals, &self.models).is_none() {
             ui.label(
                 RichText::new(lang.tr("Your key has no option that works with this app."))
                     .size(12.5)
@@ -938,7 +938,7 @@ impl App {
                     );
                 }
                 if resp.changed() {
-                    store::save_credentials(&self.creds);
+                    settings::save_credentials(&self.creds);
                     self.forget_evaluation(); // las pruebas en curso usan la clave anterior
                     self.test = TestState::Idle;
                     self.models.clear();
@@ -1024,7 +1024,7 @@ impl App {
                     .collect();
                 if let Some(i) = combo(ui, &pal, "home_profile", &current, CONTROL_W, &opts) {
                     self.prefs.selected_profile = all[i].0.clone();
-                    store::save_prefs(&self.prefs);
+                    settings::save_prefs(&self.prefs);
                 }
             });
             divider(ui, &pal);
@@ -1040,7 +1040,7 @@ impl App {
                     .collect();
                 if select(ui, &pal, "meeting_lang", &mut idx, &opts) {
                     self.prefs.selected_language = MEETING_LANGS[idx].0.to_string();
-                    store::save_prefs(&self.prefs);
+                    settings::save_prefs(&self.prefs);
                 }
             });
             divider(ui, &pal);
@@ -1066,7 +1066,7 @@ impl App {
                 ];
                 if select(ui, &pal, "reply_length", &mut idx, &opts) {
                     self.prefs.reply_length = KEYS[idx].to_string();
-                    store::save_prefs(&self.prefs);
+                    settings::save_prefs(&self.prefs);
                 }
             });
             divider(ui, &pal);
@@ -1100,7 +1100,7 @@ impl App {
         ui: &mut egui::Ui,
         salt: &str,
         options: &[(&'static str, &str)],
-        field: fn(&mut store::Preferences) -> &mut String,
+        field: fn(&mut settings::Preferences) -> &mut String,
     ) {
         let pal = self.pal.clone();
         let current = field(&mut self.prefs).clone();
@@ -1110,7 +1110,7 @@ impl App {
             .map_or(options[0].0, |(k, _)| *k);
         if select(ui, &pal, salt, &mut value, options) {
             *field(&mut self.prefs) = value.to_string();
-            store::save_prefs(&self.prefs);
+            settings::save_prefs(&self.prefs);
         }
     }
 
@@ -1377,7 +1377,7 @@ impl App {
             .unwrap_or_default()
     }
 
-    fn preview(&self, s: &store::Session) -> String {
+    fn preview(&self, s: &history::Session) -> String {
         let mut parts = Vec::new();
         if !s.conversation_history.is_empty() {
             let n = s.conversation_history.len();
@@ -1588,7 +1588,7 @@ impl App {
             self.show_toast(lang.tr("Copied"));
         }
         if let Some(i) = delete_row {
-            if store::delete_session(&self.sessions[i].session_id) {
+            if history::delete_session(&self.sessions[i].session_id) {
                 self.sessions.remove(i);
             } else {
                 self.show_toast(lang.tr("Could not delete. Close the program using the file."));
@@ -1598,7 +1598,7 @@ impl App {
     }
 
     /// La sesión como texto Markdown, lista para pegar en notas o documentos.
-    fn session_markdown(&self, s: &store::Session) -> String {
+    fn session_markdown(&self, s: &history::Session) -> String {
         let lang = self.lang;
         let label = s
             .profile
@@ -1817,10 +1817,10 @@ impl App {
             } else {
                 session.screen_analysis_history.remove(k);
             }
-            session.last_updated = store::now_ms();
+            session.last_updated = clock::now_ms();
             // Las sesiones de ejemplo (variable de pruebas) no se escriben en disco.
-            if crate::dev_var("COPIAR_DEMO").is_none() {
-                store::save_session(session);
+            if crate::dev::dev_var("COPIAR_DEMO").is_none() {
+                history::save_session(session);
             }
             self.confirm_delete_item = None;
         }
@@ -1988,7 +1988,7 @@ impl App {
                     // Si era el elegido, se vuelve al primero de los incluidos.
                     if self.prefs.selected_profile == profiles::key_of(&removed) {
                         self.prefs.selected_profile = prompts::PROFILES[0].key.to_string();
-                        store::save_prefs(&self.prefs);
+                        settings::save_prefs(&self.prefs);
                     }
                     if self.profile_edit.as_ref().and_then(|e| e.0.as_deref())
                         == Some(removed.id.as_str())
@@ -2106,7 +2106,7 @@ impl App {
             return;
         }
         let item = profiles::CustomProfile {
-            id: id.clone().unwrap_or_else(|| store::now_ms().to_string()),
+            id: id.clone().unwrap_or_else(|| clock::now_ms().to_string()),
             name: name.trim().to_string(),
             instructions: instructions.trim().to_string(),
         };
@@ -2135,7 +2135,7 @@ impl App {
                     Some(lang.tr("Turn off to be able to take screenshots of the app.")),
                     |ui| {
                         if toggle(ui, &pal, &mut self.prefs.content_protection).changed() {
-                            store::save_prefs(&self.prefs);
+                            settings::save_prefs(&self.prefs);
                         }
                     },
                 );
@@ -2159,7 +2159,7 @@ impl App {
                         if select(ui, &pal, "quality", &mut pos, &opts) {
                             idx = order[pos];
                             self.prefs.selected_image_quality = QUALITIES[idx].0.to_string();
-                            store::save_prefs(&self.prefs);
+                            settings::save_prefs(&self.prefs);
                         }
                     },
                 );
@@ -2175,7 +2175,7 @@ impl App {
                     Some(lang.tr("Answers on its own when the other person stops talking.")),
                     |ui| {
                         if toggle(ui, &pal, &mut self.prefs.realtime).changed() {
-                            store::save_prefs(&self.prefs);
+                            settings::save_prefs(&self.prefs);
                         }
                     },
                 );
@@ -2187,14 +2187,14 @@ impl App {
                     None,
                     |ui| {
                         if toggle(ui, &pal, &mut self.prefs.google_search_enabled).changed() {
-                            store::save_prefs(&self.prefs);
+                            settings::save_prefs(&self.prefs);
                         }
                     },
                 );
                 divider(ui, &pal);
                 setting_row(ui, &pal, lang.tr("Save quota"), Some(lang.tr("Uses less per conversation so your free quota lasts longer. Applies to the next session.")), |ui| {
                     if toggle(ui, &pal, &mut self.prefs.saving_mode).changed() {
-                        store::save_prefs(&self.prefs);
+                        settings::save_prefs(&self.prefs);
                     }
                 });
                 divider(ui, &pal);
@@ -2223,7 +2223,7 @@ impl App {
                             labels.iter().enumerate().map(|(i, l)| (i, *l)).collect();
                         if select(ui, &pal, "reply_delay", &mut idx, &opts) {
                             self.prefs.reply_delay_ms = DELAYS[idx];
-                            store::save_prefs(&self.prefs);
+                            settings::save_prefs(&self.prefs);
                         }
                     },
                 );
@@ -2343,7 +2343,7 @@ impl App {
                 }
                 if let Some(s) = picked {
                     self.prefs.app_icon = s.key().to_string();
-                    store::save_prefs(&self.prefs);
+                    settings::save_prefs(&self.prefs);
                     self.apply_icons(ctx);
                 }
                 ui.add_space(8.0);
@@ -2363,7 +2363,7 @@ impl App {
                         ];
                         if select(ui, &pal, "icon_target", &mut target, &opts) {
                             self.prefs.icon_target = target.key().to_string();
-                            store::save_prefs(&self.prefs);
+                            settings::save_prefs(&self.prefs);
                             self.apply_icons(ctx);
                         }
                     },
@@ -2387,7 +2387,7 @@ impl App {
                         .collect();
                     if select(ui, &pal, "theme", &mut idx, &opts) {
                         self.prefs.theme = THEMES[idx].0.to_string();
-                        store::save_prefs(&self.prefs);
+                        settings::save_prefs(&self.prefs);
                         self.apply_theme(ctx);
                     }
                 });
@@ -2401,7 +2401,7 @@ impl App {
                     let r = ui.add_sized([CONTROL_W, 34.0], slider);
                     focus_ring(ui, &pal, &r, r.rect, 8.0);
                     if r.drag_stopped() || (r.changed() && !r.dragged()) {
-                        store::save_prefs(&self.prefs);
+                        settings::save_prefs(&self.prefs);
                     }
                 });
             });
@@ -2415,10 +2415,10 @@ impl App {
                     if button(ui, &pal, None, lang.tr("Restore all settings"), false, None)
                         .clicked()
                     {
-                        self.prefs = store::restored_prefs(&self.prefs);
-                        store::save_prefs(&self.prefs);
-                        store::reset_keybinds();
-                        self.keybinds = store::default_keybinds();
+                        self.prefs = settings::restored_prefs(&self.prefs);
+                        settings::save_prefs(&self.prefs);
+                        shortcuts::reset_keybinds();
+                        self.keybinds = shortcuts::default_keybinds();
                         self.register_hotkeys();
                         self.apply_theme(ctx);
                         self.apply_icons(ctx);
@@ -2466,24 +2466,6 @@ impl App {
         });
     }
 
-    fn keybind_label(&self, key: &str) -> &'static str {
-        match key {
-            "moveUp" => self.t("Move window up"),
-            "moveDown" => self.t("Move window down"),
-            "moveLeft" => self.t("Move window left"),
-            "moveRight" => self.t("Move window right"),
-            "toggleVisibility" => self.t("Show or hide"),
-            "toggleClickThrough" => self.t("Toggle click-through"),
-            "nextStep" => self.t("Ask for the next step"),
-            "previousResponse" => self.t("Previous response"),
-            "nextResponse" => self.t("Next response"),
-            "scrollUp" => self.t("Scroll response up"),
-            "scrollDown" => self.t("Scroll response down"),
-            "emergencyErase" => self.t("Emergency erase"),
-            _ => "",
-        }
-    }
-
     // ---------- Ayuda (atajos editables) ----------
     fn help_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let pal = self.pal.clone();
@@ -2513,7 +2495,7 @@ impl App {
                             self.show_toast(lang.tr("That shortcut is already in use"));
                         } else {
                             self.keybinds.insert(action, combo);
-                            store::save_keybinds(&self.keybinds);
+                            shortcuts::save_keybinds(&self.keybinds);
                             self.register_hotkeys();
                             self.capturing_keybind = None;
                         }
@@ -2539,14 +2521,15 @@ impl App {
         );
         scroll_flush(ui, self.win_right, "help_scroll", |ui| {
             card(ui, &pal, |ui| {
-                for (n, name) in store::KEYBIND_ACTIONS.iter().enumerate() {
+                for (n, shortcut) in shortcuts::ALL.iter().enumerate() {
+                    let name = shortcut.key;
                     if n > 0 {
                         divider(ui, &pal);
                     }
                     let (rect, resp) = ui
                         .allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
                     focus_ring(ui, &pal, &resp, rect.expand2(Vec2::new(8.0, 0.0)), 8.0);
-                    let capturing = self.capturing_keybind.as_deref() == Some(*name);
+                    let capturing = self.capturing_keybind.as_deref() == Some(name);
                     if resp.hovered() || capturing {
                         ui.painter().rect_filled(
                             rect.expand2(Vec2::new(8.0, 0.0)),
@@ -2557,7 +2540,7 @@ impl App {
                     ui.painter().text(
                         Pos2::new(rect.min.x, rect.center().y),
                         Align2::LEFT_CENTER,
-                        self.keybind_label(name),
+                        self.t(shortcut.label),
                         FontId::proportional(14.0),
                         pal.text,
                     );
@@ -2570,7 +2553,7 @@ impl App {
                             pal.accent,
                         );
                     } else {
-                        let combo = self.keybinds.get(*name).cloned().unwrap_or_default();
+                        let combo = self.keybinds.get(name).cloned().unwrap_or_default();
                         paint_keycaps(ui, &pal, rect.max.x, rect.center().y, &combo);
                     }
                     if resp
@@ -2583,8 +2566,8 @@ impl App {
             });
             ui.add_space(10.0);
             if button(ui, &pal, None, lang.tr("Reset to defaults"), false, None).clicked() {
-                store::reset_keybinds();
-                self.keybinds = store::default_keybinds();
+                shortcuts::reset_keybinds();
+                self.keybinds = shortcuts::default_keybinds();
                 self.register_hotkeys();
             }
             ui.add_space(16.0);
@@ -2691,7 +2674,7 @@ impl App {
                         .clicked()
                     {
                         self.prefs.font_size = (self.prefs.font_size - 2.0).clamp(12.0, 40.0);
-                        store::save_prefs(&self.prefs);
+                        settings::save_prefs(&self.prefs);
                     }
                     ui.label(
                         RichText::new(format!("{:.0} px", self.prefs.font_size))
@@ -2702,7 +2685,7 @@ impl App {
                         .clicked()
                     {
                         self.prefs.font_size = (self.prefs.font_size + 2.0).clamp(12.0, 40.0);
-                        store::save_prefs(&self.prefs);
+                        settings::save_prefs(&self.prefs);
                     }
                 });
             });
@@ -3310,9 +3293,9 @@ fn key_cap(part: &str) -> &str {
 
 /// Posiciones de las sesiones que coinciden con la búsqueda. Sin búsqueda no se describe ninguna.
 fn matching_sessions(
-    sessions: &[store::Session],
+    sessions: &[history::Session],
     query: &str,
-    describe: impl Fn(&store::Session) -> String,
+    describe: impl Fn(&history::Session) -> String,
 ) -> Vec<usize> {
     (0..sessions.len())
         .filter(|&i| query.is_empty() || describe(&sessions[i]).to_lowercase().contains(query))
@@ -3498,9 +3481,9 @@ mod tests {
 
     #[test]
     fn the_history_is_only_described_when_searching() {
-        let sessions = vec![store::Session::default(); 10_000];
+        let sessions = vec![history::Session::default(); 10_000];
         let calls = std::cell::Cell::new(0);
-        let describe = |_: &store::Session| {
+        let describe = |_: &history::Session| {
             calls.set(calls.get() + 1);
             "12 Ene · Entrevista".to_string()
         };

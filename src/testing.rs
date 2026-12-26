@@ -227,20 +227,3 @@ pub fn plain(status: &str, kind: &str, body: &str) -> Script {
     let head = format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
     vec![([head.as_bytes(), body.as_bytes()].concat(), 0)]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_test_never_touches_the_real_data_and_leaves_nothing_behind() {
-        let data = app_data();
-        let dir = data.dir.to_path_buf();
-        assert!(dir.starts_with(std::env::temp_dir()));
-        assert_eq!(crate::store::config_dir(), dir);
-        crate::store::save_config(&crate::store::Config::default());
-        assert!(dir.join("config.json").exists());
-        drop(data);
-        assert!(!dir.exists());
-    }
-}

@@ -289,7 +289,7 @@ fn hwnd() -> Option<windows::Win32::Foundation::HWND> {
 /// Oculta (o muestra) la ventana en capturas de pantalla.
 #[cfg(windows)]
 pub fn set_capture_protection(on: bool) {
-    if on && crate::dev_var("COPIAR_NO_PROTECT").is_some() {
+    if on && crate::dev::dev_var("COPIAR_NO_PROTECT").is_some() {
         return; // solo para revisar la interfaz con capturas de pantalla
     }
     PROTECTED.store(on, Ordering::Relaxed);

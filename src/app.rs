@@ -1,12 +1,16 @@
 use crate::{
     appicon, attachments,
     audio::{self, Capture},
-    bench,
-    core::{Action, Emitter, Ev, SharedHeard},
-    gemini::{self, Cmd, Session, SessionParams},
+    bench, clock, evals,
+    events::{self, Cmd, Emitter, Ev},
+    gemini::{self, Session, SessionParams},
+    heard::SharedHeard,
+    history,
     i18n::Lang,
     logo::Logo,
-    platform, profiles, prompts, screen, store,
+    models, platform, profiles, prompts, screen, service_errors, settings,
+    shortcuts::{self, Action},
+    store,
     system::System,
     theme::{self, Palette},
     vision::{self, ScreenMode},
@@ -62,15 +66,15 @@ pub struct App {
     pub rt: tokio::runtime::Runtime,
     pub em: Emitter,
     rx: Receiver<Ev>,
-    pub config: store::Config,
-    pub creds: store::Credentials,
-    pub prefs: store::Preferences,
+    pub config: settings::Config,
+    pub creds: settings::Credentials,
+    pub prefs: settings::Preferences,
     pub models: Vec<String>,
     pub vision_model: Option<String>,
     /// Modelos para capturas, por orden: si uno falla se prueba el siguiente.
     pub vision_models: Vec<String>,
     /// Resultados de las pruebas de cada modelo y progreso de la evaluación (hechos, total).
-    pub evals: Vec<bench::Eval>,
+    pub evals: Vec<evals::Eval>,
     pub evaluating: Option<(usize, usize)>,
     pub eval_note: String,
     /// Altura del contenido del paso 1 y del cuadro de instrucciones (para que el paso 2 mida lo mismo).
@@ -107,7 +111,7 @@ pub struct App {
     pub pick_files: bool,
     /// Respuesta mostrada que aún no está en el historial.
     unsaved: Option<u64>,
-    pub keybinds: store::Keybinds,
+    pub keybinds: shortcuts::Keybinds,
     pub lang: Lang,
     pub pal: Palette,
     pub view: View,
@@ -142,9 +146,9 @@ pub struct App {
     pub text_input: String,
     pub pending_scroll: f32,
     pub click_through: bool,
-    pub current_session: Option<store::Session>,
+    pub current_session: Option<history::Session>,
     // Historial
-    pub sessions: Vec<store::Session>,
+    pub sessions: Vec<history::Session>,
     pub history_loading: bool,
     history_request: u64,
     pub selected_session: Option<usize>,
@@ -179,12 +183,13 @@ impl App {
         connect: impl FnOnce(&egui::Context, &Emitter, Lang, appicon::Style) -> System,
     ) -> Self {
         store::seal_old_files();
-        let config = store::load_config();
-        let creds = store::load_credentials();
-        let mut prefs = store::load_prefs();
+        history::seal_old_files();
+        let config = settings::load_config();
+        let creds = settings::load_credentials();
+        let mut prefs = settings::load_prefs();
         let custom_profiles = profiles::load();
         prefs.selected_profile = profiles::selection(&custom_profiles, &prefs.selected_profile);
-        let keybinds = store::load_keybinds();
+        let keybinds = shortcuts::load_keybinds();
         let lang = if prefs.ui_language == "en" {
             Lang::En
         } else {
@@ -218,7 +223,7 @@ impl App {
             models: Vec::new(),
             vision_model: None,
             vision_models: Vec::new(),
-            evals: bench::load(),
+            evals: evals::load(),
             evaluating: None,
             eval_note: String::new(),
             step_height: 423.0,
@@ -298,22 +303,22 @@ impl App {
         // Con una clave guardada se abre ya conectado (con la lista de la última vez) y se comprueba por detrás;
         // solo se avisa si algo falla.
         if !app.creds.api_key.trim().is_empty() {
-            if let Some(saved) = store::load_models() {
-                app.vision_model = gemini::pick_vision_model(&saved.vision);
-                app.vision_models = gemini::vision_candidates(&saved.vision);
+            if let Some(saved) = models::load_models() {
+                app.vision_model = models::pick_vision_model(&saved.vision);
+                app.vision_models = models::vision_candidates(&saved.vision);
                 app.models = saved.live;
                 app.test = TestState::Ok;
             }
             app.verify_key();
         }
         // Opciones de desarrollo para revisar la interfaz sin sesión real.
-        if let Some(t) = crate::dev_var("COPIAR_THEME") {
+        if let Some(t) = crate::dev::dev_var("COPIAR_THEME") {
             app.prefs.theme = t;
             app.pal = theme::palette(&app.prefs.theme);
             theme::apply(ctx, &app.pal);
             crate::ui::style(ctx, &app.pal);
         }
-        if crate::dev_var("COPIAR_CONNECTED").is_some() {
+        if crate::dev::dev_var("COPIAR_CONNECTED").is_some() {
             app.test = TestState::Ok;
             app.models = vec![
                 "modelo-de-ejemplo-a".into(),
@@ -321,12 +326,12 @@ impl App {
                 "modelo-de-ejemplo-c".into(),
             ];
             app.config.gemini_live_model = app.models[0].clone();
-            if let Some(done) = crate::dev_var("COPIAR_PREP") {
+            if let Some(done) = crate::dev::dev_var("COPIAR_PREP") {
                 app.evaluating = Some((done.parse().unwrap_or(0), 12));
             }
-            let sample = |m: &str, correct, hears, sees, ms, error: &str| bench::Eval {
+            let sample = |m: &str, correct, hears, sees, ms, error: &str| evals::Eval {
                 model: m.into(),
-                version: bench::TEST_VERSION,
+                version: evals::TEST_VERSION,
                 compatible: error.is_empty(),
                 correct,
                 total: 4,
@@ -349,16 +354,16 @@ impl App {
                 ),
             ];
         }
-        if let Some(st) = crate::dev_var("COPIAR_STEP") {
+        if let Some(st) = crate::dev::dev_var("COPIAR_STEP") {
             app.step = st.parse().unwrap_or(0);
         }
-        if let Some(v) = crate::dev_var("COPIAR_VIEW") {
+        if let Some(v) = crate::dev::dev_var("COPIAR_VIEW") {
             app.config.onboarded = v != "onboarding";
             app.view = match v.as_str() {
                 "connection" => View::Connection,
                 "history" | "history_detail" => {
-                    app.sessions = store::load_sessions();
-                    if crate::dev_var("COPIAR_DEMO").is_some() {
+                    app.sessions = history::load_sessions();
+                    if crate::dev::dev_var("COPIAR_DEMO").is_some() {
                         app.sessions = demo_sessions();
                         if v == "history_detail" {
                             app.selected_session = Some(0);
@@ -368,12 +373,12 @@ impl App {
                 }
                 "settings" => View::Settings,
                 "profiles" => {
-                    if crate::dev_var("COPIAR_DEMO").is_some() {
+                    if crate::dev::dev_var("COPIAR_DEMO").is_some() {
                         app.profiles = vec![
                             profiles::CustomProfile { id: "1".into(), name: "Soporte técnico".into(), instructions: "Eres agente de soporte técnico. Responde con pasos cortos y claros.".into() },
                             profiles::CustomProfile { id: "2".into(), name: "Clase de inglés".into(), instructions: "Ayúdame a responder en inglés, con frases sencillas y naturales, y explica en español las palabras difíciles que aparezcan en la conversación.".into() },
                         ];
-                        if crate::dev_var("COPIAR_EDIT").is_some() {
+                        if crate::dev::dev_var("COPIAR_EDIT").is_some() {
                             app.profile_edit = Some((None, String::new(), String::new()));
                         }
                     }
@@ -401,7 +406,7 @@ impl App {
 
     // ---------- Persistencia ----------
     pub fn save_prefs(&self) {
-        store::save_prefs(&self.prefs);
+        settings::save_prefs(&self.prefs);
     }
 
     pub fn apply_theme(&mut self, ctx: &egui::Context) {
@@ -454,7 +459,7 @@ impl App {
         let busy = if self.live.is_some() {
             self.system.set_shortcuts(&self.keybinds)
         } else {
-            self.system.set_shortcuts(&store::Keybinds::new())
+            self.system.set_shortcuts(&shortcuts::Keybinds::new())
         };
         if !busy.is_empty() {
             self.show_toast(&busy_shortcuts_message(self.lang, &busy));
@@ -464,7 +469,7 @@ impl App {
     /// Respuestas automáticas: sin escribir ni pulsar botones, responde cuando la otra persona termina de hablar.
     pub fn toggle_realtime(&mut self) {
         self.prefs.realtime = !self.prefs.realtime;
-        store::save_prefs(&self.prefs);
+        settings::save_prefs(&self.prefs);
         if let Some(live) = &self.live {
             live.session.set_realtime(self.prefs.realtime);
         }
@@ -487,7 +492,7 @@ impl App {
             self.key_error_until = Some(Instant::now() + Duration::from_secs(2));
             return;
         }
-        store::save_credentials(&self.creds);
+        settings::save_credentials(&self.creds);
         self.test = TestState::Testing;
         self.verify_key();
     }
@@ -508,7 +513,7 @@ impl App {
         if self.creds.api_key.trim().is_empty() || self.evaluating.is_some() || self.is_live() {
             return;
         }
-        let targets = bench::pending(&self.evals, &self.models);
+        let targets = evals::pending(&self.evals, &self.models);
         if targets.is_empty() {
             self.apply_recommendation();
             return;
@@ -531,7 +536,7 @@ impl App {
                             return;
                         }
                         let result = bench::probe_any(base, keys, current, &model, timeouts).await;
-                        if bench::stops_batch(&result.error) {
+                        if evals::stops_batch(&result.error) {
                             stop.store(true, std::sync::atomic::Ordering::Relaxed);
                         }
                         em.emit(Ev::Eval(result));
@@ -546,16 +551,16 @@ impl App {
     /// Usa el mejor modelo según las pruebas, salvo que el usuario haya elegido otro que siga sirviendo.
     fn apply_recommendation(&mut self) {
         let current = &self.config.gemini_live_model;
-        let still_valid = bench::usable(&self.evals, &self.models).contains(current)
-            || bench::pending(&self.evals, &self.models).contains(current);
+        let still_valid = evals::usable(&self.evals, &self.models).contains(current)
+            || evals::pending(&self.evals, &self.models).contains(current);
         if self.config.model_chosen_by_user && still_valid {
             return;
         }
-        if let Some(best) = bench::best(&self.evals, &self.models) {
+        if let Some(best) = evals::best(&self.evals, &self.models) {
             if best != self.config.gemini_live_model {
                 self.config.gemini_live_model = best;
                 self.config.model_chosen_by_user = false;
-                store::save_config(&self.config);
+                settings::save_config(&self.config);
             }
         }
     }
@@ -618,7 +623,11 @@ impl App {
         self.sessions.clear();
         self.history_loading = true;
         self.history_request += 1;
-        read_history(self.em.clone(), self.history_request, store::load_sessions);
+        read_history(
+            self.em.clone(),
+            self.history_request,
+            history::load_sessions,
+        );
     }
 
     // ---------- Adjuntos ----------
@@ -650,7 +659,7 @@ impl App {
             self.view = View::Connection; // aún no se ha cargado la lista de modelos
             return;
         }
-        store::save_credentials(&self.creds);
+        settings::save_credentials(&self.creds);
         self.end_session();
         // Las pruebas de modelos se cortan: gastarían la cuota que necesita la reunión.
         if let Some(task) = self.eval_task.take() {
@@ -711,8 +720,8 @@ impl App {
             saving,
             self.system.grab,
         ));
-        let id = store::now_ms();
-        let s = store::Session {
+        let id = clock::now_ms();
+        let s = history::Session {
             session_id: id.to_string(),
             created_at: id,
             last_updated: id,
@@ -720,7 +729,7 @@ impl App {
             custom_prompt: Some(self.prefs.custom_prompt.clone()),
             ..Default::default()
         };
-        store::save_session(&s);
+        history::save_session(&s);
         self.current_session = Some(s);
         self.responses.clear();
         self.response_ids.clear();
@@ -788,13 +797,13 @@ impl App {
             &self.responses,
         );
         if let (Some(s), Some((question, answer))) = (&mut self.current_session, partial) {
-            s.conversation_history.push(store::Turn {
-                timestamp: store::now_ms(),
+            s.conversation_history.push(history::Turn {
+                timestamp: clock::now_ms(),
                 transcription: question.trim().into(),
                 ai_response: answer.trim().into(),
             });
-            s.last_updated = store::now_ms();
-            store::save_session(s);
+            s.last_updated = clock::now_ms();
+            history::save_session(s);
         }
         self.current_session = None;
         if let Some(live) = self.live.take() {
@@ -889,7 +898,7 @@ impl App {
                         Ok(None) => {}
                         Err(failed) => {
                             em.emit(Ev::Response {
-                                id: crate::core::next_id(),
+                                id: events::next_id(),
                                 text: lang.tr(failed).to_string(),
                             });
                             em.emit(Ev::AnalysisDone);
@@ -927,7 +936,7 @@ impl App {
                 .lang
                 .tr("No model available. Test the connection again.")
                 .to_string();
-            self.add_response(crate::core::next_id(), msg);
+            self.add_response(events::next_id(), msg);
             return false;
         };
         let system = self.system_prompt(false);
@@ -945,7 +954,7 @@ impl App {
         let others = self.vision_models.clone();
         let (lang, grab) = (self.lang, self.system.grab);
         let google = self.system.google.clone();
-        let id = crate::core::next_id();
+        let id = events::next_id();
         let cut_note = self.lang.tr(gemini::CUT_NOTE);
         self.rt.spawn(async move {
             // Si se detuvo la sesión (o se borró todo), no se captura ni se envía nada más.
@@ -995,7 +1004,7 @@ impl App {
                 }),
                 Err(e) => em.emit(Ev::Response {
                     id,
-                    text: lang.tr(gemini::error_advice(&e)).to_string(),
+                    text: lang.tr(service_errors::error_advice(&e)).to_string(),
                 }),
             }
             em.emit(Ev::AnalysisDone);
@@ -1023,7 +1032,7 @@ impl App {
             self.show_toast(self.lang.tr("Paste your key first."));
             return;
         }
-        store::save_credentials(&self.creds);
+        settings::save_credentials(&self.creds);
         self.key_tests.insert(key.clone(), TestState::Testing);
         let (em, google) = (self.em.clone(), self.system.google.clone());
         self.rt.spawn(async move {
@@ -1070,19 +1079,19 @@ impl App {
         self.end_session();
         forget_typed_text(ctx);
         self.show_key = false;
-        if !store::clear_all() {
+        if !settings::erase_everything() {
             self.show_toast(
                 self.lang
                     .tr("Some files are in use and could not be deleted"),
             );
         }
-        self.config = store::load_config();
-        self.creds = store::load_credentials();
+        self.config = settings::load_config();
+        self.creds = settings::load_credentials();
         self.key_tests.clear();
         self.open_key = None;
         self.key_in_use = None;
-        self.prefs = store::load_prefs();
-        self.keybinds = store::load_keybinds();
+        self.prefs = settings::load_prefs();
+        self.keybinds = shortcuts::load_keybinds();
         self.lang = if self.prefs.ui_language == "en" {
             Lang::En
         } else {
@@ -1140,7 +1149,7 @@ impl App {
 
     pub fn set_screen_mode(&mut self, mode: ScreenMode) {
         self.prefs.screen_mode = mode.as_pref().to_string();
-        store::save_prefs(&self.prefs);
+        settings::save_prefs(&self.prefs);
         self.screen_mode
             .store(mode.to_u8(), std::sync::atomic::Ordering::Relaxed);
     }
@@ -1191,13 +1200,13 @@ impl App {
             } => {
                 self.unsaved = None;
                 if let Some(s) = &mut self.current_session {
-                    s.conversation_history.push(store::Turn {
-                        timestamp: store::now_ms(),
+                    s.conversation_history.push(history::Turn {
+                        timestamp: clock::now_ms(),
                         transcription: transcription.trim().into(),
                         ai_response: response.trim().into(),
                     });
-                    s.last_updated = store::now_ms();
-                    store::save_session(s);
+                    s.last_updated = clock::now_ms();
+                    history::save_session(s);
                 }
             }
             Ev::ScreenAnalysis {
@@ -1208,14 +1217,14 @@ impl App {
                 self.unsaved = None;
                 self.vision_model = Some(model.clone()); // el que funcionó va primero la próxima vez
                 if let Some(s) = &mut self.current_session {
-                    s.screen_analysis_history.push(store::ScreenAnalysis {
-                        timestamp: store::now_ms(),
+                    s.screen_analysis_history.push(history::ScreenAnalysis {
+                        timestamp: clock::now_ms(),
                         prompt,
                         response: response.trim().into(),
                         model,
                     });
-                    s.last_updated = store::now_ms();
-                    store::save_session(s);
+                    s.last_updated = clock::now_ms();
+                    history::save_session(s);
                 }
             }
             Ev::Quit => {
@@ -1247,7 +1256,9 @@ impl App {
             Ev::KeyTested { key, error } => {
                 let state = match error {
                     None => TestState::Ok,
-                    Some(e) => TestState::Err(self.lang.tr(gemini::error_advice(&e)).to_string()),
+                    Some(e) => {
+                        TestState::Err(self.lang.tr(service_errors::error_advice(&e)).to_string())
+                    }
                 };
                 self.key_tests.insert(key, state);
             }
@@ -1275,12 +1286,12 @@ impl App {
                 if let Some((done, _)) = &mut self.evaluating {
                     *done += 1;
                 }
-                if bench::inconclusive(&result.error) {
+                if evals::inconclusive(&result.error) {
                     self.eval_note = result.error; // cuota o red: no se guarda como fallo del modelo
                 } else {
                     self.evals.retain(|e| e.model != result.model);
                     self.evals.push(result);
-                    bench::save(&self.evals);
+                    evals::save(&self.evals);
                     self.apply_recommendation();
                 }
             }
@@ -1290,7 +1301,7 @@ impl App {
             Ev::Models { key, .. } if key != self.creds.api_key.trim() => {} // respuesta de una clave anterior
             // Sin conexión y con la lista de la última vez: se conserva y solo se avisa.
             Ev::Models { found: Err(e), .. }
-                if gemini::is_transient(&e)
+                if service_errors::is_transient(&e)
                     && !self.models.is_empty()
                     && self.test != TestState::Testing =>
             {
@@ -1298,17 +1309,17 @@ impl App {
             }
             Ev::Models { found: r, .. } => match r {
                 Ok(found) if !found.live.is_empty() => {
-                    store::save_models(&found);
+                    models::save_models(&found);
                     let list = found.live;
-                    self.vision_model = gemini::pick_vision_model(&found.vision);
-                    self.vision_models = gemini::vision_candidates(&found.vision);
+                    self.vision_model = models::pick_vision_model(&found.vision);
+                    self.vision_models = models::vision_candidates(&found.vision);
                     if !list.contains(&self.config.gemini_live_model) {
-                        if let Some(rec) = bench::best(&self.evals, &list)
-                            .or_else(|| gemini::provisional_model(&list))
+                        if let Some(rec) = evals::best(&self.evals, &list)
+                            .or_else(|| models::provisional_model(&list))
                         {
                             self.config.gemini_live_model = rec;
                             self.config.model_chosen_by_user = false;
-                            store::save_config(&self.config);
+                            settings::save_config(&self.config);
                         }
                     }
                     self.models = list;
@@ -1316,15 +1327,16 @@ impl App {
                     self.evaluate_models(); // solo los que aún no se han probado
                 }
                 Ok(_) => {
-                    self.test = TestState::Err(self.lang.tr(gemini::NO_COMPATIBLE_MODEL).into())
+                    self.test = TestState::Err(self.lang.tr(models::NO_COMPATIBLE_MODEL).into())
                 }
                 Err(e) => {
                     // Si la clave dejó de valer se olvida la lista; un fallo de red no la borra.
-                    if !bench::is_transient(&e) {
-                        store::forget_models();
+                    if !service_errors::is_transient(&e) {
+                        models::forget_models();
                     }
                     self.models.clear();
-                    self.test = TestState::Err(self.lang.tr(gemini::error_advice(&e)).into());
+                    self.test =
+                        TestState::Err(self.lang.tr(service_errors::error_advice(&e)).into());
                 }
             },
             Ev::ReconnectFailed(reason) => {
@@ -1337,7 +1349,7 @@ impl App {
                     self.lang
                         .tr("The connection was lost. Start the session again.")
                 };
-                self.add_response(crate::core::next_id(), text.to_string());
+                self.add_response(events::next_id(), text.to_string());
             }
             Ev::Shortcut(a) => self.handle_action(ctx, a),
         }
@@ -1389,7 +1401,7 @@ impl App {
             Action::EmergencyErase => {
                 platform::hide_window();
                 self.end_session();
-                store::clear_all();
+                settings::erase_everything();
                 std::process::exit(0); // salir ya: nada debe volver a escribir datos
             }
         }
@@ -1454,7 +1466,7 @@ impl App {
     fn paint(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         // Toda la ventana (también el texto) con la transparencia elegida.
-        platform::set_window_opacity(store::window_opacity(self.prefs.window_solidity));
+        platform::set_window_opacity(settings::window_opacity(self.prefs.window_solidity));
         if self.applied_capture != Some(self.prefs.content_protection) {
             platform::set_capture_protection(self.prefs.content_protection);
             self.applied_capture = Some(self.prefs.content_protection);
@@ -1562,10 +1574,10 @@ impl App {
     /// Guarda ya lo que estaba esperando a que se dejara de escribir.
     fn flush_prefs(&mut self) {
         if self.prefs_dirty.take().is_some() {
-            store::save_prefs(&self.prefs);
+            settings::save_prefs(&self.prefs);
         }
         if self.creds_dirty.take().is_some() {
-            store::save_credentials(&self.creds);
+            settings::save_credentials(&self.creds);
         }
     }
 
@@ -1601,7 +1613,7 @@ impl App {
             return;
         }
         self.last_win_save = Instant::now();
-        if crate::dev_var("COPIAR_SIZE").is_some() {
+        if crate::dev::dev_var("COPIAR_SIZE").is_some() {
             return; // tamaño de prueba: no se guarda
         }
         let size = ctx.input(|i| i.viewport().inner_rect.map(|r| r.size()));
@@ -1612,7 +1624,7 @@ impl App {
             if self.prefs.window_size != Some(ns) || self.prefs.window_pos != Some(np) {
                 self.prefs.window_size = Some(ns);
                 self.prefs.window_pos = Some(np);
-                store::save_prefs(&self.prefs);
+                settings::save_prefs(&self.prefs);
             }
         }
     }
@@ -1627,7 +1639,7 @@ impl App {
         if self.onboarding() {
             if enter {
                 self.config.onboarded = true;
-                store::save_config(&self.config);
+                settings::save_config(&self.config);
             }
         } else if self.view == View::Home && self.test == TestState::Ok {
             if enter {
@@ -1733,20 +1745,20 @@ fn resize_grips(ctx: &egui::Context, full: Rect) {
 }
 
 /// Sesiones de ejemplo para revisar el historial (solo con la variable COPIAR_DEMO).
-fn demo_sessions() -> Vec<store::Session> {
-    let now = store::now_ms();
+fn demo_sessions() -> Vec<history::Session> {
+    let now = clock::now_ms();
     let mk = |id: u64, ago_min: u64, profile: &str, turns: usize, shots: usize| {
-        store::Session {
+        history::Session {
         session_id: id.to_string(),
         created_at: now - ago_min * 60_000,
         last_updated: now,
         profile: Some(profile.into()),
         custom_prompt: Some("Soy ingeniero de software con 5 años de experiencia.".into()),
         conversation_history: (0..turns)
-            .map(|i| store::Turn { timestamp: now - ago_min * 60_000 + i as u64 * 30_000, transcription: format!("¿Puedes contarme sobre tu experiencia con proyectos en la nube? ({i})"), ai_response: "**Resumen breve**\n\n- Migré aplicaciones a la nube durante 4 años\n- Reduje costos en un **30 %**".into() })
+            .map(|i| history::Turn { timestamp: now - ago_min * 60_000 + i as u64 * 30_000, transcription: format!("¿Puedes contarme sobre tu experiencia con proyectos en la nube? ({i})"), ai_response: "**Resumen breve**\n\n- Migré aplicaciones a la nube durante 4 años\n- Reduje costos en un **30 %**".into() })
             .collect(),
         screen_analysis_history: (0..shots)
-            .map(|i| store::ScreenAnalysis { timestamp: now - ago_min * 60_000 + i as u64 * 45_000, prompt: "Pantalla".into(), response: "La pantalla muestra un ejercicio de código. Usa un mapa para contar frecuencias.".into(), model: "modelo-de-ejemplo".into() })
+            .map(|i| history::ScreenAnalysis { timestamp: now - ago_min * 60_000 + i as u64 * 45_000, prompt: "Pantalla".into(), response: "La pantalla muestra un ejercicio de código. Usa un mapa para contar frecuencias.".into(), model: "modelo-de-ejemplo".into() })
             .collect(),
     }
     };
@@ -1839,7 +1851,7 @@ fn spawn_in_order(
 /// Las claves de repuesto listas para la sesión, con su modelo. Las vacías y las repetidas no
 /// cuentan: repetir una clave no añade cuota.
 fn spares(
-    extra: &[store::ExtraKey],
+    extra: &[settings::ExtraKey],
     main_key: &str,
     main_model: &str,
     account: &str,
@@ -1880,7 +1892,7 @@ fn analysis_expired(elapsed: Duration, keys: u32) -> bool {
 fn read_history(
     em: Emitter,
     request: u64,
-    load: impl FnOnce() -> Vec<store::Session> + Send + 'static,
+    load: impl FnOnce() -> Vec<history::Session> + Send + 'static,
 ) {
     std::thread::spawn(move || {
         let found = load();
@@ -1983,7 +1995,7 @@ mod tests {
             // Si se leyera en este hilo, aquí se quedaría hasta agotar el plazo.
             let waited = wait.recv_timeout(Duration::from_secs(5));
             assert!(waited.is_ok(), "la lectura bloqueó al que la pidió");
-            vec![store::Session::default()]
+            vec![history::Session::default()]
         });
         release.send(()).unwrap();
         match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
@@ -2066,7 +2078,7 @@ mod tests {
 
     #[test]
     fn each_spare_key_goes_once_with_its_own_model() {
-        let key = |name: &str, api_key: &str, model: &str| store::ExtraKey {
+        let key = |name: &str, api_key: &str, model: &str| settings::ExtraKey {
             name: name.into(),
             api_key: api_key.into(),
             model: model.into(),
@@ -2126,7 +2138,7 @@ mod tests {
         let ctx = egui::Context::default();
         // La ventana de sesión más pequeña.
         let full = Rect::from_min_size(Pos2::ZERO, Vec2::new(420.0, 340.0));
-        let keys: Vec<String> = store::default_keybinds().into_values().collect();
+        let keys: Vec<String> = shortcuts::default_keybinds().into_values().collect();
         let msg = busy_shortcuts_message(Lang::Es, &keys);
         let mut rect = Rect::NOTHING;
         let input = egui::RawInput {

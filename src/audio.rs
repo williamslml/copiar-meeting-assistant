@@ -1,6 +1,6 @@
 //! Captura del audio del sistema (WASAPI loopback) -> PCM 16 bits mono a 24 kHz en bloques de 100 ms.
 //! No abre ningún micrófono: solo el dispositivo de salida predeterminado en modo loopback.
-use crate::gemini::Cmd;
+use crate::{clock::now_ms, events::Cmd};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -15,13 +15,6 @@ const NOISE_WINDOW: usize = 50;
 pub const VOICE_RMS: f32 = 0.01;
 /// Bloques de 100 ms que se siguen enviando tras la última voz antes de cortar el envío (900 ms).
 const HANGOVER_CHUNKS: u32 = 9;
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
 
 /// Resultado de la prueba de audio previa a la reunión.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

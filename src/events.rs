@@ -1,0 +1,143 @@
+//! Lo que se dicen la interfaz y los hilos de fondo: órdenes a la sesión y eventos de vuelta.
+use crate::{attachments::Attachment, evals::Eval, history, models::ModelList, shortcuts::Action};
+use eframe::egui;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::Arc;
+
+pub enum Cmd {
+    Audio(Vec<u8>),
+    /// El audio se detuvo (silencio o pausa): avisa al servidor para que cierre el turno.
+    AudioEnd,
+    /// Fotograma de la pantalla (JPEG en base64) como contexto visual de la sesión.
+    Frame(String),
+    /// Petición escrita o de un botón: `label` es lo que ve el usuario; `text`, lo que se envía al modelo.
+    Text {
+        label: String,
+        text: String,
+        /// Captura que acompaña a la petición (ya enviada como `Frame`): se guarda por si hay que repetirla.
+        frame: Option<String>,
+    },
+    Close,
+}
+
+pub enum Ev {
+    Status(String),
+    /// Texto de una respuesta: el mismo `id` actualiza la misma tarjeta, uno nuevo agrega otra.
+    Response {
+        id: u64,
+        text: String,
+    },
+    /// El usuario pidió recuperar el clic (desde la bandeja).
+    ClickThroughOff,
+    Turn {
+        transcription: String,
+        response: String,
+    },
+    ScreenAnalysis {
+        prompt: String,
+        response: String,
+        model: String,
+    },
+    AnalysisDone,
+    /// Resultado de probar un modelo.
+    Eval(Eval),
+    EvalDone,
+    Models {
+        key: String,
+        found: Result<ModelList, String>,
+    },
+    Heard(String),
+    /// Se envió un fotograma de la pantalla a la sesión.
+    FrameSent,
+    ReconnectFailed(String),
+    Shortcut(Action),
+    /// La cuota de una clave se agotó y la sesión sigue con la clave de ese nombre.
+    KeySwitched(String),
+    /// Resultado de probar una clave de repuesto.
+    KeyTested {
+        key: String,
+        error: Option<String>,
+    },
+    /// Historial ya leído. `request` descarta una lectura que ya no interesa.
+    Sessions {
+        request: u64,
+        found: Vec<history::Session>,
+    },
+    /// "Salir" en la bandeja: se guarda lo que quede a medias y se cierra.
+    Quit,
+    /// Archivos adjuntos ya leídos. `erased` descarta los que se pidieron antes de borrar todo.
+    Attachments {
+        erased: u64,
+        found: Vec<Attachment>,
+        errors: String,
+    },
+}
+
+#[derive(Clone)]
+pub struct Emitter {
+    tx: Sender<Ev>,
+    ctx: egui::Context,
+    /// Sesión a la que pertenece: lo que llegue de una sesión ya cerrada se descarta.
+    scope: Option<(Arc<AtomicU64>, u64)>,
+}
+
+/// Identificador único para cada respuesta.
+pub fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+impl Emitter {
+    pub fn new(tx: Sender<Ev>, ctx: egui::Context) -> Self {
+        Self {
+            tx,
+            ctx,
+            scope: None,
+        }
+    }
+    /// Emisor ligado a la sesión número `number`: deja de entregar cuando `current` cambia.
+    pub fn for_session(&self, current: Arc<AtomicU64>, number: u64) -> Self {
+        Self {
+            scope: Some((current, number)),
+            ..self.clone()
+        }
+    }
+    /// ¿Sigue abierta su sesión? Se pregunta antes de capturar o enviar algo en su nombre.
+    pub fn is_current(&self) -> bool {
+        self.scope
+            .as_ref()
+            .is_none_or(|(current, number)| current.load(Ordering::SeqCst) == *number)
+    }
+    pub fn emit(&self, ev: Ev) {
+        if !self.is_current() {
+            return;
+        }
+        let _ = self.tx.send(ev);
+        self.ctx.request_repaint();
+    }
+    pub fn status(&self, s: impl Into<String>) {
+        self.emit(Ev::Status(s.into()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_of_a_closed_session_are_dropped() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let current = Arc::new(AtomicU64::new(1));
+        let em = Emitter::new(tx, egui::Context::default()).for_session(current.clone(), 1);
+        em.status("a");
+        assert!(em.is_current());
+        current.store(2, Ordering::SeqCst);
+        assert!(
+            !em.is_current(),
+            "ya no se debe capturar ni enviar en su nombre"
+        );
+        em.status("tarde");
+        assert_eq!(rx.try_iter().count(), 1);
+    }
+}

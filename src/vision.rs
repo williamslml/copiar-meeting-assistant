@@ -6,8 +6,8 @@
 //! - **Siempre:** fotogramas con más frecuencia, siempre que haya cambios.
 //! - **Nunca:** no se envía nada (salvo que el usuario pulse el botón de pantalla).
 use crate::{
-    core::{Emitter, Ev, SharedHeard},
-    gemini::Cmd,
+    events::{Cmd, Emitter, Ev},
+    heard::SharedHeard,
     screen,
 };
 use image::DynamicImage;

@@ -2,10 +2,12 @@
 use crate::{
     appicon,
     audio::{self, Capture},
-    core::{Action, Emitter, Ev},
-    gemini::{Cmd, Endpoint},
+    events::{Cmd, Emitter, Ev},
+    gemini::Endpoint,
     i18n::Lang,
-    keys, platform, screen, store, tray,
+    keys, platform, screen,
+    shortcuts::{self, Action},
+    tray,
 };
 use eframe::egui;
 use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -74,7 +76,7 @@ impl System {
     }
 
     /// Sustituye los atajos globales por estos. Devuelve los que ya usa otro programa.
-    pub fn set_shortcuts(&mut self, keybinds: &store::Keybinds) -> Vec<String> {
+    pub fn set_shortcuts(&mut self, keybinds: &shortcuts::Keybinds) -> Vec<String> {
         let Some(hotkeys) = &self.hotkeys else {
             return Vec::new();
         };

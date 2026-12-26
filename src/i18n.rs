@@ -377,6 +377,7 @@ mod tests {
     fn profiles_themes_and_lists_are_translated() {
         let mut names: Vec<&str> = crate::prompts::PROFILES.iter().map(|p| p.label).collect();
         names.extend(crate::theme::THEMES.iter().map(|(_, n)| *n));
+        names.extend(crate::shortcuts::ALL.iter().map(|s| s.label));
         names.extend([
             "High quality",
             "Medium quality",
@@ -404,7 +405,7 @@ mod tests {
 
     #[test]
     fn service_errors_are_translated() {
-        use crate::gemini::{error_advice, CUT_NOTE, NO_COMPATIBLE_MODEL};
+        use crate::{gemini::CUT_NOTE, models::NO_COMPATIBLE_MODEL, service_errors::error_advice};
         let mut keys = vec![CUT_NOTE, NO_COMPATIBLE_MODEL];
         keys.extend(
             [

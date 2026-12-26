@@ -6,19 +6,28 @@ mod attachments;
 mod audio;
 mod bench;
 mod brand;
-mod core;
+mod clock;
+mod dev;
 #[cfg(test)]
 mod e2e;
+mod evals;
+mod events;
 mod gemini;
+mod heard;
+mod history;
 mod i18n;
 mod keys;
 mod logo;
 mod md;
+mod models;
 mod platform;
 mod profiles;
 mod prompts;
 mod screen;
 mod secure;
+mod service_errors;
+mod settings;
+mod shortcuts;
 mod store;
 mod system;
 #[cfg(test)]
@@ -33,15 +42,6 @@ mod vision;
 use eframe::egui;
 use std::sync::Arc;
 
-/// Variables para revisar la interfaz (capturas, datos de ejemplo). En la versión final no existen.
-pub(crate) fn dev_var(name: &str) -> Option<String> {
-    if cfg!(debug_assertions) {
-        std::env::var(name).ok()
-    } else {
-        None
-    }
-}
-
 fn main() -> eframe::Result {
     // Proceso hijo que solo lee un PDF (ver `attachments`): va antes de la instancia única.
     let mut args = std::env::args_os().skip(1);
@@ -55,7 +55,7 @@ fn main() -> eframe::Result {
         return Ok(()); // ya hay una copia abierta: se trae al frente y esta se cierra
     }
     // Recupera el tamaño y la posición de la última vez (si son razonables).
-    let prefs = store::load_prefs();
+    let prefs = settings::load_prefs();
     // Icono y nombre de la ventana según lo elegido en Ajustes.
     let lang = if prefs.ui_language == "en" {
         i18n::Lang::En
@@ -77,7 +77,7 @@ fn main() -> eframe::Result {
         .unwrap_or([1000.0, 640.0]);
     let size = platform::fit_window(size, prefs.window_pos);
     // Solo para revisar la interfaz: COPIAR_SIZE="ancho,alto" (no se guarda).
-    let size = dev_var("COPIAR_SIZE")
+    let size = crate::dev::dev_var("COPIAR_SIZE")
         .and_then(|v| {
             let (w, h) = v.split_once(',')?;
             Some([w.trim().parse().ok()?, h.trim().parse().ok()?])

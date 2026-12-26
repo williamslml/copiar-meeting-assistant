@@ -1,5 +1,10 @@
 //! Cliente de Gemini Live (WebSocket) y de generación con imágenes (HTTP). Solo habla con Google.
-use crate::core::{Emitter, Ev, SharedHeard};
+use crate::events::{Cmd, Emitter, Ev};
+use crate::heard::SharedHeard;
+use crate::models::{is_vision_candidate, ModelList};
+use crate::service_errors::{
+    error_advice, http_error, is_quota_error, is_refused, is_search_error, scrub, try_next_model,
+};
 use crate::turns::{Out, Turns};
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
@@ -49,22 +54,6 @@ const HEARD_AFTER_SWITCH: usize = 1500;
 pub(crate) const FRAME_SETTLE: Duration = Duration::from_millis(1000);
 /// Aviso que acompaña a una respuesta que quedó a medias (clave de texto para `i18n`).
 pub const CUT_NOTE: &str = "(The answer was cut off: the connection was interrupted. Ask again.)";
-
-pub enum Cmd {
-    Audio(Vec<u8>),
-    /// El audio se detuvo (silencio o pausa): avisa al servidor para que cierre el turno.
-    AudioEnd,
-    /// Fotograma de la pantalla (JPEG en base64) como contexto visual de la sesión.
-    Frame(String),
-    /// Petición escrita o de un botón: `label` es lo que ve el usuario; `text`, lo que se envía al modelo.
-    Text {
-        label: String,
-        text: String,
-        /// Captura que acompaña a la petición (ya enviada como `Frame`): se guarda por si hay que repetirla.
-        frame: Option<String>,
-    },
-    Close,
-}
 
 #[derive(Clone)]
 pub struct SessionParams {
@@ -271,13 +260,6 @@ fn next_key(
         .find(|&i| blocked[i].is_none_or(|until| until <= now))
 }
 
-/// ¿Google no acepta esta clave o su modelo? Con otra puede funcionar.
-fn is_refused(error: &str) -> bool {
-    // Al abrir el WebSocket el estado llega con ese prefijo.
-    let advice = error_advice(error.strip_prefix("HTTP error: ").unwrap_or(error));
-    advice.starts_with("The key was rejected") || advice.starts_with("That model")
-}
-
 enum Outcome {
     UserClosed,
     Dropped(String),
@@ -295,108 +277,6 @@ pub(crate) const VISION_TRIES: u32 = 3;
 /// Pasado este plazo ya no puede llegar ninguna respuesta por HTTP.
 pub(crate) const ANALYSIS_LIMIT: Duration =
     Duration::from_secs((CONNECT_TIMEOUT.as_secs() + HTTP_IDLE.as_secs()) * VISION_TRIES as u64);
-
-/// ¿El fallo se debe a la búsqueda de Google (sin cuota o sin permiso) y no a la red o a la clave?
-fn is_search_error(error: &str) -> bool {
-    let e = error.to_lowercase();
-    ["quota", "search", "grounding", "tool"]
-        .iter()
-        .any(|w| e.contains(w))
-}
-
-/// ¿Se agotó la cuota o el límite de peticiones?
-pub fn is_quota_error(error: &str) -> bool {
-    let e = error.to_lowercase();
-    [
-        "quota",
-        "429",
-        "resource_exhausted",
-        "resource exhausted",
-        "rate limit",
-        "too many requests",
-    ]
-    .iter()
-    .any(|w| e.contains(w))
-}
-
-/// ¿El fallo afectaría a todos los modelos (cuota o red)? Un modelo lento no detiene las pruebas.
-pub fn stops_model_tests(error: &str) -> bool {
-    let e = error.to_lowercase();
-    is_transient(&e) && !e.contains("timed out") && !e.contains("tiempo de espera")
-}
-
-/// Ante este error del respaldo por HTTP, ¿merece la pena probar con el siguiente modelo?
-pub fn try_next_model(error: &str) -> bool {
-    // 404: ese modelo ya no existe, pero los demás pueden servir.
-    is_transient(error) || error.starts_with("404")
-}
-
-/// Claves de texto que la app muestra (se traducen en `i18n`).
-pub const NO_COMPATIBLE_MODEL: &str =
-    "This key has no model compatible with Gemini Live. Check it or use another one.";
-
-/// Qué pasó y qué hacer, en una frase para la persona (clave de texto en inglés para `i18n`).
-pub fn error_advice(error: &str) -> &'static str {
-    let e = error.to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| e.contains(w));
-    let status = |codes: &[&str]| codes.iter().any(|c| e.starts_with(c));
-    if is_quota_error(&e) {
-        "Quota exhausted. Try again later or choose another model."
-    } else if status(&["401", "403"])
-        || has(&[
-            "api key",
-            "api_key",
-            "unauthenticated",
-            "permission denied",
-            "builder error",
-            // Una clave con comillas o espacios: la dirección no se puede ni formar.
-            "invalid uri character",
-        ])
-    {
-        "The key was rejected. Check it in Connection."
-    } else if status(&["404"]) || has(&["not found", "is not supported"]) {
-        "That model is no longer available. Test the connection and choose another one."
-    } else if has(&["llegó vacía"]) {
-        "The answer came back empty. Ask again."
-    } else if status(&["500", "502", "503", "504"])
-        || has(&["overloaded", "unavailable", "high demand", "internal error"])
-    {
-        "Google is busy right now. Try again in a moment."
-    } else if is_transient(&e) || has(&["connection", "no responde", "cerró la conexión"]) {
-        "Could not reach Google. Check your connection and try again."
-    } else {
-        "Something went wrong. Try again."
-    }
-}
-
-/// Fallo pasajero (cuota, saturación o red): no dice nada malo de la clave ni del modelo.
-pub fn is_transient(error: &str) -> bool {
-    let e = error.to_lowercase();
-    // Estos estados solo cuentan al principio: dentro de un mensaje esos números no dicen nada.
-    let status = ["408", "502", "504", "http error: 502", "http error: 504"];
-    is_quota_error(&e)
-        || status.iter().any(|s| e.starts_with(s))
-        || [
-            "500",
-            "503",
-            "unavailable",
-            "overloaded",
-            "high demand",
-            "timed out",
-            "tiempo de espera",
-            "error sending request",
-            "dns",
-            "network",
-            "os error",
-            "io error",
-            "connection reset",
-            "connection refused",
-            "respuesta inesperada",
-            "error decoding response body",
-        ]
-        .iter()
-        .any(|w| e.contains(w))
-}
 
 async fn run(
     mut params: SessionParams,
@@ -842,28 +722,6 @@ fn context_message(history: &[(String, String)], turns: usize) -> Option<String>
     ))
 }
 
-/// Quita la clave de los mensajes de error antes de mostrarlos.
-fn scrub(msg: &str, key: &str) -> String {
-    if key.is_empty() {
-        msg.to_string()
-    } else {
-        msg.replace(key, "***")
-    }
-}
-
-/// Error de una respuesta HTTP fallida: el estado al principio y el motivo que dé el servicio.
-fn http_error(status: reqwest::StatusCode, body: &str, api_key: &str) -> String {
-    let message = serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|v| {
-            v.pointer("/error/message")
-                .and_then(Value::as_str)
-                .map(String::from)
-        })
-        .unwrap_or_else(|| scrub(body.trim(), api_key).chars().take(200).collect());
-    format!("{status}: {}", scrub(&message, api_key))
-}
-
 /// Pide el análisis probando varios modelos y, si la cuota se agota, las demás claves.
 /// `keys` empieza por la principal. Devuelve la respuesta y el modelo que la dio.
 #[allow(clippy::too_many_arguments)]
@@ -1042,13 +900,6 @@ async fn analyze_image_at(
     Ok(full)
 }
 
-/// Modelos disponibles para la clave: los que admiten Gemini Live (bidiGenerateContent) y los que sirven para analizar imágenes.
-#[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
-pub struct ModelList {
-    pub live: Vec<String>,
-    pub vision: Vec<String>,
-}
-
 /// Consulta a Google los modelos disponibles. También sirve para probar la clave.
 pub async fn list_models(endpoint: &Endpoint, api_key: &str) -> Result<ModelList, String> {
     let base = &endpoint.http;
@@ -1119,72 +970,6 @@ pub async fn list_models(endpoint: &Endpoint, api_key: &str) -> Result<ModelList
     out.live.sort();
     out.vision.sort();
     Ok(out)
-}
-
-/// Modelos de texto/visión generales (descarta audio, imágenes generadas, embeddings, etc.).
-fn is_vision_candidate(name: &str) -> bool {
-    name.starts_with("gemini-")
-        && name.contains("flash")
-        && ![
-            "live",
-            "tts",
-            "image",
-            "audio",
-            "embedding",
-            "native",
-            "robotics",
-            "computer",
-        ]
-        .iter()
-        .any(|w| name.contains(w))
-}
-
-/// Versión que aparece en el nombre ("gemini-3.1-flash-…" → 310). Sin número, 0.
-fn version_of(name: &str) -> u32 {
-    name.split('-')
-        .find_map(|part| part.parse::<f32>().ok())
-        .map_or(0, |v| (v * 100.0) as u32)
-}
-
-fn is_stable(name: &str) -> bool {
-    !name.contains("preview") && !name.contains("exp")
-}
-
-/// Modelo para analizar capturas, elegido de la lista de Google: completo (no "lite"), estable y lo más nuevo posible.
-pub fn pick_vision_model(vision: &[String]) -> Option<String> {
-    vision_candidates(vision).into_iter().next()
-}
-
-/// Los modelos para capturas, del preferido al último recurso.
-pub fn vision_candidates(vision: &[String]) -> Vec<String> {
-    let mut list = vision.to_vec();
-    list.sort_by(|a, b| {
-        (!b.contains("lite"), is_stable(b), version_of(b), b.as_str()).cmp(&(
-            !a.contains("lite"),
-            is_stable(a),
-            version_of(a),
-            a.as_str(),
-        ))
-    });
-    list
-}
-
-/// Elección provisional mientras no hay pruebas (no se muestra como recomendado), sin nombres fijos: de la lista de Google se prefiere la familia Flash
-/// (respuesta rápida), no "lite", la versión más alta y, a igual versión, la estable.
-pub fn provisional_model(models: &[String]) -> Option<String> {
-    models
-        .iter()
-        .max_by_key(|m| {
-            (
-                m.contains("flash"),
-                !m.contains("lite"),
-                version_of(m),
-                is_stable(m),
-                m.contains("live"),
-                m.as_str(),
-            )
-        })
-        .cloned()
 }
 
 #[cfg(test)]
@@ -1462,13 +1247,6 @@ mod session_tests {
             "siguiente"
         );
         session.close();
-    }
-
-    #[test]
-    fn a_key_rejected_while_the_socket_opens_is_recognised() {
-        assert!(is_refused("HTTP error: 403 Forbidden"));
-        assert!(is_refused("HTTP error: 401 Unauthorized"));
-        assert!(!is_refused("HTTP error: 502 Bad Gateway"));
     }
 
     #[tokio::test]
@@ -1938,10 +1716,7 @@ mod session_tests {
 mod tests {
     use super::*;
     use crate::turns::should_show;
-
-    fn v(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
-    }
+    use crate::{models::vision_candidates, service_errors::is_transient};
 
     #[test]
     fn a_long_meeting_does_not_run_out_of_reconnections() {
@@ -1957,45 +1732,6 @@ mod tests {
         assert!(rotates(true, Duration::from_secs(600)));
         assert!(!rotates(true, Duration::from_secs(1)));
         assert!(!rotates(false, Duration::from_secs(600)));
-    }
-
-    #[test]
-    fn a_retired_or_busy_model_gives_way_to_the_next_one() {
-        assert!(try_next_model("404 Not Found: models/x is not found"));
-        assert!(try_next_model("503 Service Unavailable: x"));
-        assert!(!try_next_model("400 Bad Request: API key not valid"));
-    }
-
-    #[test]
-    fn every_error_says_what_happened_and_what_to_do() {
-        for (raw, word) in [
-            (
-                "400 Bad Request: API key not valid. Please pass a valid API key.",
-                "key",
-            ),
-            ("403 Forbidden: Permission denied", "key"),
-            ("builder error", "key"),
-            (
-                "429 Too Many Requests: Quota exceeded for this API key",
-                "Quota",
-            ),
-            ("error sending request for url (https://x)", "connection"),
-            ("tiempo de espera agotado al conectar", "connection"),
-            ("respuesta inesperada del servidor", "connection"),
-            ("503 Service Unavailable: high demand", "busy"),
-            (
-                "404 Not Found: models/x is not found",
-                "no longer available",
-            ),
-            ("la respuesta llegó vacía", "empty"),
-            ("algo raro", "Try again"),
-        ] {
-            assert!(
-                error_advice(raw).contains(word),
-                "{raw} -> {}",
-                error_advice(raw)
-            );
-        }
     }
 
     #[test]
@@ -2085,52 +1821,6 @@ mod tests {
     }
 
     #[test]
-    fn recommends_the_newest_flash_from_the_list() {
-        let list = v(&[
-            "gemini-2.5-flash-live",
-            "gemini-3.1-flash-live-preview",
-            "gemini-3.5-pro-live",
-            "gemini-3.5-flash-lite-live",
-        ]);
-        assert_eq!(
-            provisional_model(&list).as_deref(),
-            Some("gemini-3.1-flash-live-preview")
-        );
-        assert_eq!(provisional_model(&[]), None);
-    }
-
-    #[test]
-    fn same_version_prefers_the_stable_one() {
-        let list = v(&["gemini-3.0-flash-live-preview", "gemini-3.0-flash-live"]);
-        assert_eq!(
-            provisional_model(&list).as_deref(),
-            Some("gemini-3.0-flash-live")
-        );
-    }
-
-    #[test]
-    fn vision_model_prefers_stable_flash() {
-        assert!(is_vision_candidate("gemini-2.5-flash"));
-        assert!(!is_vision_candidate("gemini-2.5-flash-live"));
-        assert!(!is_vision_candidate("gemini-2.5-flash-image"));
-        assert!(!is_vision_candidate("gemini-2.5-flash-preview-tts"));
-        assert!(!is_vision_candidate("gemini-2.5-pro"));
-        let list = v(&[
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-3.0-flash-preview",
-        ]);
-        assert_eq!(
-            pick_vision_model(&list).as_deref(),
-            Some("gemini-2.5-flash")
-        );
-        assert_eq!(
-            pick_vision_model(&v(&["gemini-3.0-flash-preview"])).as_deref(),
-            Some("gemini-3.0-flash-preview")
-        );
-    }
-
-    #[test]
     fn setup_message_is_well_formed() {
         let p = SessionParams {
             base_url: Endpoint::google().live,
@@ -2212,22 +1902,6 @@ mod tests {
     }
 
     #[test]
-    fn a_key_cut_by_the_length_limit_does_not_show_in_part() {
-        let body = format!("{}SECRET-KEY-123456", "x".repeat(190));
-        let shown = http_error(reqwest::StatusCode::BAD_GATEWAY, &body, "SECRET-KEY-123456");
-        assert!(!shown.contains("SECRET"), "{shown}");
-    }
-
-    #[test]
-    fn scrub_hides_the_key() {
-        assert_eq!(
-            scrub("error con KEY123 en la URL", "KEY123"),
-            "error con *** en la URL"
-        );
-        assert_eq!(scrub("sin clave", ""), "sin clave");
-    }
-
-    #[test]
     fn context_message_keeps_last_turns() {
         assert!(context_message(&[], 20).is_none());
         let hist: Vec<(String, String)> = (0..30)
@@ -2242,6 +1916,7 @@ mod tests {
 mod http_tests {
     //! El respaldo por HTTP contra un servidor local que responde a trozos, tarde o mal.
     use super::*;
+    use crate::service_errors::is_transient;
     use crate::testing::{http_server as server, http_server_logged as server_logged, plain};
 
     const SSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
