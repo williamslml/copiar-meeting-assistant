@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.1.2](https://github.com/williamslml/copiar-meeting-assistant/compare/v0.1.1...v0.1.2) (2026-12-26)
+
+
+### Fixed
+
+* **app:** abrir aunque falle la bandeja o un atajo y decir cuál no funciona ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+* **attachments:** no perder el error de un adjunto al leer otro a la vez ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+* **history:** guardar en lo hablado las preguntas contestadas por la vía de respaldo ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+* **history:** no dejar temporales ni archivos dañados al borrar ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+* **session:** contestar una sola vez la frase cortada por el cambio de clave ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+* **session:** esperar en Capturar la respuesta de su propia petición ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+* **session:** guardar la sesión y abrir el audio sin detener la ventana ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+* **session:** reenviar la pantalla a cada conexión nueva ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+* **settings:** no cifrar ni guardar la clave en cada tecla ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+* **settings:** quitar el aviso de ajustes restablecidos al salir de la pantalla ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+* **ui:** conservar el tema elegido cuando Windows usa el contrario ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+
+
+### Changed
+
+* dividir la app en módulos y corregir los fallos encontrados ([612f803](https://github.com/williamslml/copiar-meeting-assistant/commit/612f8030eb2f85e72bb3a0417d6e6f6d466bfdf7))
+
 ## [0.1.1](https://github.com/williamslml/copiar-meeting-assistant/compare/v0.1.0...v0.1.1) (2026-12-25)
 
 
