@@ -25,7 +25,7 @@ impl Window {
         let data = app_data();
         prepare(&data);
         let ctx = egui::Context::default();
-        let app = App::new(&ctx, |_, _, _, _| System::fake(google));
+        let app = App::new(&ctx, |_, _, _, _| System::fake(google)).unwrap();
         let mut window = Self {
             app,
             ctx,

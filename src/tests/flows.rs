@@ -218,6 +218,17 @@ fn a_saved_session_is_found_opened_and_deleted() {
 }
 
 #[test]
+fn without_tray_or_shortcuts_the_app_works_and_says_which_do_not() {
+    let (gemini, google) = Gemini::new();
+    let mut w = Window::ready(google);
+    w.app.start_session();
+    let toast = w.app.toast.as_ref().map(|(text, _)| text.clone());
+    assert!(toast.unwrap_or_default().contains("Ctrl+Shift+E"));
+    let _connection = gemini.connect();
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
+}
+
+#[test]
 fn a_typed_key_is_saved_after_a_pause_or_when_closing() {
     let mut w = Window::ready(nowhere());
     let saved = || settings::load_credentials().api_key;

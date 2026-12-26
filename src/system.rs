@@ -12,7 +12,7 @@ use crate::{
 use eframe::egui;
 use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 use tray_icon::{
@@ -21,6 +21,10 @@ use tray_icon::{
 };
 
 type Shortcuts = Arc<Mutex<HashMap<u32, Action>>>;
+
+fn lock(shortcuts: &Shortcuts) -> MutexGuard<'_, HashMap<u32, Action>> {
+    shortcuts.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 pub struct System {
     /// Sin bandeja ni atajos, la app funciona igual (así se prueba).
@@ -34,16 +38,18 @@ pub struct System {
 }
 
 impl System {
-    /// El de verdad: crea el icono de la bandeja y escucha los atajos en sus propios hilos.
+    /// El de verdad: crea el icono de la bandeja y escucha los atajos en sus propios hilos. Si Windows no
+    /// deja crear uno de los dos, la app se abre sin él.
     pub fn start(ctx: &egui::Context, em: &Emitter, lang: Lang, style: appicon::Style) -> Self {
-        let (tray, quit_id) = tray::create(lang, style);
-        spawn_tray_listener(quit_id, ctx.clone(), em.clone());
-        let hotkeys = GlobalHotKeyManager::new().expect("atajos globales");
+        let tray = tray::create(lang, style).map(|(tray, quit_id)| {
+            spawn_tray_listener(quit_id, ctx.clone(), em.clone());
+            tray
+        });
         let shortcuts = Shortcuts::default();
         spawn_hotkey_listener(shortcuts.clone(), em.clone());
         Self {
-            tray: Some(tray),
-            hotkeys: Some(hotkeys),
+            tray,
+            hotkeys: GlobalHotKeyManager::new().ok(),
             registered: Vec::new(),
             shortcuts,
             google: Endpoint::google(),
@@ -70,20 +76,21 @@ impl System {
     pub fn set_tray(&self, lang: Lang, style: appicon::Style) {
         tray::set_lang(lang);
         if let Some(tray) = &self.tray {
-            let _ = tray.set_icon(Some(tray::icon_for(style)));
+            let _ = tray.set_icon(tray::icon_for(style));
             let _ = tray.set_tooltip(Some(style.label(lang)));
         }
     }
 
-    /// Sustituye los atajos globales por estos. Devuelve los que ya usa otro programa.
+    /// Sustituye los atajos globales por estos. Devuelve los que no se pudieron
+    /// registrar, casi siempre porque ya los usa otro programa.
     pub fn set_shortcuts(&mut self, keybinds: &shortcuts::Keybinds) -> Vec<String> {
         let Some(hotkeys) = &self.hotkeys else {
-            return Vec::new();
+            return keybinds.values().cloned().collect();
         };
         for hk in self.registered.drain(..) {
             let _ = hotkeys.unregister(hk);
         }
-        let mut map = self.shortcuts.lock().unwrap();
+        let mut map = lock(&self.shortcuts);
         map.clear();
         let mut busy = Vec::new();
         for (name, combo) in keybinds {
@@ -140,7 +147,7 @@ fn spawn_hotkey_listener(map: Shortcuts, em: Emitter) {
             if ev.state != HotKeyState::Pressed {
                 continue;
             }
-            let action = map.lock().unwrap().get(&ev.id).copied();
+            let action = lock(&map).get(&ev.id).copied();
             match action {
                 Some(Action::ToggleVisibility) => platform::toggle_window(),
                 Some(a) => em.emit(Ev::Shortcut(a)),

@@ -2,6 +2,9 @@
 use super::*;
 use crate::{keys, platform, shortcuts::Action};
 
+/// Cuántas veces se intenta el borrado de emergencia; en cada una se espera un momento a lo que esté en uso.
+const ERASE_TRIES: usize = 6;
+
 impl App {
     pub fn register_hotkeys(&mut self) {
         // Los atajos globales solo existen durante una sesión: así no le quitan teclas (p. ej. Ctrl+Enter) a otras aplicaciones.
@@ -57,8 +60,9 @@ impl App {
             Action::EmergencyErase => {
                 platform::hide_window();
                 self.end_session();
-                settings::erase_everything();
-                std::process::exit(0); // salir ya: nada debe volver a escribir datos
+                // Con la ventana oculta no se puede avisar: si algo sigue en uso, se insiste antes de salir.
+                let _ = (0..ERASE_TRIES).any(|_| settings::erase_everything());
+                std::process::exit(0); // nada debe volver a escribir datos
             }
         }
     }

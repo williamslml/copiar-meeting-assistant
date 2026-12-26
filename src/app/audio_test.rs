@@ -68,6 +68,7 @@ mod tests {
             system.listen = listen;
             system
         })
+        .unwrap()
     }
 
     #[test]

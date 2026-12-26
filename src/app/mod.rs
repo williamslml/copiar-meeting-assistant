@@ -240,7 +240,11 @@ impl App {
     pub fn new(
         ctx: &egui::Context,
         connect: impl FnOnce(&egui::Context, &Emitter, Lang, appicon::Style) -> System,
-    ) -> Self {
+    ) -> std::io::Result<Self> {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
         crate::store::seal_old_files();
         history::seal_old_files();
         let mut prefs = settings::load_prefs();
@@ -254,11 +258,7 @@ impl App {
         crate::ui::setup(ctx);
 
         let mut app = Self {
-            rt: tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-                .expect("runtime"),
+            rt,
             em,
             rx,
             system,
@@ -313,7 +313,7 @@ impl App {
         app.register_hotkeys();
         app.connect_saved_key();
         app.apply_dev_options(ctx);
-        app
+        Ok(app)
     }
 
     pub fn onboarding(&self) -> bool {

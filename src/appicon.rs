@@ -151,6 +151,7 @@ pub fn rgba(style: Style, size: u32) -> Vec<u8> {
 }
 
 fn brand_icon(size: u32) -> Vec<u8> {
+    // Va dentro del programa: un archivo dañado lo detectan las pruebas, no quien usa la app.
     let img = image::load_from_memory(include_bytes!("../assets/icon-256.png"))
         .expect("icono válido")
         .into_rgba8();

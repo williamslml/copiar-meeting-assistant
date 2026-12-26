@@ -255,6 +255,7 @@ impl Connection<'_> {
     }
 
     /// El servidor aceptó la configuración: se envía ahora lo que se pidió sin conexión.
+    /// Si algo no sale, se reconecta y lo que queda guardado va en la siguiente.
     async fn connected(&mut self) -> Result<(), Outcome> {
         self.ready = true;
         self.state.ready.store(true, Ordering::Relaxed);
@@ -269,7 +270,7 @@ impl Connection<'_> {
         let context = self.state.waiting.frame.take();
         let request = self.state.waiting.request.clone();
         if let Some(b64) = request.as_ref().and_then(|r| r.frame.clone()).or(context) {
-            self.send(frame_message(&b64)).await;
+            self.send_or_drop(frame_message(&b64)).await?;
             tokio::time::sleep(FRAME_SETTLE).await;
         }
         if let Some(Request {
@@ -277,12 +278,11 @@ impl Connection<'_> {
         }) = request
         {
             self.turns.request(id, label);
-            self.send(text_message(&text)).await;
+            self.send_or_drop(text_message(&text)).await?;
             self.reply_deadline = Some(self.reply_limit());
         }
         self.state.waiting.switching = false;
         while let Some(audio) = self.state.waiting.held.pop_front() {
-            // Si no sale, se reconecta; lo que queda guardado va en la siguiente.
             self.send_or_drop(audio_message(audio.as_deref())).await?;
         }
         Ok(())

@@ -104,7 +104,10 @@ fn main() -> eframe::Result {
             eframe::run_native(
                 brand::NAME,
                 options,
-                Box::new(|cc| Ok(Box::new(app::App::new(&cc.egui_ctx, system::System::start)))),
+                Box::new(|cc| {
+                    let app = app::App::new(&cc.egui_ctx, system::System::start)?;
+                    Ok(Box::new(app))
+                }),
             )
         },
         || {

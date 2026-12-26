@@ -34,8 +34,8 @@ pub fn setup(ctx: &egui::Context) {
     if has_text {
         fonts
             .families
-            .get_mut(&FontFamily::Proportional)
-            .unwrap()
+            .entry(FontFamily::Proportional)
+            .or_default()
             .insert(0, "segoe".into());
     }
     let base: Vec<String> = fonts.families[&FontFamily::Proportional].clone();

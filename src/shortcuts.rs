@@ -160,12 +160,25 @@ pub fn save_keybinds(k: &Keybinds) {
 }
 
 pub fn reset_keybinds() {
-    let _ = std::fs::remove_file(store::config_dir().join("keybinds.json"));
+    if !store::remove_retrying(&store::config_dir().join("keybinds.json")) {
+        save_keybinds(&default_keybinds()); // si tampoco se puede escribir, se avisa
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restored_shortcuts_stay_restored_after_reopening() {
+        let _data = crate::testing::app_data();
+        let changed = HashMap::from([("moveUp".to_string(), "Alt+K".to_string())]);
+        save_keybinds(&changed);
+        assert_eq!(load_keybinds()["moveUp"], "Alt+K");
+        reset_keybinds();
+        assert_eq!(load_keybinds(), default_keybinds());
+    }
+
     #[test]
     fn shortcuts_edited_by_hand_cannot_steal_single_keys_or_repeat() {
         let saved = |list: &[(&str, &str)]| {
