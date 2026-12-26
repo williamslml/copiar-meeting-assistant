@@ -15,7 +15,8 @@ jobs:
     name: Pruebas
     runs-on: windows-latest
     env:
-      LLVM_COV: 0.9.4
+      # No puede llamarse LLVM_COV: cargo-llvm-cov lee ese nombre como la ruta de llvm-cov.
+      COVERAGE_TOOL: 0.9.4
     steps:
       - name: Descargar el código
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,12 +38,12 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/cargo-llvm-cov.exe
-          key: cargo-llvm-cov-${{ env.LLVM_COV }}-${{ runner.os }}
+          key: cargo-llvm-cov-${{ env.COVERAGE_TOOL }}-${{ runner.os }}
 
       - name: Instalar la herramienta de cobertura
         if: steps.coverage.outputs.cache-hit != 'true'
         run: |
-          cargo install cargo-llvm-cov --version $env:LLVM_COV --locked
+          cargo install cargo-llvm-cov --version $env:COVERAGE_TOOL --locked
 
       - name: Ejecutar las pruebas con cobertura
         run: |
