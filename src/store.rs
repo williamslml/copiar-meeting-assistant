@@ -14,7 +14,7 @@ pub fn config_dir() -> PathBuf {
 }
 
 /// En `APPDATA` o, si falta, en su sitio habitual: nunca en la carpeta desde la que se abrió la app.
-fn config_dir_in(appdata: Option<OsString>, profile: Option<OsString>) -> PathBuf {
+pub fn config_dir_in(appdata: Option<OsString>, profile: Option<OsString>) -> PathBuf {
     let set = |v: Option<OsString>| v.filter(|v| !v.is_empty()).map(PathBuf::from);
     set(appdata)
         .or_else(|| set(profile).map(|p| p.join("AppData").join("Roaming")))

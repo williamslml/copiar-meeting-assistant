@@ -191,6 +191,78 @@ fn a_spent_key_gives_way_to_the_next_one_and_says_so() {
     assert!(w.shows("Trabajo"));
 }
 
+/// Empieza una sesión con el perfil elegido, contesta algo, hace `meanwhile` y cambia de clave.
+/// Devuelve las instrucciones con las que se abre la conexión nueva.
+fn instructions_after_a_switch(w: &mut Window, gemini: &Gemini, meanwhile: fn(&mut App)) -> String {
+    w.app.creds.extra = vec![settings::ExtraKey {
+        name: "Trabajo".into(),
+        api_key: "k-dos".into(),
+        model: String::new(),
+    }];
+    w.app.start_session();
+    let (mut ws, ..) = gemini.connect();
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
+    gemini.answer(&mut ws, "¿Cuánto tardaría todo esto?", "Dos semanas.");
+    w.wait("la respuesta guardada", |a| {
+        a.meeting
+            .record
+            .as_ref()
+            .is_some_and(|s| s.conversation_history.len() == 1)
+    });
+    meanwhile(&mut w.app);
+    gemini
+        .rt
+        .block_on(refuse(&mut ws, "You exceeded your current quota"));
+    let (_ws, _, setup) = gemini.connect();
+    w.app.end_session();
+    let text = &setup["setup"]["systemInstruction"]["parts"][0]["text"];
+    text.as_str().expect("instrucciones").to_string()
+}
+
+#[test]
+fn the_resent_conversation_names_the_other_side_of_each_profile() {
+    let (gemini, google) = Gemini::new();
+    let mut w = Window::ready(google);
+    for (profile, other) in [
+        ("interview", "Interviewer"),
+        ("sales", "Prospect"),
+        ("meeting", "Participant"),
+        ("presentation", "Audience"),
+        ("negotiation", "Other side"),
+        ("exam", "Question"),
+    ] {
+        w.app.prefs.selected_profile = profile.into();
+        let instructions = instructions_after_a_switch(&mut w, &gemini, |_| {});
+        let expected =
+            format!("[{other}]: ¿Cuánto tardaría todo esto?\n[Your answer]: Dos semanas.");
+        assert!(
+            instructions.contains(&expected),
+            "{profile}: {instructions}"
+        );
+    }
+}
+
+#[test]
+fn an_own_profile_keeps_its_neutral_label_even_if_deleted_halfway() {
+    let (gemini, google) = Gemini::new();
+    let mut w = Window::ready(google);
+    for meanwhile in [|_: &mut App| {}, |app: &mut App| app.delete_profile(0)] {
+        w.app.profiles = vec![crate::profiles::CustomProfile {
+            id: "1".into(),
+            name: "Soporte".into(),
+            instructions: "Eres agente de soporte.".into(),
+        }];
+        w.app.prefs.selected_profile = "custom-1".into();
+        let instructions = instructions_after_a_switch(&mut w, &gemini, meanwhile);
+        assert!(
+            instructions.contains("[Other person]: ¿Cuánto tardaría todo esto?"),
+            "{instructions}"
+        );
+        assert!(!instructions.contains("[Interviewer]"));
+    }
+    assert_eq!(w.app.prefs.selected_profile, "interview", "se borró");
+}
+
 #[test]
 fn erasing_everything_leaves_nothing_on_disk_nor_on_screen() {
     let (gemini, google) = Gemini::new();

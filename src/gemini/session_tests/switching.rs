@@ -53,6 +53,10 @@ async fn a_spent_quota_moves_to_the_next_key_and_keeps_the_conversation() {
         assert!(instructions.contains(kept), "{instructions}");
     }
     say(&mut second, json!({ "setupComplete": {} })).await;
+    assert!(
+        instructions.contains("[User request]: primera pregunta\n[Your answer]: respuesta"),
+        "{instructions}"
+    );
     // La pregunta sin contestar se repite y el audio del cambio no se pierde.
     assert_eq!(
         read(&mut second).await["realtimeInput"]["text"],
@@ -106,6 +110,37 @@ async fn a_spoken_question_left_unanswered_is_asked_again_with_the_next_key() {
     assert_eq!(
         read(&mut second).await["realtimeInput"]["text"],
         "cuál es tu experiencia"
+    );
+    session.close();
+}
+
+#[tokio::test]
+async fn what_was_asked_in_writing_for_the_other_person_is_still_theirs() {
+    let (listener, base) = local().await;
+    let params = SessionParams {
+        other_side: Some("Prospect"),
+        spares: vec![spare("Dos", "k-dos"), spare("Tres", "k-tres")],
+        ..SessionParams::sample(base)
+    };
+    let (session, rx) = start_params(params, SharedHeard::default());
+    session.set_realtime(true);
+    let mut first = connected(&listener, &rx).await;
+    hears(&mut first, &rx, "me parece muy caro").await;
+    refuse(&mut first, SPENT).await;
+    let mut second = connected(&listener, &rx).await;
+    assert_eq!(
+        read(&mut second).await["realtimeInput"]["text"],
+        "me parece muy caro"
+    );
+    say(&mut second, json!({ "serverContent": { "outputTranscription": { "text": "Hay plazos." }, "generationComplete": true, "turnComplete": true } })).await;
+    wait_for(&rx, |e| matches!(e, Ev::Turn { .. })).await;
+    refuse(&mut second, SPENT).await;
+    let mut third = accept(&listener).await;
+    let setup = read(&mut third).await;
+    let instructions = instructions(&setup);
+    assert!(
+        instructions.contains("\n\n[Prospect]: me parece muy caro\n[Your answer]: Hay plazos."),
+        "{instructions}"
     );
     session.close();
 }

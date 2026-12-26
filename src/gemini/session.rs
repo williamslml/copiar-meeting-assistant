@@ -1,6 +1,7 @@
 //! Una sesión en vivo: se conecta, vuelve a conectar tras un corte y cambia de clave si hace falta.
 use super::connection::{serve, Outcome};
 use super::keyring::{Keys, Spare, QUOTA_PAUSE, REFUSED_PAUSE};
+use super::protocol::Exchange;
 use super::waiting::Waiting;
 use crate::events::{Cmd, Emitter, Ev, SessionEnd};
 use crate::heard::SharedHeard;
@@ -26,6 +27,8 @@ pub struct SessionParams {
     pub api_key: String,
     pub model: String,
     pub system_prompt: String,
+    /// Quién habla al otro lado, según el perfil con el que se empezó; `None`, sin nombre propio.
+    pub other_side: Option<&'static str>,
     pub language: String,
     pub google_search: bool,
     /// Silencio (ms) que se espera tras la voz antes de responder.
@@ -135,7 +138,7 @@ pub struct State {
     pub connections: Arc<AtomicU64>,
     pub heard: SharedHeard,
     /// Preguntas y respuestas terminadas, para contárselas a la conexión siguiente.
-    pub history: Vec<(String, String)>,
+    pub history: Vec<Exchange>,
     pub waiting: Waiting,
     pub reconnecting: bool,
     keys: Keys,
@@ -269,6 +272,7 @@ impl SessionParams {
             api_key: "k-uno".into(),
             model: "m".into(),
             system_prompt: "s".into(),
+            other_side: None,
             language: "es-US".into(),
             google_search: false,
             silence_ms: 1200,

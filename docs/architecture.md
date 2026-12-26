@@ -102,9 +102,12 @@ flowchart LR
   m_e2e --> m_models
   m_e2e --> m_profiles
   m_e2e --> m_prompts
+  m_e2e --> m_secure
   m_e2e --> m_service_errors
   m_e2e --> m_settings
   m_e2e --> m_status
+  m_e2e --> m_store
+  m_e2e --> m_testing
   m_evals --> m_dev
   m_evals --> m_service_errors
   m_evals --> m_store
