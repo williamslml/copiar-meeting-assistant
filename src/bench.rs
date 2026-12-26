@@ -10,7 +10,7 @@ use crate::{
 };
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::Message;
@@ -275,10 +275,10 @@ async fn run(
                 accepted,
             } => {
                 if *image {
-                    send(&mut ws, json!({ "realtimeInput": { "video": { "data": red_jpeg(), "mimeType": "image/jpeg" } } })).await?;
+                    send(&mut ws, gemini::frame_message(&red_jpeg())).await?;
                     tokio::time::sleep(gemini::FRAME_SETTLE).await;
                 }
-                send(&mut ws, json!({ "realtimeInput": { "text": prompt } })).await?;
+                send(&mut ws, gemini::text_message(prompt)).await?;
                 accepted
             }
             Probe::Audio { accepted } => {
@@ -288,15 +288,10 @@ async fn run(
                     .chunks(4800)
                     .chain(std::iter::repeat_n(silence.as_slice(), 12))
                 {
-                    let data = base64::engine::general_purpose::STANDARD.encode(chunk);
-                    send(&mut ws, json!({ "realtimeInput": { "audio": { "data": data, "mimeType": "audio/pcm;rate=24000" } } })).await?;
+                    send(&mut ws, gemini::audio_message(Some(chunk))).await?;
                     tokio::time::sleep(t.chunk_pace).await;
                 }
-                send(
-                    &mut ws,
-                    json!({ "realtimeInput": { "audioStreamEnd": true } }),
-                )
-                .await?;
+                send(&mut ws, gemini::audio_message(None)).await?;
                 accepted
             }
         };
@@ -343,6 +338,7 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use tokio::net::TcpListener;
 
     /// Cómo se comporta el modelo simulado.

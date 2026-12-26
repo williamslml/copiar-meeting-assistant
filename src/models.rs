@@ -2,16 +2,16 @@
 use crate::store;
 use serde::{Deserialize, Serialize};
 
+/// Claves de texto que la app muestra (se traducen en `i18n`).
+pub const NO_COMPATIBLE_MODEL: &str =
+    "This key has no model compatible with Gemini Live. Check it or use another one.";
+
 /// Modelos disponibles para la clave: los que admiten Gemini Live (bidiGenerateContent) y los que sirven para analizar imágenes.
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct ModelList {
     pub live: Vec<String>,
     pub vision: Vec<String>,
 }
-
-/// Claves de texto que la app muestra (se traducen en `i18n`).
-pub const NO_COMPATIBLE_MODEL: &str =
-    "This key has no model compatible with Gemini Live. Check it or use another one.";
 
 /// Versión que aparece en el nombre ("gemini-3.1-flash-…" → 310). Sin número, 0.
 fn version_of(name: &str) -> u32 {
@@ -144,6 +144,26 @@ mod tests {
         assert_eq!(
             pick_vision_model(&v(&["gemini-3.0-flash-preview"])).as_deref(),
             Some("gemini-3.0-flash-preview")
+        );
+    }
+
+    #[test]
+    fn a_busy_vision_model_is_replaced_by_the_next_one() {
+        let list: Vec<String> = [
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-flash",
+            "gemini-3.8-flash",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(
+            vision_candidates(&list),
+            vec![
+                "gemini-3.8-flash".to_string(),
+                "gemini-2.5-flash".into(),
+                "gemini-2.5-flash-lite".into()
+            ]
         );
     }
 }

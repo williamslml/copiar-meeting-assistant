@@ -21,6 +21,13 @@ pub enum Cmd {
     Close,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionEnd {
+    /// Ninguna clave tiene cuota, o Google no las acepta.
+    Quota,
+    Network,
+}
+
 pub enum Ev {
     Status(String),
     /// Texto de una respuesta: el mismo `id` actualiza la misma tarjeta, uno nuevo agrega otra.
@@ -50,7 +57,8 @@ pub enum Ev {
     Heard(String),
     /// Se envió un fotograma de la pantalla a la sesión.
     FrameSent,
-    ReconnectFailed(String),
+    /// La sesión terminó sin que la persona lo pidiera.
+    ReconnectFailed(SessionEnd),
     Shortcut(Action),
     /// La cuota de una clave se agotó y la sesión sigue con la clave de ese nombre.
     KeySwitched(String),
@@ -89,6 +97,12 @@ pub fn next_id() -> u64 {
 }
 
 impl Emitter {
+    /// Uno suelto, con el sitio donde se leen sus eventos.
+    #[cfg(test)]
+    pub fn for_test() -> (Self, std::sync::mpsc::Receiver<Ev>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        (Self::new(tx, egui::Context::default()), rx)
+    }
     pub fn new(tx: Sender<Ev>, ctx: egui::Context) -> Self {
         Self {
             tx,

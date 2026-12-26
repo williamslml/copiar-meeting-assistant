@@ -380,4 +380,17 @@ mod tests {
         };
         assert_ne!(id(&first), id(&second));
     }
+
+    #[test]
+    fn automatic_answers_need_real_speech_and_manual_mode_blocks_them() {
+        // modo automático: solo si se oyó algo real
+        assert!(should_show(false, true, "¿Cuál es tu experiencia?"));
+        assert!(!should_show(false, true, ""));
+        assert!(!should_show(false, true, " . , "));
+        assert!(!should_show(false, true, "ok"));
+        // modo manual: solo lo pedido con botones o mensajes
+        assert!(!should_show(false, false, "¿Cuál es tu experiencia?"));
+        assert!(should_show(true, false, ""));
+        assert!(should_show(true, true, ""));
+    }
 }

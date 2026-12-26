@@ -2,7 +2,7 @@ use crate::{
     appicon, attachments,
     audio::{self, Capture},
     bench, clock, evals,
-    events::{self, Cmd, Emitter, Ev},
+    events::{self, Cmd, Emitter, Ev, SessionEnd},
     gemini::{self, Session, SessionParams},
     heard::SharedHeard,
     history,
@@ -969,7 +969,7 @@ impl App {
             } else {
                 None
             };
-            let image = match screen_reply(required, image) {
+            let jpeg_b64 = match screen_reply(required, image) {
                 Ok(image) => image,
                 Err(failed) => {
                     em.emit(Ev::Response {
@@ -984,19 +984,14 @@ impl App {
             let models: Vec<String> = std::iter::once(model.clone())
                 .chain(others.into_iter().filter(|m| *m != model))
                 .collect();
-            match gemini::analyze_any(
-                &google,
-                &keys,
-                &models,
-                image,
-                Some(&system),
-                &full,
-                cut_note,
+            let request = gemini::Analysis {
                 id,
-                &em,
-            )
-            .await
-            {
+                prompt: full,
+                system: Some(system),
+                jpeg_b64,
+                cut_note: cut_note.into(),
+            };
+            match gemini::analyze(&google, &keys, &models, &request, &em).await {
                 Ok((response, model)) => em.emit(Ev::ScreenAnalysis {
                     prompt: label,
                     response,
@@ -1342,7 +1337,7 @@ impl App {
             Ev::ReconnectFailed(reason) => {
                 // La sesión se acabó: lo que se estaba esperando ya no va a llegar.
                 self.analyzing = false;
-                let text = if reason == "quota" {
+                let text = if reason == SessionEnd::Quota {
                     self.lang
                         .tr("Gemini quota exhausted. Try again later or choose another model.")
                 } else {

@@ -2,6 +2,11 @@
 use crate::store;
 use serde::{Deserialize, Serialize};
 
+/// Claves en total: la principal y las de repuesto.
+pub const MAX_KEYS: usize = 5;
+/// Opacidad real que corresponde al 0 del deslizador: más transparente que esto la ventana no se vería.
+const MIN_OPACITY: f32 = 0.30;
+
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
@@ -10,9 +15,6 @@ pub struct Config {
     /// true si el usuario eligió el modelo a mano: la recomendación ya no lo cambia.
     pub model_chosen_by_user: bool,
 }
-
-/// Claves en total: la principal y las de repuesto.
-pub const MAX_KEYS: usize = 5;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -43,9 +45,6 @@ pub struct ExtraKey {
     /// Vacío: el mismo modelo que la principal.
     pub model: String,
 }
-
-/// Opacidad real que corresponde al 0 del deslizador: más transparente que esto la ventana no se vería.
-const MIN_OPACITY: f32 = 0.30;
 
 /// Convierte la posición del deslizador (0 = muy transparente, 100 = sólida) en opacidad real.
 pub fn window_opacity(solidity: u8) -> f32 {

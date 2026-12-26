@@ -255,17 +255,17 @@ fn run_case(
                     .unwrap_or_default();
                 for vision in candidates.into_iter().take(3) {
                     turn.status.push(format!("modelo de imagen: {vision}"));
-                    match rt.block_on(gemini::analyze_any(
-                        &google,
-                        &[key.to_string()],
-                        std::slice::from_ref(&vision),
-                        image.clone(),
-                        Some(&system),
-                        &step.value,
-                        "[cortada]",
-                        events::next_id(),
-                        &em,
-                    )) {
+                    let request = gemini::Analysis {
+                        id: events::next_id(),
+                        prompt: step.value.clone(),
+                        system: Some(system.clone()),
+                        jpeg_b64: image.clone(),
+                        cut_note: "[cortada]".into(),
+                    };
+                    let models = std::slice::from_ref(&vision);
+                    let keys = [key.to_string()];
+                    let answer = gemini::analyze(&google, &keys, models, &request, &em);
+                    match rt.block_on(answer) {
                         Ok((t, _)) => {
                             turn.reply = t;
                             break;

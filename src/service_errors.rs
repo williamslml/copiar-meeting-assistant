@@ -36,13 +36,24 @@ pub fn try_next_model(error: &str) -> bool {
     is_transient(error) || error.starts_with("404")
 }
 
-/// Qué pasó y qué hacer, en una frase para la persona (clave de texto en inglés para `i18n`).
-pub fn error_advice(error: &str) -> &'static str {
+/// Qué falló, visto por la persona.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Failure {
+    Quota,
+    Key,
+    Model,
+    Empty,
+    Busy,
+    Network,
+    Other,
+}
+
+fn failure(error: &str) -> Failure {
     let e = error.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| e.contains(w));
     let status = |codes: &[&str]| codes.iter().any(|c| e.starts_with(c));
     if is_quota_error(&e) {
-        "Quota exhausted. Try again later or choose another model."
+        Failure::Quota
     } else if status(&["401", "403"])
         || has(&[
             "api key",
@@ -54,20 +65,42 @@ pub fn error_advice(error: &str) -> &'static str {
             "invalid uri character",
         ])
     {
-        "The key was rejected. Check it in Connection."
+        Failure::Key
     } else if status(&["404"]) || has(&["not found", "is not supported"]) {
-        "That model is no longer available. Test the connection and choose another one."
+        Failure::Model
     } else if has(&["llegó vacía"]) {
-        "The answer came back empty. Ask again."
+        Failure::Empty
     } else if status(&["500", "502", "503", "504"])
         || has(&["overloaded", "unavailable", "high demand", "internal error"])
     {
-        "Google is busy right now. Try again in a moment."
+        Failure::Busy
     } else if is_transient(&e) || has(&["connection", "no responde", "cerró la conexión"]) {
-        "Could not reach Google. Check your connection and try again."
+        Failure::Network
     } else {
-        "Something went wrong. Try again."
+        Failure::Other
     }
+}
+
+/// Qué pasó y qué hacer, en una frase para la persona (clave de texto en inglés para `i18n`).
+pub fn error_advice(error: &str) -> &'static str {
+    match failure(error) {
+        Failure::Quota => "Quota exhausted. Try again later or choose another model.",
+        Failure::Key => "The key was rejected. Check it in Connection.",
+        Failure::Model => {
+            "That model is no longer available. Test the connection and choose another one."
+        }
+        Failure::Empty => "The answer came back empty. Ask again.",
+        Failure::Busy => "Google is busy right now. Try again in a moment.",
+        Failure::Network => "Could not reach Google. Check your connection and try again.",
+        Failure::Other => "Something went wrong. Try again.",
+    }
+}
+
+/// ¿Google no acepta esta clave o su modelo? Con otra puede funcionar.
+pub fn is_refused(error: &str) -> bool {
+    // Al abrir el WebSocket el estado llega con ese prefijo.
+    let error = error.strip_prefix("HTTP error: ").unwrap_or(error);
+    matches!(failure(error), Failure::Key | Failure::Model)
 }
 
 /// Fallo pasajero (cuota, saturación o red): no dice nada malo de la clave ni del modelo.
@@ -97,13 +130,6 @@ pub fn is_transient(error: &str) -> bool {
         ]
         .iter()
         .any(|w| e.contains(w))
-}
-
-/// ¿Google no acepta esta clave o su modelo? Con otra puede funcionar.
-pub fn is_refused(error: &str) -> bool {
-    // Al abrir el WebSocket el estado llega con ese prefijo.
-    let advice = error_advice(error.strip_prefix("HTTP error: ").unwrap_or(error));
-    advice.starts_with("The key was rejected") || advice.starts_with("That model")
 }
 
 /// Quita la clave de los mensajes de error antes de mostrarlos.
@@ -192,5 +218,19 @@ mod tests {
         assert!(is_refused("HTTP error: 403 Forbidden"));
         assert!(is_refused("HTTP error: 401 Unauthorized"));
         assert!(!is_refused("HTTP error: 502 Bad Gateway"));
+    }
+
+    #[test]
+    fn a_passing_failure_is_told_apart_from_a_rejected_request() {
+        assert!(is_transient("503 Service Unavailable: high demand"));
+        assert!(
+            is_transient("error sending request for url")
+                && is_transient("tiempo de espera agotado")
+        );
+        assert!(
+            !is_transient("400 invalid argument")
+                && is_search_error("quota exceeded")
+                && !is_search_error("dns error")
+        );
     }
 }
