@@ -17,11 +17,9 @@ pub struct Palette {
 }
 
 /// Redondeo de los controles.
-pub const CONTROL_RADIUS: u8 = 8;
+pub const CONTROL_RADIUS: f32 = 8.0;
 /// Redondeo de las tarjetas y las ventanas que se abren dentro.
-pub const CARD_RADIUS: u8 = 12;
-/// Color de los enlaces, igual en los dos temas.
-pub const LINK: Color32 = Color32::from_rgb(96, 165, 250);
+pub const CARD_RADIUS: f32 = 12.0;
 
 pub const THEMES: [(&str, &str); 2] = [("dark", "Dark"), ("light", "Light")];
 
@@ -79,14 +77,18 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     // El texto de ayuda de los campos: el gris propio de egui no llega a 4,5:1 en el tema claro.
     v.weak_text_color = Some(p.muted);
     v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, p.border);
-    v.widgets.inactive.bg_fill = p.elevated;
     v.widgets.inactive.weak_bg_fill = p.elevated;
-    v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, p.border);
     v.widgets.hovered.bg_fill = p.hover;
     v.widgets.hovered.weak_bg_fill = p.hover;
     v.widgets.active.bg_fill = p.hover;
     v.widgets.active.weak_bg_fill = p.hover;
     v.selection.bg_fill = mix(p.bg, p.accent, 0.5);
+    // Con el tema fijado, egui no pasa a sus colores de fábrica cuando Windows usa el contrario.
+    ctx.set_theme(if p.light {
+        egui::Theme::Light
+    } else {
+        egui::Theme::Dark
+    });
     ctx.set_visuals(v);
 }
 

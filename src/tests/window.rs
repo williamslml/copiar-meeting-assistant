@@ -5,14 +5,21 @@ use eframe::egui::{self, Event, FullOutput, PointerButton, Pos2, RawInput, Rect,
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
-pub const SMALLEST: Vec2 = Vec2::new(800.0, 460.0);
-
 pub struct Window {
     pub app: App,
     pub ctx: egui::Context,
     pub size: Vec2,
+    /// El tema de Windows, que la app no debe seguir.
+    pub windows_theme: Option<egui::Theme>,
     frames: u32,
     pub data: AppData,
+}
+
+impl Drop for Window {
+    /// Espera al guardado en marcha: si no, escribiría en los datos de la prueba siguiente.
+    fn drop(&mut self) {
+        self.app.end_session();
+    }
 }
 
 impl Window {
@@ -29,7 +36,8 @@ impl Window {
         let mut window = Self {
             app,
             ctx,
-            size: SMALLEST,
+            size: MIN_SIZE,
+            windows_theme: None,
             frames: 0,
             data,
         };
@@ -68,6 +76,7 @@ impl Window {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(f64::from(self.frames) * 0.2), // las animaciones ya terminaron
             events,
+            system_theme: self.windows_theme,
             viewports: std::iter::once((egui::ViewportId::ROOT, window)).collect(),
             ..Default::default()
         };

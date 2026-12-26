@@ -223,7 +223,7 @@ mod tests {
     fn a_long_notice_stays_inside_the_smallest_window() {
         let ctx = egui::Context::default();
         // La ventana de sesión más pequeña.
-        let full = Rect::from_min_size(Pos2::ZERO, Vec2::new(420.0, 340.0));
+        let full = Rect::from_min_size(Pos2::ZERO, LIVE_MIN_SIZE);
         let keys: Vec<String> = shortcuts::default_keybinds().into_values().collect();
         let msg = busy_shortcuts_message(Lang::Es, &keys);
         let mut rect = Rect::NOTHING;

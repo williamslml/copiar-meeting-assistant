@@ -145,6 +145,10 @@ mod tests {
         assert_eq!(capture.opened(), Some(true));
         capture.stop();
         println!("LOOPBACK pico={peak:.3} bloques={audio} finales={ends}");
+        assert!(
+            audio > 0 && ends > 0,
+            "debe sonar una frase y después callar"
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@
 use crate::{
     clock,
     history::Session,
-    i18n::Lang,
+    i18n::{count, Lang},
     profiles::{self, CustomProfile},
 };
 
@@ -44,7 +44,7 @@ pub fn preview(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
     let mut parts = Vec::new();
     let turns = s.conversation_history.len();
     if turns > 0 {
-        parts.push(lang.count(turns, ("mensaje", "mensajes"), ("message", "messages")));
+        parts.push(count(turns, lang.tr("message"), lang.tr("messages")));
     }
     let screens = s.screen_analysis_history.len();
     if screens > 0 {
@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn a_date_uses_the_words_of_each_language() {
-        let noon = 1_700_000_000_000; // 14 de noviembre de 2023, a mediodía en cualquier huso
+        let noon = 1_700_000_000_000; // 14 de noviembre de 2023, lejos de un cambio de mes en cualquier huso
         assert!(date(noon, Lang::Es).contains(" nov 2023 · "));
         assert!(date(noon, Lang::En).contains(" Nov 2023 · "));
     }

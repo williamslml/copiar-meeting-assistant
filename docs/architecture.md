@@ -130,6 +130,7 @@ flowchart LR
   m_md --> m_theme
   m_models --> m_store
   m_platform --> m_appicon
+  m_platform --> m_brand
   m_platform --> m_dev
   m_profiles --> m_dev
   m_profiles --> m_i18n
@@ -159,6 +160,7 @@ flowchart LR
   m_tests --> m_app
   m_tests --> m_attachments
   m_tests --> m_dev
+  m_tests --> m_events
   m_tests --> m_gemini
   m_tests --> m_history
   m_tests --> m_i18n
@@ -177,8 +179,6 @@ flowchart LR
   m_views --> m_appicon
   m_views --> m_attachments
   m_views --> m_audio
-  m_views --> m_clock
-  m_views --> m_dev
   m_views --> m_evals
   m_views --> m_history
   m_views --> m_history_text

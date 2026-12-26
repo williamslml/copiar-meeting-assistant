@@ -22,17 +22,15 @@ impl Lang {
         }
     }
 
-    /// "1 mensaje", "3 mensajes": una cantidad con su palabra (singular y plural de cada idioma).
-    pub fn count(self, n: usize, es: (&str, &str), en: (&str, &str)) -> String {
-        let (one, many) = if self == Self::Es { es } else { en };
-        format!("{n} {}", if n == 1 { one } else { many })
-    }
-
     pub fn tr(self, s: &str) -> &str {
         if self == Lang::En {
             return s;
         }
         match s {
+            "character" => "carácter",
+            "characters" => "caracteres",
+            "message" => "mensaje",
+            "messages" => "mensajes",
             "Connecting..." => "Conectando...",
             "Live session connected" => "Sesión en vivo conectada",
             "Listening..." => "Escuchando...",
@@ -321,11 +319,16 @@ impl Lang {
     }
 }
 
+/// "1 mensaje", "3 mensajes": una cantidad con su palabra, en singular o en plural.
+pub fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Extrae los textos literales de las llamadas `.tr("...")` y `self.t("...")` de un archivo fuente.
+    /// Extrae los textos literales de las llamadas `.tr("...")` de un archivo fuente.
     fn literals(src: &str) -> Vec<String> {
         let mut out = Vec::new();
         for call in src.split(".tr(").skip(1) {
@@ -345,12 +348,11 @@ mod tests {
 
     #[test]
     fn a_single_item_is_not_called_in_plural() {
-        let es = ("carácter", "caracteres");
-        let en = ("character", "characters");
-        assert_eq!(Lang::Es.count(1, es, en), "1 carácter");
-        assert_eq!(Lang::En.count(1, es, en), "1 character");
-        assert_eq!(Lang::Es.count(0, es, en), "0 caracteres");
-        assert_eq!(Lang::En.count(2, es, en), "2 characters");
+        let characters = |lang: Lang, n| count(n, lang.tr("character"), lang.tr("characters"));
+        assert_eq!(characters(Lang::Es, 1), "1 carácter");
+        assert_eq!(characters(Lang::En, 1), "1 character");
+        assert_eq!(characters(Lang::Es, 0), "0 caracteres");
+        assert_eq!(characters(Lang::En, 2), "2 characters");
     }
 
     #[test]

@@ -14,6 +14,8 @@ pub struct Waiting {
     pub switching: bool,
     /// Trozos de audio; `None`, el aviso de que se detuvo.
     pub held: std::collections::VecDeque<Option<Vec<u8>>>,
+    /// Lo dicho de viva voz que la clave anterior dejó sin responder.
+    pub carried: Option<String>,
     /// Se quitó la búsqueda de Google: se avisa solo si así se logra conectar.
     pub no_search: bool,
 }
@@ -29,11 +31,10 @@ pub struct Request {
 }
 
 impl Waiting {
-    /// Guarda lo que llega sin conexión. El audio viejo se descarta; devuelve `false` si hay que cerrar.
+    /// Guarda lo que llega sin conexión. El audio viejo se descarta.
     /// Al reconectar tampoco valen las capturas automáticas: el modo puede haber cambiado a "Nunca" o estar en pausa.
-    pub fn keep(&mut self, cmd: Cmd, reconnecting: bool) -> bool {
+    pub fn keep(&mut self, cmd: Cmd, reconnecting: bool) {
         match cmd {
-            Cmd::Close => return false,
             Cmd::Text {
                 id,
                 label,
@@ -52,7 +53,6 @@ impl Waiting {
             Cmd::Audio(bytes) => self.hold(Some(bytes)),
             Cmd::AudioEnd => self.hold(None),
         }
-        true
     }
 
     /// Durante un cambio de clave el audio se guarda; si tarda demasiado, se pierde lo más antiguo.

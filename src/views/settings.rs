@@ -132,7 +132,7 @@ impl App {
             let slider =
                 egui::Slider::new(&mut self.prefs.window_solidity, 0..=100).show_value(false);
             let r = ui.add_sized([CONTROL_W, 34.0], slider);
-            focus_ring(ui, &pal, &r, r.rect, 8.0);
+            focus_ring(ui, &pal, &r, r.rect, CONTROL_RADIUS);
             if r.drag_stopped() || (r.changed() && !r.dragged()) {
                 self.save_prefs();
             }

@@ -1,5 +1,5 @@
 //! Tipografía, espacios y redondeos generales.
-use crate::theme::{Palette, CARD_RADIUS, CONTROL_RADIUS, LINK};
+use crate::theme::{Palette, CARD_RADIUS, CONTROL_RADIUS};
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle,
     Vec2,
@@ -59,7 +59,6 @@ pub fn setup(ctx: &egui::Context) {
 /// Tamaños, espaciados y redondeos generales.
 pub fn style(ctx: &egui::Context, p: &Palette) {
     ctx.all_styles_mut(|style| {
-        style.text_styles.insert(TextStyle::Heading, semibold(24.0));
         style
             .text_styles
             .insert(TextStyle::Body, FontId::proportional(14.0));
@@ -68,18 +67,13 @@ pub fn style(ctx: &egui::Context, p: &Palette) {
             .insert(TextStyle::Button, FontId::proportional(14.0));
         style
             .text_styles
-            .insert(TextStyle::Small, FontId::proportional(12.0));
-        style
-            .text_styles
             .insert(TextStyle::Monospace, FontId::monospace(13.0));
         style.spacing.item_spacing = Vec2::new(10.0, 8.0);
         style.spacing.button_padding = Vec2::new(14.0, 7.0);
         style.spacing.interact_size.y = 34.0;
-        style.spacing.text_edit_width = 280.0;
-        style.spacing.combo_width = 240.0;
         // La barra se ve sin pasar el cursor: avisa de que la pantalla sigue hacia abajo.
         style.spacing.scroll.dormant_handle_opacity = 0.5;
-        let r = CornerRadius::same(CONTROL_RADIUS);
+        let r = CornerRadius::from(CONTROL_RADIUS);
         for w in [
             &mut style.visuals.widgets.noninteractive,
             &mut style.visuals.widgets.inactive,
@@ -91,13 +85,11 @@ pub fn style(ctx: &egui::Context, p: &Palette) {
         }
         style.visuals.widgets.inactive.bg_fill = p.hover; // raíl de los deslizadores
         style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, p.border);
-        style.visuals.hyperlink_color = LINK;
-        style.spacing.slider_width = 160.0;
         style.visuals.slider_trailing_fill = true;
         style.visuals.handle_shape = egui::style::HandleShape::Circle;
         style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, p.muted);
         style.visuals.widgets.active.bg_stroke = Stroke::new(1.0, p.secondary);
-        style.visuals.window_corner_radius = CornerRadius::same(CARD_RADIUS);
+        style.visuals.window_corner_radius = CornerRadius::from(CARD_RADIUS);
         style.visuals.menu_corner_radius = CornerRadius::same(10);
         style.visuals.popup_shadow = egui::Shadow {
             offset: [0, 6],

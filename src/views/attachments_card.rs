@@ -1,5 +1,5 @@
 //! Paso 2: las instrucciones propias y los archivos que las acompañan.
-use crate::{app::App, attachments, ui::*};
+use crate::{app::App, attachments, i18n::count, ui::*};
 use eframe::egui::{self, Align2, FontId, Pos2, RichText, Sense, Stroke, StrokeKind, Vec2};
 
 impl App {
@@ -66,8 +66,7 @@ impl App {
                 }
             }
             if let Some(i) = remove {
-                self.attachments.remove(i);
-                attachments::save(&self.attachments);
+                self.remove_attachment(i);
             }
             if !self.attachments.is_empty() {
                 self.attachments_total(ui);
@@ -80,7 +79,7 @@ impl App {
         let pal = self.pal;
         let size = Vec2::new(ui.available_width(), 92.0);
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-        focus_ring(ui, &pal, &resp, rect, 12.0);
+        focus_ring(ui, &pal, &resp, rect, CARD_RADIUS);
         let active = resp.hovered() || ui.input(|i| !i.raw.hovered_files.is_empty());
         let (fill, edge, ink) = if active {
             (pal.hover, pal.accent, pal.text)
@@ -88,8 +87,13 @@ impl App {
             (pal.bg.gamma_multiply(0.5), pal.border, pal.secondary)
         };
         let painter = ui.painter();
-        painter.rect_filled(rect, 12.0, fill);
-        painter.rect_stroke(rect, 12.0, Stroke::new(1.5, edge), StrokeKind::Inside);
+        painter.rect_filled(rect, CARD_RADIUS, fill);
+        painter.rect_stroke(
+            rect,
+            CARD_RADIUS,
+            Stroke::new(1.5, edge),
+            StrokeKind::Inside,
+        );
         let write = |dy: f32, text: &str, font: FontId, ink| {
             let at = Pos2::new(rect.center().x, rect.center().y + dy);
             painter.text(at, Align2::CENTER_CENTER, text, font, ink);
@@ -120,11 +124,7 @@ impl App {
                             .font(icon_font(18.0))
                             .color(pal.secondary),
                     );
-                    let chars = lang.count(
-                        file.total(),
-                        ("carácter", "caracteres"),
-                        ("character", "characters"),
-                    );
+                    let chars = count(file.total(), lang.tr("character"), lang.tr("characters"));
                     let about = format!("{chars} · {} KB", file.bytes / 1024);
                     name_and_about(ui, &pal, &file.name, 13.5, &about);
                 });

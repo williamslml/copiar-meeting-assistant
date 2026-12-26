@@ -1,5 +1,6 @@
 //! Una sola copia abierta de la app.
-/// Garantiza una sola copia de la app. Si ya hay una abierta, la trae al frente y devuelve `false`.
+
+/// Reserva el nombre para esta copia; `false` si ya lo tiene otra.
 #[cfg(windows)]
 fn claim_instance(name: &str) -> bool {
     use windows::core::HSTRING;
@@ -93,9 +94,10 @@ fn bring_other_copy_to_front() {
     }
 }
 
+/// Garantiza una sola copia de la app. Si ya hay una abierta, la trae al frente y devuelve `false`.
 #[cfg(windows)]
 pub fn ensure_single_instance() -> bool {
-    if claim_instance("copiar-single-instance") {
+    if claim_instance(&format!("{}-single-instance", crate::brand::SLUG)) {
         return true;
     }
     bring_other_copy_to_front();

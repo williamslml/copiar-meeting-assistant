@@ -1,13 +1,12 @@
 //! Comenzar: los dos pasos previos a la reunión, o qué hacer si aún no hay conexión.
 use super::frame::TOP_BAR_H;
 use crate::{
-    app::{App, TestState, View},
+    app::{App, TestState, View, LAST_STEP},
     ui::*,
 };
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
-const STEPS: [&str; 2] = ["Session", "Context"];
-const LAST_STEP: u8 = STEPS.len() as u8 - 1;
+const STEPS: [&str; LAST_STEP as usize + 1] = ["Session", "Context"];
 
 impl App {
     pub(super) fn home_ui(&mut self, ui: &mut egui::Ui) {

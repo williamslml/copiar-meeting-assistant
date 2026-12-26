@@ -99,19 +99,6 @@ pub fn segmented<T: PartialEq + Copy>(
     changed
 }
 
-/// Recorta el texto con "…" para que no pase del ancho indicado (letra de 14 puntos).
-fn fit(ui: &egui::Ui, text: &str, max_w: f32) -> String {
-    let width = |t: &str| text_width(ui, t, FontId::proportional(14.0));
-    if width(text) <= max_w {
-        return text.to_string();
-    }
-    let mut short: String = text.to_string();
-    while !short.is_empty() && width(&format!("{}…", short.trim_end())) > max_w {
-        short.pop();
-    }
-    format!("{}…", short.trim_end())
-}
-
 /// Texto centrado y, si la hay, su etiqueta en forma de píldora a la derecha (el conjunto queda centrado).
 fn paint_option(
     ui: &egui::Ui,
@@ -129,8 +116,7 @@ fn paint_option(
     });
     let pill_w = tag_galley.as_ref().map_or(0.0, |g| g.size().x + 16.0);
     let gap = if tag_galley.is_some() { 8.0 } else { 0.0 };
-    let shown = fit(ui, text, max_w - pill_w - gap);
-    let galley = ui.painter().layout_no_wrap(shown, font, color);
+    let galley = one_line(ui, text, font, color, max_w - pill_w - gap);
     let left = center.x - (galley.size().x + gap + pill_w) / 2.0;
     let text_w = galley.size().x;
     ui.painter().galley(
@@ -180,11 +166,18 @@ pub fn combo_tagged(
 ) -> Option<usize> {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    ui.painter()
-        .rect_filled(rect, 8.0, if resp.hovered() { p.hover } else { p.bg });
-    ui.painter()
-        .rect_stroke(rect, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-    focus_ring(ui, p, &resp, rect, 8.0);
+    ui.painter().rect_filled(
+        rect,
+        CONTROL_RADIUS,
+        if resp.hovered() { p.hover } else { p.bg },
+    );
+    ui.painter().rect_stroke(
+        rect,
+        CONTROL_RADIUS,
+        Stroke::new(1.0, p.border),
+        StrokeKind::Inside,
+    );
+    focus_ring(ui, p, &resp, rect, CONTROL_RADIUS);
     // La etiqueta acompaña al valor elegido solo si ese valor es el etiquetado.
     let chosen_tag = tag
         .filter(|(i, _)| options.get(*i).is_some_and(|o| o.0))

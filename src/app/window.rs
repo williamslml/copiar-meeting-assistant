@@ -2,11 +2,10 @@
 use super::*;
 use crate::platform;
 
-/// Tamaño mínimo de la ventana, y el que toma durante la sesión.
+/// Tamaño mínimo de la ventana, y durante la sesión.
 pub const MIN_SIZE: Vec2 = Vec2::new(800.0, 460.0);
-/// Tamaños de letra de las respuestas.
-const TEXT_SIZES: std::ops::RangeInclusive<f32> = 12.0..=40.0;
-const LIVE_MIN_SIZE: Vec2 = Vec2::new(420.0, 340.0);
+pub const LIVE_MIN_SIZE: Vec2 = Vec2::new(420.0, 340.0);
+/// El que toma al empezar la sesión.
 const LIVE_SIZE: Vec2 = Vec2::new(560.0, 420.0);
 
 impl WindowState {
@@ -31,7 +30,8 @@ impl App {
 
     pub fn change_text_size(&mut self, by: f32) {
         let size = self.prefs.font_size + by;
-        self.prefs.font_size = size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end());
+        self.prefs.font_size =
+            size.clamp(*settings::TEXT_SIZES.start(), *settings::TEXT_SIZES.end());
         self.save_prefs();
     }
 
@@ -94,6 +94,9 @@ impl App {
         self.release_expired_analysis();
         if self.view != View::Help {
             self.capturing_keybind = None;
+        }
+        if self.view != View::Settings {
+            self.settings_msg.clear();
         }
         self.keyboard_shortcuts(ctx);
         if let Some(until) = self.keys.missing_until {
@@ -170,7 +173,7 @@ impl App {
             }
         } else if self.view == View::Home && self.test == TestState::Ok {
             if enter {
-                if self.home.step < 1 {
+                if self.home.step < LAST_STEP {
                     self.home.step += 1;
                 } else {
                     self.start_session();

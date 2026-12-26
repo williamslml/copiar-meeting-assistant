@@ -6,7 +6,7 @@ use crate::{keys, platform, shortcuts::Action};
 const ERASE_TRIES: usize = 6;
 
 impl App {
-    pub fn register_hotkeys(&mut self) {
+    pub(super) fn register_hotkeys(&mut self) {
         // Los atajos globales solo existen durante una sesión: así no le quitan teclas (p. ej. Ctrl+Enter) a otras aplicaciones.
         let busy = if self.live.is_some() {
             self.system.set_shortcuts(&self.keybinds)

@@ -10,7 +10,7 @@ Cómo se comporta la aplicación hoy.
 
 - **Varias claves:** hasta 5, una por cuenta, con cambio automático al agotarse la cuota. Ver [varias claves](../claves-multiples/spec.md).
 - **Modelos:** tras probar la conexión, la app prueba cada modelo en vivo con la misma conexión de una sesión (instrucción, razonamiento, imagen y audio hablado) y recomienda el que oye, acierta más y responde antes. Solo se prueban los modelos nuevos; los resultados se guardan en `model-tests.json`. Cada prueba consume peticiones de tu cuota.
-- **Ahorrar cuota** (activado por defecto, en *Configuración → Respuestas*): la memoria de la conversación se recorta al llegar a unos 16.000 tokens, las instrucciones van sin ejemplos, al reconectar se reenvían 6 turnos y en modo *Auto* la pantalla solo se vuelve a enviar cuando se habla de ella.
+- **Ahorrar cuota** (activado por defecto, en *Configuración → Respuestas*): la memoria de la conversación se recorta al llegar a unos 16.000 tokens, las instrucciones van sin ejemplos, al reconectar se reenvían 6 turnos y en modo *Auto* la pantalla solo se vuelve a enviar cuando se habla de ella. Cada conexión nueva (al reconectar o cambiar de clave) recibe la pantalla una vez, como al empezar, salvo en *Nunca* o en pausa.
 - **Tono Humano:** además de sonar natural, escribe operaciones y símbolos como se dicen en voz alta.
 - **Perfiles:** además de los incluidos puedes crear los tuyos (nombre e instrucciones) y elegirlos en *Comenzar*. Se guardan en `profiles.json`.
 
@@ -57,8 +57,8 @@ La clave, tu contexto, los perfiles, los adjuntos y el historial se guardan **ci
 
 El audio y las capturas se envían a Google (Gemini) únicamente mientras hay una sesión activa; en modo *Nunca* no se envía ninguna captura salvo que pulses *Capturar*.
 
-"Borrar todos los datos" en Configuración elimina esa carpeta.
+"Borrar todos los datos" en Configuración borra todo lo que hay en esa carpeta y deja solo los ajustes de fábrica.
 
 ## Nombre
 
-Para renombrar la app, cambia `NAME` y `SLUG` en `src/brand.rs` y el campo `name` de `Cargo.toml`.
+Para renombrar la app, cambia `NAME` y `SLUG` en `src/brand.rs`, el campo `name` de `Cargo.toml` y el nombre del ejecutable en `.github/workflows/release-please.yml`.

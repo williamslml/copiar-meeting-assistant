@@ -122,13 +122,13 @@ impl App {
             self.warn_missing_key();
             return;
         }
-        settings::save_credentials(&self.creds);
+        self.save_creds();
         self.test = TestState::Testing;
         self.verify_key();
     }
 
     /// Pide la lista de modelos (comprueba la clave) sin cambiar lo que se ve mientras tanto.
-    pub(super) fn verify_key(&mut self) {
+    fn verify_key(&mut self) {
         let key = self.creds.api_key.trim().to_string();
         let (em, google) = (self.em.clone(), self.system.google.clone());
         self.rt.spawn(async move {
@@ -138,7 +138,7 @@ impl App {
     }
 
     /// Prueba los modelos en vivo de la lista que aún no tienen resultado.
-    pub fn evaluate_models(&mut self) {
+    fn evaluate_models(&mut self) {
         let keys = self.all_keys();
         if self.creds.api_key.trim().is_empty() || self.evals.progress.is_some() || self.is_live() {
             return;
@@ -158,7 +158,7 @@ impl App {
     }
 
     /// Usa el mejor modelo según las pruebas, salvo que el usuario haya elegido otro que siga sirviendo.
-    pub(super) fn apply_recommendation(&mut self) {
+    fn apply_recommendation(&mut self) {
         let current = &self.config.gemini_live_model;
         let still_valid = evals::usable(&self.evals.results, &self.models).contains(current)
             || evals::pending(&self.evals.results, &self.models).contains(current);
@@ -190,7 +190,7 @@ impl App {
             self.show_toast(self.lang.tr("Paste your key first."));
             return;
         }
-        settings::save_credentials(&self.creds);
+        self.save_creds();
         self.keys.tests.insert(key.clone(), TestState::Testing);
         let (em, google) = (self.em.clone(), self.system.google.clone());
         self.rt.spawn(async move {
@@ -199,8 +199,32 @@ impl App {
         });
     }
 
+    pub fn add_extra_key(&mut self) {
+        self.creds.extra.push(settings::ExtraKey::default());
+        self.keys.open = Some(self.creds.extra.len() - 1);
+        self.keys.reveal = true;
+        self.save_creds();
+    }
+
+    pub fn move_extra_key_up(&mut self, ctx: &egui::Context, i: usize) {
+        self.creds.extra.swap(i, i - 1);
+        self.extra_keys_moved(ctx);
+    }
+
+    pub fn remove_extra_key(&mut self, ctx: &egui::Context, i: usize) {
+        self.creds.extra.remove(i);
+        self.extra_keys_moved(ctx);
+    }
+
+    /// Las posiciones cambiaron: nada queda abierto sobre otra clave.
+    fn extra_keys_moved(&mut self, ctx: &egui::Context) {
+        self.keys.open = None;
+        forget_typed_text(ctx);
+        self.save_creds();
+    }
+
     /// Corta las pruebas de modelos: su resultado ya no vale (clave cambiada o datos borrados).
-    pub fn forget_evaluation(&mut self) {
+    pub(super) fn forget_evaluation(&mut self) {
         if let Some(task) = self.evals.task.take() {
             task.abort();
         }
@@ -209,7 +233,7 @@ impl App {
 }
 
 /// Un resultado de prueba en cola no vale si la prueba se canceló o la clave cambió.
-pub(super) fn keeps_eval(evaluating: bool, models: &[String], model: &str) -> bool {
+fn keeps_eval(evaluating: bool, models: &[String], model: &str) -> bool {
     evaluating && models.iter().any(|m| m == model)
 }
 

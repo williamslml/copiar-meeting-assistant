@@ -34,7 +34,7 @@ pub struct Resampler {
 
 /// Silencio de cola para una espera de respuesta: algo más largo que ella, para que decida el ajuste
 /// del usuario y no el corte del envío.
-fn hangover_chunks(silence_ms: u32) -> u32 {
+pub fn hangover_chunks(silence_ms: u32) -> u32 {
     (silence_ms / 100 + 3).clamp(HANGOVER_CHUNKS, 40)
 }
 

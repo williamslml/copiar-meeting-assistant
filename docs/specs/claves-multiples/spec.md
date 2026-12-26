@@ -42,6 +42,7 @@ Una clave por cuenta de Google, cada una creada en esa cuenta desde [Google AI S
 - El historial de la sesión y lo que ves en pantalla no cambian: es la misma sesión.
 - A la conexión nueva se le reenvían los últimos turnos (como al reconectar hoy) y lo oído reciente. No recuerda la conversación entera: solo eso.
 - La petición que estaba en curso se vuelve a enviar. Con las respuestas automáticas, también lo que se preguntó de viva voz y quedó sin contestar.
+- Si seguían hablando al cambiar, la frase no se pregunta dos veces: la conexión nueva recibe el principio como texto ya oído y el resto como audio, y contesta al terminar. Si no reacciona en 4 s o cierra el turno sin contestar, se le pregunta por escrito la frase entera.
 - El audio que llegue durante el cambio (hasta 10 s) se guarda y se envía al reconectar. Hoy se descarta en cualquier reconexión.
 
 ## Fuera de alcance
@@ -54,7 +55,7 @@ Una clave por cuenta de Google, cada una creada en esa cuenta desde [Google AI S
 
 | Módulo | Cambio |
 |---|---|
-| `store` | `Credentials` guarda además las otras claves con su modelo; lee el formato anterior |
+| `settings` | `Credentials` guarda además las otras claves con su modelo; lee el formato anterior |
 | `gemini` | Ante un error de cuota, toma la siguiente clave y reconecta, en vez de cerrar; guarda el audio del cambio |
 | `app` | El respaldo por HTTP usa la clave activa y rota igual |
 | `views`, `i18n` | Lista de claves en *Conexión* y aviso en la sesión |

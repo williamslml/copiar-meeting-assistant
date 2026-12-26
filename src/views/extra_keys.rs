@@ -1,7 +1,7 @@
 //! Claves de otras cuentas: cuando la cuota de una se agota, la sesión sigue con la siguiente.
 //! Cada una es una fila plegada, para que cinco claves no llenen la pantalla.
 use crate::{
-    app::{forget_typed_text, App, TestState},
+    app::{App, TestState},
     evals, settings,
     settings::ExtraKey,
     ui::*,
@@ -50,33 +50,22 @@ impl App {
             self.apply_key_action(ui.ctx(), i, action);
         }
         if add {
-            self.creds.extra.push(ExtraKey::default());
-            self.keys.open = Some(self.creds.extra.len() - 1);
-            self.keys.reveal = true;
+            self.add_extra_key();
             ui.ctx().request_repaint();
-            settings::save_credentials(&self.creds);
         }
     }
 
     fn apply_key_action(&mut self, ctx: &egui::Context, i: usize, action: KeyAction) {
         match action {
-            KeyAction::Typed => return self.creds_typed(ctx),
+            KeyAction::Typed => self.creds_typed(ctx),
             KeyAction::Test => {
                 let key = self.creds.extra[i].api_key.clone();
-                return self.test_extra_key(&key);
+                self.test_extra_key(&key);
             }
-            KeyAction::ChoseModel => {}
-            KeyAction::Up => self.creds.extra.swap(i, i - 1),
-            KeyAction::Remove => {
-                self.creds.extra.remove(i);
-            }
+            KeyAction::ChoseModel => self.save_creds(),
+            KeyAction::Up => self.move_extra_key_up(ctx, i),
+            KeyAction::Remove => self.remove_extra_key(ctx, i),
         }
-        // Las posiciones cambiaron: nada queda abierto sobre otra clave.
-        if matches!(action, KeyAction::Up | KeyAction::Remove) {
-            self.keys.open = None;
-            forget_typed_text(ctx);
-        }
-        settings::save_credentials(&self.creds);
     }
 
     fn extra_key(&mut self, ui: &mut egui::Ui, i: usize, key: &mut ExtraKey) -> Option<KeyAction> {

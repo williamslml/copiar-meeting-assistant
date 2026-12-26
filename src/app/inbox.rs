@@ -6,7 +6,7 @@ use crate::{
 };
 
 impl App {
-    pub(super) fn handle_event(&mut self, ctx: &egui::Context, ev: Ev) {
+    pub(crate) fn handle_event(&mut self, ctx: &egui::Context, ev: Ev) {
         match ev {
             Ev::Status(status) => self.on_status(status),
             Ev::Heard(text) => self.meeting.heard = text,
@@ -19,15 +19,22 @@ impl App {
                 self.meeting.saved(id);
                 self.record(|s| s.add_turn(&transcription, &response));
             }
-            Ev::ScreenAnalysis {
+            Ev::Analysis {
                 id,
+                with_screen,
                 prompt,
                 response,
                 model,
             } => {
                 self.meeting.saved(id);
                 models::prefer(&mut self.vision_models, &model);
-                self.record(|s| s.add_screen(prompt, &response, model));
+                self.record(|s| {
+                    if with_screen {
+                        s.add_screen(prompt, &response, model);
+                    } else {
+                        s.add_turn(&prompt, &response);
+                    }
+                });
             }
             Ev::AnalysisDone(id) => {
                 self.meeting.release(id);
@@ -98,7 +105,7 @@ impl App {
 
     /// La sesión se acabó sola: lo que se estaba esperando ya no va a llegar.
     fn on_session_lost(&mut self, reason: SessionEnd) {
-        self.meeting.pending = None;
+        self.meeting.pending.take_if(|p| p.live); // la que va por HTTP sí llegará
         let text = self.lang.tr(match reason {
             SessionEnd::Quota => "Gemini quota exhausted. Try again later or choose another model.",
             SessionEnd::Network => "The connection was lost. Start the session again.",

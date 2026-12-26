@@ -37,11 +37,11 @@ impl App {
         let size = Vec2::new(ui.available_width(), 42.0);
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
         let around = rect.expand2(Vec2::new(8.0, 0.0));
-        focus_ring(ui, &pal, &resp, around, 8.0);
+        focus_ring(ui, &pal, &resp, around, CONTROL_RADIUS);
         let capturing = self.capturing_keybind.as_deref() == Some(shortcut.key);
         if resp.hovered() || capturing {
             let fill = pal.hover.gamma_multiply(0.6);
-            ui.painter().rect_filled(around, 8.0, fill);
+            ui.painter().rect_filled(around, CONTROL_RADIUS, fill);
         }
         let middle = rect.center().y;
         ui.painter().text(

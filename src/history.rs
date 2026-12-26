@@ -106,7 +106,7 @@ fn load_sessions_from(dir: &Path) -> Vec<Session> {
                 .filter(|p| p.extension().is_some_and(|x| x == "json"))
                 .filter_map(|p| {
                     // El id es el nombre del archivo: es el que se usa para borrarlo y volver a guardarlo.
-                    let mut session = secure::load_json::<Session>(&p)?;
+                    let mut session = secure::peek_json(&p).or_else(|| set_aside_if_damaged(&p))?;
                     session.session_id = p.file_stem()?.to_string_lossy().into_owned();
                     Some(session)
                 })
@@ -117,10 +117,17 @@ fn load_sessions_from(dir: &Path) -> Vec<Session> {
     out
 }
 
-/// Borra una sesión del historial; `false` si sigue en el disco.
+/// Apartar un archivo dañado lo escribe de nuevo: con el candado, no reaparece uno recién borrado.
+fn set_aside_if_damaged(path: &Path) -> Option<Session> {
+    let _history = store::history_lock();
+    secure::load_json(path)
+}
+
+/// Borra una sesión del historial, y lo que dejara un guardado a medias; `false` si sigue en el disco.
 pub fn delete_session(id: &str) -> bool {
     let _history = store::history_lock();
-    store::remove_retrying(&history_dir().join(format!("{id}.json")))
+    let path = history_dir().join(format!("{id}.json"));
+    store::remove_retrying(&secure::temporary(&path)) && store::remove_retrying(&path)
 }
 
 /// Cifra en segundo plano lo que una versión anterior guardó en claro. El historial puede ser
@@ -133,6 +140,18 @@ pub fn seal_old_files() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_deleted_session_leaves_nothing_behind() {
+        let _data = crate::testing::app_data();
+        let session = Session::new("interview", "");
+        save_session(&session);
+        // Un guardado que se quedó a medias.
+        let half = history_dir().join(format!("{}.tmp", session.session_id));
+        fs::write(&half, "x").unwrap();
+        assert!(delete_session(&session.session_id));
+        assert_eq!(fs::read_dir(history_dir()).unwrap().count(), 0);
+    }
     use crate::testing::TempDir;
 
     #[test]

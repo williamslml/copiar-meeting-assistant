@@ -22,7 +22,6 @@ pub enum Cmd {
         /// Captura que acompaña a la petición (ya enviada como `Frame`): se guarda por si hay que repetirla.
         frame: Option<String>,
     },
-    Close,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,9 +48,11 @@ pub enum Ev {
         transcription: String,
         response: String,
     },
-    ScreenAnalysis {
+    Analysis {
         /// Tarjeta con la respuesta.
         id: u64,
+        /// Se envió una captura: va al historial de pantalla y no al de lo hablado.
+        with_screen: bool,
         prompt: String,
         response: String,
         model: String,

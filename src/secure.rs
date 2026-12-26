@@ -49,17 +49,29 @@ fn dpapi(data: &[u8], _protect: bool) -> Option<Vec<u8>> {
     Some(data.to_vec())
 }
 
-/// Escribe en un archivo temporal y lo pone en su sitio de golpe.
+/// Donde se escribe un archivo antes de ocupar su sitio.
+pub fn temporary(path: &Path) -> PathBuf {
+    path.with_extension("tmp")
+}
+
+/// Escribe en un archivo temporal y lo pone en su sitio de golpe. Si no puede, no deja el temporal.
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let temp = path.with_extension("tmp");
-    let mut file = std::fs::File::create(&temp)?;
+    let temp = temporary(path);
+    let written = write_synced(&temp, data).and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
+}
+
+/// Escribe y espera a que esté en el disco de verdad.
+fn write_synced(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
     std::io::Write::write_all(&mut file, data)?;
-    file.sync_all()?; // en el disco de verdad antes de ocupar el sitio del anterior
-    drop(file);
-    std::fs::rename(&temp, path)
+    file.sync_all()
 }
 
 /// Repite algo que falla mientras otro programa retiene un archivo, con una pausa entre intentos.
@@ -84,11 +96,7 @@ pub fn take_save_failure() -> bool {
 
 /// Escribe de una pieza, insistiendo si otro programa retiene el archivo un momento.
 fn write_retrying(path: &Path, data: &[u8]) -> bool {
-    let written = insist(10, || write_atomic(path, data).ok()).is_some();
-    if !written {
-        let _ = std::fs::remove_file(path.with_extension("tmp"));
-    }
-    written
+    insist(10, || write_atomic(path, data).ok()).is_some()
 }
 
 /// Guarda como JSON; con `private`, cifrado para que solo lo lea esta cuenta de Windows.
@@ -179,15 +187,24 @@ fn unread() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
 /// Lee un JSON, cifrado o no. Si el archivo está dañado se conserva como `.dañado` en vez de pisarlo.
 pub fn load_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let data = read_retrying(path)?;
-    let plain = match data.strip_prefix(MAGIC) {
-        Some(sealed) => dpapi(sealed, false),
-        None => Some(data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&data).to_vec()),
-    };
-    let value = plain.and_then(|p| serde_json::from_slice(&p).ok());
+    let value = parsed(&data);
     if value.is_none() {
         set_aside(path, &data);
     }
     value
+}
+
+/// Lee un JSON, cifrado o no, sin tocar el archivo aunque esté dañado.
+pub fn peek_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
+    parsed(&read_retrying(path)?)
+}
+
+fn parsed<T: DeserializeOwned>(data: &[u8]) -> Option<T> {
+    let plain = match data.strip_prefix(MAGIC) {
+        Some(sealed) => dpapi(sealed, false),
+        None => Some(data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data).to_vec()),
+    };
+    plain.and_then(|p| serde_json::from_slice(&p).ok())
 }
 
 #[cfg(test)]

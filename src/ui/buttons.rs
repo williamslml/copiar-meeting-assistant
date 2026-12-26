@@ -84,7 +84,7 @@ pub fn icon_primary_button(
 pub fn icon_button(ui: &mut egui::Ui, p: &Palette, icon: &str, size: f32) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     if resp.hovered() {
-        ui.painter().rect_filled(rect, 8.0, p.hover);
+        ui.painter().rect_filled(rect, CONTROL_RADIUS, p.hover);
     }
     ui.painter().text(
         rect.center(),
@@ -93,7 +93,7 @@ pub fn icon_button(ui: &mut egui::Ui, p: &Palette, icon: &str, size: f32) -> egu
         icon_font(size * 0.46),
         p.text,
     );
-    focus_ring(ui, p, &resp, rect, 8.0);
+    focus_ring(ui, p, &resp, rect, CONTROL_RADIUS);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -115,9 +115,9 @@ impl IconAt<'_> {
         };
         let resp = ui.interact(rect, ui.make_persistent_id(self.id), sense);
         if self.enabled && resp.hovered() {
-            ui.painter().rect_filled(rect, 8.0, p.hover);
+            ui.painter().rect_filled(rect, CONTROL_RADIUS, p.hover);
         }
-        focus_ring(ui, p, &resp, rect, 8.0);
+        focus_ring(ui, p, &resp, rect, CONTROL_RADIUS);
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,

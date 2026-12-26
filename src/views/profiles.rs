@@ -1,7 +1,6 @@
 //! Perfiles: los propios, con su formulario, y los incluidos.
 use crate::{
     app::{App, ProfileForm},
-    clock,
     profiles::{self, CustomProfile},
     prompts,
     ui::*,
@@ -123,20 +122,6 @@ impl App {
         self.profile.error = None;
     }
 
-    fn delete_profile(&mut self, i: usize) {
-        let removed = self.profiles.remove(i);
-        profiles::save(&self.profiles);
-        // Si era el elegido, se vuelve al primero de los incluidos.
-        if self.prefs.selected_profile == profiles::key_of(&removed) {
-            self.prefs.selected_profile = prompts::PROFILES[0].key.to_string();
-            self.save_prefs();
-        }
-        let editing = self.profile.form.as_ref().and_then(|f| f.id.as_ref());
-        if editing == Some(&removed.id) {
-            self.profile.form = None;
-        }
-    }
-
     fn included_profiles_card(&self, ui: &mut egui::Ui) {
         let (pal, lang) = (self.pal, self.lang);
         card(ui, &pal, |ui| {
@@ -199,26 +184,5 @@ impl App {
         } else {
             self.profile.form = Some(form);
         }
-    }
-
-    fn save_profile(&mut self, form: ProfileForm) {
-        let editing = form.id.as_deref();
-        self.profile.error =
-            profiles::validate(&self.profiles, editing, &form.name, &form.instructions).err();
-        if self.profile.error.is_some() {
-            self.profile.form = Some(form);
-            return;
-        }
-        let profile = CustomProfile {
-            id: form.id.unwrap_or_else(|| clock::now_ms().to_string()),
-            name: form.name.trim().to_string(),
-            instructions: form.instructions.trim().to_string(),
-        };
-        match self.profiles.iter_mut().find(|p| p.id == profile.id) {
-            Some(saved) => *saved = profile,
-            None => self.profiles.push(profile),
-        }
-        profiles::save(&self.profiles);
-        self.show_toast(self.lang.tr("Profile saved"));
     }
 }

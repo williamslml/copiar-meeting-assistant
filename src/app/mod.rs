@@ -6,14 +6,20 @@ mod audio_test;
 mod connection;
 mod demo;
 mod files;
+mod history_edit;
 mod inbox;
+mod own_profiles;
 mod saving;
 mod session;
 mod window;
 
 #[cfg(test)]
-pub use self::{actions::busy_shortcuts_message, demo::sessions as demo_sessions};
-pub use self::{answers::Answers, audio_test::AudioTest, saving::forget_typed_text};
+pub use self::{
+    actions::busy_shortcuts_message, demo::sessions as demo_sessions, window::LIVE_MIN_SIZE,
+};
+pub use self::{
+    answers::Answers, audio_test::AudioTest, saving::forget_typed_text, window::MIN_SIZE,
+};
 
 use crate::{
     appicon, attachments,
@@ -81,8 +87,8 @@ pub struct Meeting {
     saving: Option<std::thread::JoinHandle<()>>,
     /// Respuestas mostradas que aún no están en el historial.
     unsaved: Vec<u64>,
-    /// La petición que se espera y desde cuándo: mientras tanto no se repite.
-    pending: Option<(u64, Instant)>,
+    /// La petición que se espera: mientras tanto no se repite.
+    pending: Option<session::Pending>,
     /// Cuándo se envió la última imagen de la pantalla.
     pub last_frame: Option<Instant>,
     /// Desde cuándo se simula una sesión, si es el caso.
@@ -138,6 +144,9 @@ pub enum HistoryTab {
     Talk,
     Screen,
 }
+
+/// El último de los pasos previos a la reunión (el primero es el 0).
+pub const LAST_STEP: u8 = 1;
 
 #[derive(Default)]
 pub struct HistoryScreen {

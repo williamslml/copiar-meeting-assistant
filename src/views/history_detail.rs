@@ -1,8 +1,7 @@
 //! Una sesión del historial: lo que se habló y lo que se analizó de la pantalla.
 use crate::{
     app::{App, HistoryTab},
-    clock,
-    history::{self, ScreenAnalysis, Session, Turn},
+    history::{ScreenAnalysis, Session, Turn},
     history_text, md,
     ui::*,
 };
@@ -169,7 +168,7 @@ impl App {
 
     fn apply_item_action(&mut self, ctx: &egui::Context, i: usize, k: usize, action: ItemAction) {
         let tab = self.history.tab;
-        let session = &mut self.history.list[i];
+        let session = &self.history.list[i];
         match action {
             ItemAction::AskDelete => self.history.confirm_item = Some((tab, k)),
             ItemAction::Copy => {
@@ -188,26 +187,10 @@ impl App {
             }
             ItemAction::Answer(answer) => {
                 if answer == Confirm::Delete {
-                    delete_item(session, tab, k);
+                    self.delete_from_session(i, tab, k);
                 }
                 self.history.confirm_item = None;
             }
         }
-    }
-}
-
-fn delete_item(session: &mut Session, tab: HistoryTab, k: usize) {
-    match tab {
-        HistoryTab::Talk => {
-            session.conversation_history.remove(k);
-        }
-        HistoryTab::Screen => {
-            session.screen_analysis_history.remove(k);
-        }
-    }
-    session.last_updated = clock::now_ms();
-    // Las sesiones de ejemplo (variable de pruebas) no se escriben en disco.
-    if crate::dev::dev_var("COPIAR_DEMO").is_none() {
-        history::save_session(session);
     }
 }

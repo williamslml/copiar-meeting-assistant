@@ -2,7 +2,7 @@
 use super::*;
 
 /// Silencio al teclado tras el que se guarda lo escrito (cifrar en cada tecla traba la interfaz).
-pub(super) const TYPING_PAUSE: Duration = Duration::from_millis(600);
+const TYPING_PAUSE: Duration = Duration::from_millis(600);
 
 impl App {
     pub fn save_prefs(&self) {
@@ -20,6 +20,12 @@ impl App {
         ctx.request_repaint_after(TYPING_PAUSE);
     }
 
+    /// Guarda ya las claves.
+    pub fn save_creds(&mut self) {
+        self.creds_dirty = None;
+        settings::save_credentials(&self.creds);
+    }
+
     /// Vuelven los ajustes y los atajos de fábrica.
     pub fn restore_settings(&mut self, ctx: &egui::Context) {
         self.prefs = settings::restored_prefs(&self.prefs);
@@ -35,8 +41,8 @@ impl App {
         if self.prefs_dirty.take().is_some() {
             settings::save_prefs(&self.prefs);
         }
-        if self.creds_dirty.take().is_some() {
-            settings::save_credentials(&self.creds);
+        if self.creds_dirty.is_some() {
+            self.save_creds();
         }
     }
 

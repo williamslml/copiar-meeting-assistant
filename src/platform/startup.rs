@@ -1,10 +1,11 @@
-//! Contar que la app no pudo arrancar.
-/// Arranca la aplicación y, si no puede (error o pánico), lo cuenta en vez de cerrarse sin decir nada.
+//! Contar que la app no pudo arrancar o seguir.
+
+/// Ejecuta la aplicación y, si acaba en un error o un pánico, lo cuenta en vez de cerrarse sin decir nada.
 pub fn report_failure<E>(
     run: impl FnOnce() -> Result<(), E>,
     report: impl FnOnce(),
 ) -> Result<(), E> {
-    // Solo lo que sale del arranque: un gancho de pánico avisaría también de los ya atrapados.
+    // Solo lo que cierra la app: un gancho de pánico avisaría también de los ya atrapados.
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
         Ok(Ok(())) => Ok(()),
         Ok(Err(e)) => {

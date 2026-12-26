@@ -73,7 +73,7 @@ impl Answers {
         }
     }
 
-    pub fn last(&mut self) {
+    pub(super) fn last(&mut self) {
         self.shown = self.list.len().saturating_sub(1);
     }
 }

@@ -67,6 +67,14 @@ impl Turns {
             .to_string()
     }
 
+    /// Retira lo oído que aún no tiene respuesta: se va a preguntar por escrito.
+    pub fn take_speech(&mut self) -> String {
+        let said = self.pending_speech();
+        self.heard.clear();
+        self.next_heard.clear();
+        said
+    }
+
     /// ¿No hay nada a medias? (momento seguro para cambiar de conexión)
     pub fn idle(&self) -> bool {
         self.answer.is_empty() && self.asked.is_none()
@@ -152,6 +160,7 @@ impl Turns {
         self.shown = false;
         self.heard = std::mem::take(&mut self.next_heard);
         self.asked = self.next_asked.take();
+        self.asked_over_speech = self.asked.is_some() && !self.heard.trim().is_empty();
         out
     }
 
@@ -218,6 +227,35 @@ mod tests {
             Some(("¿Qué es una variable?", "Un nombre para un dato."))
         );
         assert!(t.turn_complete().is_empty());
+        assert!(t.idle());
+    }
+
+    #[test]
+    fn speech_taken_to_be_asked_in_writing_is_not_answered_twice() {
+        let mut t = Turns::default();
+        t.input("cuál es tu experiencia ");
+        t.input("con Python");
+        let said = t.take_speech();
+        assert_eq!(said, "cuál es tu experiencia con Python");
+        t.request(1, said);
+        t.output("Mucha.", true);
+        assert_eq!(
+            done(&t.generation_complete()),
+            Some(("cuál es tu experiencia con Python", "Mucha."))
+        );
+    }
+
+    #[test]
+    fn a_second_request_the_model_ignores_is_not_left_waiting() {
+        let mut t = Turns::default();
+        t.input("¿Qué es una variable?");
+        t.request(1, "Resumir".into());
+        t.output("Un nombre.", false);
+        t.request(2, "Pantalla".into());
+        t.generation_complete();
+        t.turn_complete();
+        assert!(!t.idle(), "falta la segunda");
+        t.turn_complete(); // el modelo calla
         assert!(t.idle());
     }
 

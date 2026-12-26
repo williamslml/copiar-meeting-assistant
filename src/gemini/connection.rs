@@ -3,12 +3,12 @@ use super::session::State;
 use super::waiting::Request;
 use super::{
     audio_message, frame_message, live_url, protocol::context_message, setup_message, text_message,
-    CONNECT_TIMEOUT, FRAME_SETTLE,
+    CARRIED_WAIT, CONNECT_TIMEOUT, FRAME_SETTLE,
 };
-use crate::events::{Cmd, Ev};
+use crate::events::{next_id, Cmd, Ev};
 use crate::service_errors::{error_advice, is_quota_error, scrub};
 use crate::status::Status;
-use crate::turns::{Out, Turns};
+use crate::turns::{should_show, Out, Turns};
 use futures_util::{
     stream::{SplitSink, SplitStream},
     SinkExt, StreamExt,
@@ -44,6 +44,9 @@ struct Connection<'a> {
     leaving: bool,
     /// Hasta cuándo se espera la respuesta a una petición antes de dar la conexión por perdida.
     reply_deadline: Option<Instant>,
+    /// Seguían hablando al cambiar de clave: hasta cuándo se espera a que el servidor conteste por su
+    /// cuenta lo que oye, antes de preguntárselo por escrito.
+    carried_deadline: Option<Instant>,
 }
 
 /// Abre una conexión y la atiende hasta que termina.
@@ -62,9 +65,7 @@ pub async fn serve(
     };
     // Lo pedido mientras no había conexión se conserva; el audio acumulado se descarta.
     while let Ok(cmd) = rx.try_recv() {
-        if !state.waiting.keep(cmd, state.reconnecting) {
-            return Outcome::UserClosed;
-        }
+        state.waiting.keep(cmd, state.reconnecting);
     }
     let (sink, stream) = ws.split();
     let setup = setup_with_memory(state);
@@ -75,14 +76,20 @@ pub async fn serve(
         ready: false,
         leaving: false,
         reply_deadline: None,
+        carried_deadline: None,
     };
     if !connection.send(setup).await {
         return Outcome::NeverConnected("no se pudo enviar la configuración".into());
     }
-    match connection.attend(rx, stream).await {
+    let outcome = match connection.attend(rx, stream).await {
         Ok(never) => match never {},
         Err(outcome) => outcome,
+    };
+    // Lo que seguía sin respuesta no se pierde con la conexión.
+    if connection.carried_deadline.is_some() {
+        connection.state.waiting.carried = Some(connection.turns.pending_speech());
     }
+    outcome
 }
 
 /// La configuración y, si se vuelve de un corte, lo hablado hasta ahora.
@@ -136,6 +143,14 @@ impl Connection<'_> {
                 () = tokio::time::sleep_until(self.reply_deadline.unwrap_or(setup_deadline)), if self.reply_deadline.is_some() => {
                     return Err(Outcome::Dropped("el servidor no responde".into()));
                 }
+                () = tokio::time::sleep_until(self.carried_deadline.unwrap_or(setup_deadline)), if self.carried_deadline.is_some() => {
+                    // El servidor no reaccionó a lo que oyó.
+                    let said = self.turns.take_speech();
+                    if let Ok(mut h) = self.state.heard.lock() {
+                        h.finish_turn();
+                    }
+                    self.ask_spoken(said).await?;
+                }
                 cmd = rx.recv() => self.command(cmd.ok_or(Outcome::UserClosed)?).await?,
                 incoming = stream.next() => {
                     if let Some(message) = self.read(incoming)? {
@@ -179,19 +194,14 @@ impl Connection<'_> {
     /// Algo que pide la app.
     async fn command(&mut self, cmd: Cmd) -> Result<(), Outcome> {
         if !self.ready {
-            let keep = self.state.waiting.keep(cmd, self.state.reconnecting);
-            return if keep {
-                Ok(())
-            } else {
-                Err(Outcome::UserClosed)
-            };
+            self.state.waiting.keep(cmd, self.state.reconnecting);
+            return Ok(());
         }
         let message = match cmd {
-            Cmd::Close => {
-                let _ = self.sink.close().await; // se cierra igual, conteste o no
-                return Err(Outcome::UserClosed);
+            Cmd::Audio(bytes) => {
+                self.still_carrying();
+                audio_message(Some(&bytes))
             }
-            Cmd::Audio(bytes) => audio_message(Some(&bytes)),
             Cmd::AudioEnd => audio_message(None),
             Cmd::Frame(b64) => frame_message(&b64),
             Cmd::Text {
@@ -201,6 +211,7 @@ impl Connection<'_> {
                 frame,
             } => {
                 self.turns.request(id, label.clone()); // en la pantalla y el historial va el nombre, no la instrucción
+                self.carried_deadline = None; // lo que se venía diciendo queda como contexto de esta petición
                 let limit = self.reply_limit();
                 self.reply_deadline.get_or_insert(limit);
                 let message = text_message(&text);
@@ -214,6 +225,49 @@ impl Connection<'_> {
             }
         };
         self.send_or_drop(message).await
+    }
+
+    /// Envía una petición guardada y empieza a esperar su respuesta.
+    async fn ask(&mut self, request: &Request) -> Result<(), Outcome> {
+        self.turns.request(request.id, request.label.clone());
+        self.send_or_drop(text_message(&request.text)).await?;
+        self.reply_deadline = Some(self.reply_limit());
+        Ok(())
+    }
+
+    /// Pregunta por escrito lo que se dijo de viva voz y quedó sin respuesta.
+    async fn ask_spoken(&mut self, said: String) -> Result<(), Outcome> {
+        self.carried_deadline = None;
+        // Un ruido suelto no es una pregunta, y con las respuestas automáticas apagadas no se contesta.
+        if !should_show(false, self.state.realtime.load(Ordering::Relaxed), &said) {
+            return Ok(());
+        }
+        let request = Request {
+            id: next_id(),
+            label: said.clone(),
+            text: said,
+            frame: None,
+        };
+        self.state.waiting.request = Some(request.clone());
+        self.ask(&request).await
+    }
+
+    /// Lo dicho con la clave anterior es el principio de la frase que sigue llegando: se deja que el
+    /// servidor conteste al oír el resto. Preguntarlo además por escrito daría dos respuestas.
+    fn carry(&mut self, said: &str) {
+        if let Ok(mut h) = self.state.heard.lock() {
+            h.reopen_turn(said);
+        }
+        let out = self.turns.input(&format!("{said} "));
+        self.state.deliver(out);
+        self.carried_deadline = Some(Instant::now() + CARRIED_WAIT);
+    }
+
+    /// Mientras siga llegando la frase, el plazo vuelve a empezar.
+    fn still_carrying(&mut self) {
+        if let Some(deadline) = &mut self.carried_deadline {
+            *deadline = Instant::now() + CARRIED_WAIT;
+        }
     }
 
     /// El JSON que trae un mensaje del servidor, o el motivo por el que cerró.
@@ -245,7 +299,9 @@ impl Connection<'_> {
         }
         self.leaving |= v.get("goAway").is_some();
         if let Some(content) = v.get("serverContent") {
-            self.content(content);
+            if let Some(unanswered) = self.content(content) {
+                self.ask_spoken(unanswered).await?;
+            }
         }
         // Aviso de cierre: se cambia de conexión cuando no hay nada a medias.
         if self.leaving && self.turns.idle() && self.turns.pending_speech().is_empty() {
@@ -258,6 +314,7 @@ impl Connection<'_> {
     /// Si algo no sale, se reconecta y lo que queda guardado va en la siguiente.
     async fn connected(&mut self) -> Result<(), Outcome> {
         self.ready = true;
+        self.state.connections.fetch_add(1, Ordering::Relaxed);
         self.state.ready.store(true, Ordering::Relaxed);
         let em = &self.state.em;
         if std::mem::take(&mut self.state.waiting.no_search) {
@@ -273,17 +330,21 @@ impl Connection<'_> {
             self.send_or_drop(frame_message(&b64)).await?;
             tokio::time::sleep(FRAME_SETTLE).await;
         }
-        if let Some(Request {
-            id, label, text, ..
-        }) = request
-        {
-            self.turns.request(id, label);
-            self.send_or_drop(text_message(&text)).await?;
-            self.reply_deadline = Some(self.reply_limit());
+        if let Some(request) = &request {
+            self.ask(request).await?;
         }
         self.state.waiting.switching = false;
+        let speaking = self.state.waiting.held.iter().any(Option::is_some);
         while let Some(audio) = self.state.waiting.held.pop_front() {
             self.send_or_drop(audio_message(audio.as_deref())).await?;
+        }
+        // Se retira solo ahora: si un envío falla, la conexión siguiente todavía lo tiene.
+        // Si se pidió otra cosa entretanto, lo dicho queda solo como contexto.
+        let carried = self.state.waiting.carried.take();
+        match carried.filter(|_| request.is_none()) {
+            Some(said) if speaking => self.carry(&said),
+            Some(said) => self.ask_spoken(said).await?,
+            None => {}
         }
         Ok(())
     }
@@ -301,14 +362,16 @@ impl Connection<'_> {
         Ok(())
     }
 
-    /// Lo que se oye, lo que se responde y el final de cada turno.
-    fn content(&mut self, content: &Value) {
+    /// Lo que se oye, lo que se responde y el final de cada turno. Devuelve lo que se venía diciendo
+    /// al cambiar de clave si el servidor cerró el turno sin contestarlo.
+    fn content(&mut self, content: &Value) -> Option<String> {
         self.reply_deadline = None; // el servidor contesta
         let text = |path: &str| content.pointer(path).and_then(Value::as_str);
         let flag = |name: &str| content.get(name).and_then(Value::as_bool).unwrap_or(false);
         let mut out = Vec::new();
         if let Some(t) = text("/inputTranscription/text") {
             out.extend(self.turns.input(t));
+            self.still_carrying();
             if let Ok(mut h) = self.state.heard.lock() {
                 h.set_current(&self.turns.pending_speech());
             }
@@ -320,8 +383,10 @@ impl Connection<'_> {
             }
             let realtime = self.state.realtime.load(Ordering::Relaxed);
             out.extend(self.turns.output(t, realtime));
+            self.carried_deadline = None; // ya lo contesta
         }
         let before = self.turns.pending_speech();
+        let mut unanswered = None;
         if flag("interrupted") {
             out.extend(self.turns.interrupted());
         }
@@ -330,6 +395,14 @@ impl Connection<'_> {
         }
         if flag("turnComplete") {
             out.extend(self.turns.turn_complete());
+            if self.carried_deadline.is_some() {
+                if self.turns.pending_speech().is_empty() {
+                    self.carried_deadline = None;
+                    unanswered = Some(before.clone());
+                } else {
+                    self.still_carrying(); // era el cierre de un turno cortado: la frase sigue en pie
+                }
+            }
             // El modelo decidió no contestar: no se vuelve a pedir y el botón de captura se libera.
             if self.turns.idle() {
                 if let Some(ignored) = self.state.waiting.request.take() {
@@ -340,6 +413,7 @@ impl Connection<'_> {
         }
         self.remember_consumed(&before);
         self.state.deliver(out);
+        unanswered
     }
 
     /// A la memoria pasa solo lo que consumió el turno que se cierra; el resto es la pregunta siguiente.

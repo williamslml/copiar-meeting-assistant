@@ -28,7 +28,10 @@ impl App {
 
     pub fn stop_audio_test(&mut self) {
         if let Some(t) = self.audio_test.take() {
-            self.audio_result = Some(audio::check_level(t.capture.stop()));
+            let peak = t.capture.stop();
+            // Sin llegar a abrir la salida no se ha escuchado nada: no hay resultado que dar.
+            self.audio_result =
+                (t.capture.opened() == Some(true)).then(|| audio::check_level(peak));
         }
     }
 
@@ -80,6 +83,8 @@ mod tests {
         waiting.tick_audio_test(&ctx);
         let started = waiting.audio_test.as_ref().map(|t| t.started);
         assert_eq!(started, Some(None), "abrir la salida no gasta el tiempo");
+        waiting.stop_audio_test();
+        assert!(waiting.audio_result.is_none(), "no se llegó a escuchar");
 
         let mut failed = app(|_, _| Capture::opening(Some(false)));
         failed.start_audio_test();

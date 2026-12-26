@@ -1,5 +1,5 @@
 //! Historial: la lista de sesiones, con su búsqueda.
-use crate::{app::App, history, history_text, theme::CONTROL_RADIUS, ui::*};
+use crate::{app::App, history_text, ui::*};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 
 /// Lo que se pulsó en la fila de una sesión.
@@ -79,14 +79,7 @@ impl App {
             RowAction::AskDelete => self.history.confirm_row = Some(session.session_id.clone()),
             RowAction::Answer(answer) => {
                 if answer == Confirm::Delete {
-                    if history::delete_session(&session.session_id) {
-                        self.history.list.remove(i);
-                    } else {
-                        self.show_toast(
-                            self.lang
-                                .tr("Could not delete. Close the program using the file."),
-                        );
-                    }
+                    self.delete_session(i);
                 }
                 self.history.confirm_row = None;
             }
@@ -97,7 +90,7 @@ impl App {
         let pal = self.pal;
         let size = Vec2::new(ui.available_width(), 60.0);
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-        focus_ring(ui, &pal, &resp, rect, 12.0);
+        focus_ring(ui, &pal, &resp, rect, CARD_RADIUS);
         // Con miles de sesiones, las que no se ven no se formatean ni se pintan.
         if !ui.is_rect_visible(rect) {
             return None;
@@ -108,9 +101,13 @@ impl App {
             .ctx()
             .animate_bool_with_time(resp.id, resp.hovered(), 0.12);
         let painter = ui.painter();
-        painter.rect_filled(rect, 12.0, pal.elevated.gamma_multiply(0.6 + 0.4 * t));
+        painter.rect_filled(
+            rect,
+            CARD_RADIUS,
+            pal.elevated.gamma_multiply(0.6 + 0.4 * t),
+        );
         let edge = Stroke::new(1.0, pal.border);
-        painter.rect_stroke(rect, 12.0, edge, StrokeKind::Inside);
+        painter.rect_stroke(rect, CARD_RADIUS, edge, StrokeKind::Inside);
         let left = rect.min.x + 18.0;
         painter.text(
             Pos2::new(left, rect.min.y + 21.0),
@@ -154,7 +151,7 @@ impl App {
                     .stroke(Stroke::new(1.0, pal.border))
                     .corner_radius(CONTROL_RADIUS),
             );
-            focus_ring(&ui, &pal, &resp, resp.rect, CONTROL_RADIUS.into());
+            focus_ring(&ui, &pal, &resp, resp.rect, CONTROL_RADIUS);
             if resp.clicked() {
                 answer = Some(choice);
             }

@@ -382,8 +382,12 @@ async fn without_search_quota_the_session_goes_on_without_search() {
 
 #[tokio::test]
 async fn a_go_away_notice_opens_a_new_connection_without_failing() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let (session, rx) = start(format!("ws://{}", listener.local_addr().unwrap()), false);
+    let (listener, base) = local().await;
+    let params = SessionParams {
+        min_rotate: Duration::ZERO,
+        ..SessionParams::sample(base)
+    };
+    let (session, rx) = start_params(params, SharedHeard::default());
     let mut first = accept(&listener).await;
     read(&mut first).await;
     say(&mut first, json!({ "setupComplete": {} })).await;
@@ -391,7 +395,11 @@ async fn a_go_away_notice_opens_a_new_connection_without_failing() {
     let mut second = accept(&listener).await;
     read(&mut second).await;
     say(&mut second, json!({ "setupComplete": {} })).await;
-    wait_for(&rx, |e| matches!(e, Ev::Status(Status::Reconnected))).await;
+    wait_for(&rx, |e| {
+        assert!(!matches!(e, Ev::Status(Status::Reconnecting { .. })));
+        matches!(e, Ev::Status(Status::Reconnected))
+    })
+    .await;
     session.close();
 }
 

@@ -4,6 +4,8 @@ mod device;
 mod resampler;
 
 pub use device::start;
+#[cfg(test)]
+pub use resampler::hangover_chunks;
 pub use resampler::VOICE_RMS;
 
 use crate::clock::now_ms;

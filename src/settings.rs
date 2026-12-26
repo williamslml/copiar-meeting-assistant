@@ -153,10 +153,13 @@ pub fn load_prefs() -> Preferences {
     in_range(store::read_json("preferences.json"))
 }
 
+/// Tamaños de letra de las respuestas.
+pub const TEXT_SIZES: std::ops::RangeInclusive<f32> = 12.0..=40.0;
+
 /// El archivo puede venir editado a mano: un tamaño de letra absurdo dejaría las respuestas ilegibles.
 fn in_range(mut p: Preferences) -> Preferences {
     p.font_size = if p.font_size.is_finite() {
-        p.font_size.clamp(12.0, 40.0)
+        p.font_size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end())
     } else {
         Preferences::default().font_size
     };

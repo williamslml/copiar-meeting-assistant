@@ -106,6 +106,8 @@ fn or(value: &str, default: &str) -> String {
     if value.is_empty() { default } else { value }.to_string()
 }
 
+/// Silencio que espera la app antes de responder.
+const SILENCE_MS: u32 = 1200;
 const REPLY_LIMIT: Duration = Duration::from_secs(30);
 
 /// Un caso en marcha: la sesión y lo que hace falta para enviarle cada paso como lo haría la app.
@@ -152,9 +154,10 @@ impl<'a> Run<'a> {
             system_prompt: system.clone(),
             language: meeting.clone(),
             google_search: case.search,
-            silence_ms: 1200,
+            silence_ms: SILENCE_MS,
             saving,
             response_timeout: gemini::RESPONSE_TIMEOUT,
+            min_rotate: gemini::MIN_ROTATE,
             spares: Vec::new(),
         };
         let heard = SharedHeard::default();
@@ -236,7 +239,10 @@ impl<'a> Run<'a> {
     /// Igual que la app: bloques de 100 ms, un poco de silencio de cola y aviso de fin.
     fn speak(&self, file: &str) {
         let mut data = pcm(&self.dir.join(file));
-        data.extend(std::iter::repeat_n(0u8, 4800 * 9));
+        data.extend(std::iter::repeat_n(
+            0u8,
+            4800 * audio::hangover_chunks(SILENCE_MS) as usize,
+        ));
         for chunk in data.chunks(4800) {
             self.send(Cmd::Audio(chunk.to_vec()));
             std::thread::sleep(Duration::from_millis(100));

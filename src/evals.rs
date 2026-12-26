@@ -96,7 +96,7 @@ pub fn inconclusive(error: &str) -> bool {
     let e = error.to_lowercase();
     // La clave, un fallo interno o un cierre sin motivo hablan de la cuenta o del servicio.
     service_errors::is_transient(&e)
-        || is_key_error(&e)
+        || service_errors::is_key_refused(&e)
         || [
             "permission",
             "internal",
@@ -107,7 +107,8 @@ pub fn inconclusive(error: &str) -> bool {
         .any(|w| e.contains(w))
 }
 
-pub fn is_key_error(error: &str) -> bool {
+/// ¿La clave está mal escrita o no existe? Un permiso denegado puede ser de un solo modelo.
+fn is_key_error(error: &str) -> bool {
     let e = error.to_lowercase();
     [
         "api key",
@@ -188,6 +189,10 @@ mod tests {
         ] {
             assert!(inconclusive(error), "{error}");
         }
+        assert!(
+            inconclusive("HTTP error: 403 Forbidden"),
+            "un proxy, no el modelo"
+        );
         assert!(!inconclusive("model does not support audio output"));
         assert!(!stops_batch("Permission denied on resource"));
         assert!(!stops_batch("Internal error encountered."));

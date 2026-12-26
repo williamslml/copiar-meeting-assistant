@@ -1,6 +1,5 @@
 //! Cómo se coloca el contenido: tarjetas, filas, separadores y desplazamiento.
 use super::*;
-use crate::theme::CARD_RADIUS;
 
 /// Ancho común de los desplegables y los interruptores de las filas de configuración.
 pub const CONTROL_W: f32 = 150.0;

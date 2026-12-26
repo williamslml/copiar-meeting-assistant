@@ -110,6 +110,182 @@ async fn a_spoken_question_left_unanswered_is_asked_again_with_the_next_key() {
     session.close();
 }
 
+/// Hasta el cambio de clave con una frase a medias; devuelve la conexión nueva, ya aceptada.
+async fn switched_mid_sentence(
+    listener: &tokio::net::TcpListener,
+    session: &Session,
+    rx: &Receiver<Ev>,
+) -> Server {
+    session.set_realtime(true);
+    let mut first = connected(listener, rx).await;
+    say(
+        &mut first,
+        json!({ "serverContent": { "inputTranscription": { "text": "cuál es tu experiencia" } } }),
+    )
+    .await;
+    refuse(&mut first, SPENT).await;
+    wait_for(rx, |e| matches!(e, Ev::KeySwitched(_))).await;
+    // Siguen hablando mientras se cambia de clave.
+    let _ = session.sender().send(Cmd::Audio(vec![1, 2, 3, 4]));
+    let mut second = accept(listener).await;
+    read(&mut second).await;
+    say(&mut second, json!({ "setupComplete": {} })).await;
+    assert_eq!(
+        read(&mut second).await["realtimeInput"]["audio"]["data"],
+        "AQIDBA=="
+    );
+    second
+}
+
+#[tokio::test]
+async fn a_sentence_cut_by_the_switch_is_answered_once_and_whole() {
+    let (listener, base) = local().await;
+    let (session, rx) = start_keys(base, vec![spare("Dos", "k-dos")]);
+    let mut second = switched_mid_sentence(&listener, &session, &rx).await;
+    say(
+        &mut second,
+        json!({ "serverContent": { "inputTranscription": { "text": "con Python" } } }),
+    )
+    .await;
+    say(&mut second, json!({ "serverContent": { "outputTranscription": { "text": "Mucha." }, "generationComplete": true, "turnComplete": true } })).await;
+    let turn = wait_for(&rx, |e| matches!(e, Ev::Turn { .. })).await;
+    let Ev::Turn {
+        transcription,
+        response,
+        ..
+    } = turn
+    else {
+        unreachable!()
+    };
+    assert_eq!(transcription, "cuál es tu experiencia con Python");
+    assert_eq!(response, "Mucha.");
+    // No se preguntó además por escrito: lo siguiente que recibe el servidor es lo que se pida ahora.
+    tokio::time::sleep(super::super::CARRIED_WAIT + Duration::from_millis(500)).await;
+    ask(&session, "siguiente");
+    assert_eq!(
+        read(&mut second).await["realtimeInput"]["text"],
+        "siguiente"
+    );
+    session.close();
+}
+
+#[tokio::test]
+async fn a_sentence_cut_by_the_switch_is_asked_in_writing_if_the_model_stays_silent() {
+    let (listener, base) = local().await;
+    let (session, rx) = start_keys(base, vec![spare("Dos", "k-dos")]);
+    let mut second = switched_mid_sentence(&listener, &session, &rx).await;
+    say(
+        &mut second,
+        json!({ "serverContent": { "inputTranscription": { "text": "con Python" } } }),
+    )
+    .await;
+    say(
+        &mut second,
+        json!({ "serverContent": { "turnComplete": true } }),
+    )
+    .await;
+    assert_eq!(
+        read(&mut second).await["realtimeInput"]["text"],
+        "cuál es tu experiencia con Python"
+    );
+    session.close();
+}
+
+#[tokio::test]
+async fn a_sentence_cut_by_the_switch_is_asked_in_writing_if_the_server_hears_nothing() {
+    let (listener, base) = local().await;
+    let (session, rx) = start_keys(base, vec![spare("Dos", "k-dos")]);
+    let mut second = switched_mid_sentence(&listener, &session, &rx).await;
+    // Sin reacción del servidor: pasado el plazo se le pregunta, y si esa conexión cae, a la siguiente.
+    assert_eq!(
+        read(&mut second).await["realtimeInput"]["text"],
+        "cuál es tu experiencia"
+    );
+    refuse(&mut second, "").await;
+    let mut third = accept(&listener).await;
+    read(&mut third).await;
+    say(&mut third, json!({ "setupComplete": {} })).await;
+    assert_eq!(
+        read(&mut third).await["realtimeInput"]["text"],
+        "cuál es tu experiencia"
+    );
+    session.close();
+}
+
+#[tokio::test]
+async fn a_sentence_cut_by_the_switch_survives_another_cut() {
+    let (listener, base) = local().await;
+    let (session, rx) = start_keys(base, vec![spare("Dos", "k-dos")]);
+    let mut second = switched_mid_sentence(&listener, &session, &rx).await;
+    refuse(&mut second, "").await; // cae antes de que venza el plazo
+    let mut third = accept(&listener).await;
+    read(&mut third).await;
+    say(&mut third, json!({ "setupComplete": {} })).await;
+    assert_eq!(
+        read(&mut third).await["realtimeInput"]["text"],
+        "cuál es tu experiencia"
+    );
+    session.close();
+}
+
+#[tokio::test]
+async fn a_button_pressed_while_the_sentence_goes_on_is_not_replaced_by_it() {
+    let (listener, base) = local().await;
+    let (session, rx) = start_keys(base, vec![spare("Dos", "k-dos")]);
+    let mut second = switched_mid_sentence(&listener, &session, &rx).await;
+    ask(&session, "Resumir");
+    assert_eq!(read(&mut second).await["realtimeInput"]["text"], "Resumir");
+    say(
+        &mut second,
+        json!({ "serverContent": { "outputTranscription": { "text": "Resumen." } } }),
+    )
+    .await;
+    let shown = wait_for(&rx, |e| matches!(e, Ev::Response { .. })).await;
+    assert!(matches!(
+        shown,
+        Ev::Response {
+            request: Some(1),
+            ..
+        }
+    ));
+    tokio::time::sleep(super::super::CARRIED_WAIT + Duration::from_millis(500)).await;
+    ask(&session, "siguiente");
+    assert_eq!(
+        read(&mut second).await["realtimeInput"]["text"],
+        "siguiente"
+    );
+    session.close();
+}
+
+#[tokio::test]
+async fn a_turn_cut_before_its_first_word_does_not_ask_the_sentence_in_writing() {
+    let (listener, base) = local().await;
+    let (session, rx) = start_keys(base, vec![spare("Dos", "k-dos")]);
+    let mut second = switched_mid_sentence(&listener, &session, &rx).await;
+    // El modelo empezó a contestar, siguieron hablando y el servidor cortó ese turno sin texto.
+    say(
+        &mut second,
+        json!({ "serverContent": { "interrupted": true, "turnComplete": true } }),
+    )
+    .await;
+    say(
+        &mut second,
+        json!({ "serverContent": { "inputTranscription": { "text": "con Python" } } }),
+    )
+    .await;
+    say(&mut second, json!({ "serverContent": { "outputTranscription": { "text": "Mucha." }, "generationComplete": true, "turnComplete": true } })).await;
+    let turn = wait_for(&rx, |e| matches!(e, Ev::Turn { .. })).await;
+    assert!(
+        matches!(turn, Ev::Turn { transcription, .. } if transcription == "cuál es tu experiencia con Python")
+    );
+    ask(&session, "siguiente");
+    assert_eq!(
+        read(&mut second).await["realtimeInput"]["text"],
+        "siguiente"
+    );
+    session.close();
+}
+
 #[tokio::test]
 async fn a_spent_key_does_not_claim_there_is_no_google_search() {
     let (listener, base) = local().await;

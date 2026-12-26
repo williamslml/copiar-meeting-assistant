@@ -21,6 +21,9 @@ impl App {
         if paths.is_empty() {
             return;
         }
+        if self.files.reading == 0 {
+            self.files.message.clear();
+        }
         self.files.reading += 1;
         let (em, erased, lang) = (self.em.clone(), self.erase_no, self.lang);
         std::thread::spawn(move || {
@@ -37,7 +40,17 @@ impl App {
         self.files.reading = self.files.reading.saturating_sub(1);
         attachments::add_new(&mut self.attachments, found);
         attachments::save(&self.attachments);
-        self.files.message = errors;
+        // Puede haber otros archivos leyéndose a la vez: sus errores no se pisan.
+        let message = &mut self.files.message;
+        if !message.is_empty() && !errors.is_empty() {
+            message.push('\n');
+        }
+        message.push_str(&errors);
+    }
+
+    pub fn remove_attachment(&mut self, i: usize) {
+        self.attachments.remove(i);
+        attachments::save(&self.attachments);
     }
 }
 
@@ -94,6 +107,26 @@ mod tests {
             Ev::Sessions { request, found } => assert_eq!((request, found.len()), (7, 1)),
             _ => panic!("se esperaba el historial"),
         }
+    }
+
+    #[test]
+    fn attachments_read_at_once_keep_their_errors_and_can_be_removed() {
+        let _data = crate::testing::app_data();
+        let google = crate::gemini::Endpoint::google();
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, |_, _, _, _| System::fake(google)).unwrap();
+        app.files.reading = 2;
+        app.on_attachments(Vec::new(), "a.pdf: dañado".into());
+        let read = attachments::Attachment {
+            name: "b.txt".into(),
+            text: "hola".into(),
+            ..Default::default()
+        };
+        app.on_attachments(vec![read], String::new());
+        assert_eq!(app.files.message, "a.pdf: dañado");
+        assert_eq!(attachments::load().len(), 1);
+        app.remove_attachment(0);
+        assert!(attachments::load().is_empty());
     }
 
     #[test]

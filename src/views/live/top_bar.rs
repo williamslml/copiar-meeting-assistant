@@ -66,9 +66,9 @@ impl App {
             .interact(rect, ui.make_persistent_id("aa_btn"), Sense::click())
             .on_hover_text(self.lang.tr("Text size"))
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        focus_ring(ui, &pal, &resp, rect, 8.0);
+        focus_ring(ui, &pal, &resp, rect, CONTROL_RADIUS);
         if resp.hovered() {
-            ui.painter().rect_filled(rect, 8.0, pal.hover);
+            ui.painter().rect_filled(rect, CONTROL_RADIUS, pal.hover);
         }
         ui.painter().text(
             rect.center(),

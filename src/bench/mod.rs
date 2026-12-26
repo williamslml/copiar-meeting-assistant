@@ -10,7 +10,7 @@ mod tests;
 use self::probes::{Probe, PROBES};
 use crate::gemini::{self, SessionParams};
 use crate::{
-    evals::{inconclusive, is_key_error, Eval, NOT_IN_SPARE_KEY, TEST_VERSION},
+    evals::{inconclusive, Eval, NOT_IN_SPARE_KEY, TEST_VERSION},
     service_errors,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -144,7 +144,9 @@ pub async fn probe_any(
         // También se salta una clave de repuesto que Google no acepta o que no tiene este modelo.
         let e = result.error.to_lowercase();
         let missing = used > 0 && (e.contains("is not found") || e.contains("is not supported"));
-        let next = service_errors::is_quota_error(&e) || missing || (used > 0 && is_key_error(&e));
+        let next = service_errors::is_quota_error(&e)
+            || missing
+            || (used > 0 && service_errors::is_key_refused(&e));
         if used + 1 < keys.len() && next {
             // Si otra prueba ya cambió de clave, no se salta una más.
             let _ = current.compare_exchange(used, used + 1, Ordering::SeqCst, Ordering::SeqCst);
@@ -235,6 +237,7 @@ async fn open(base: &str, api_key: &str, model: &str, t: &Timeouts) -> Result<Ws
         silence_ms: 800,
         saving: true,
         response_timeout: gemini::RESPONSE_TIMEOUT,
+        min_rotate: gemini::MIN_ROTATE,
         spares: Vec::new(),
     };
     send(&mut ws, gemini::setup_message(&params)).await?;

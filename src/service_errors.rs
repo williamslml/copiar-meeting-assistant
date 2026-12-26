@@ -48,8 +48,14 @@ enum Failure {
     Other,
 }
 
-fn failure(error: &str) -> Failure {
+/// El error en minúsculas y con el estado al principio: al abrir el WebSocket llega con un prefijo.
+fn normalized(error: &str) -> String {
     let e = error.to_lowercase();
+    e.strip_prefix("http error: ").map_or(e.clone(), Into::into)
+}
+
+fn failure(error: &str) -> Failure {
+    let e = normalized(error);
     let has = |words: &[&str]| words.iter().any(|w| e.contains(w));
     let status = |codes: &[&str]| codes.iter().any(|c| e.starts_with(c));
     if is_quota_error(&e) {
@@ -98,21 +104,22 @@ pub fn error_advice(error: &str) -> &'static str {
 
 /// ¿Google no acepta esta clave o su modelo? Con otra puede funcionar.
 pub fn is_refused(error: &str) -> bool {
-    // Al abrir el WebSocket el estado llega con ese prefijo.
-    let error = error.strip_prefix("HTTP error: ").unwrap_or(error);
     matches!(failure(error), Failure::Key | Failure::Model)
+}
+
+/// ¿Google no acepta esta clave?
+pub fn is_key_refused(error: &str) -> bool {
+    failure(error) == Failure::Key
 }
 
 /// Fallo pasajero (cuota, saturación o red): no dice nada malo de la clave ni del modelo.
 pub fn is_transient(error: &str) -> bool {
-    let e = error.to_lowercase();
+    let e = normalized(error);
     // Estos estados solo cuentan al principio: dentro de un mensaje esos números no dicen nada.
-    let status = ["408", "502", "504", "http error: 502", "http error: 504"];
+    let status = ["408", "500", "502", "503", "504"];
     is_quota_error(&e)
         || status.iter().any(|s| e.starts_with(s))
         || [
-            "500",
-            "503",
             "unavailable",
             "overloaded",
             "high demand",
@@ -218,6 +225,9 @@ mod tests {
         assert!(is_refused("HTTP error: 403 Forbidden"));
         assert!(is_refused("HTTP error: 401 Unauthorized"));
         assert!(!is_refused("HTTP error: 502 Bad Gateway"));
+        assert!(error_advice("HTTP error: 403 Forbidden").contains("key"));
+        assert!(is_transient("HTTP error: 503 Service Unavailable"));
+        assert!(!is_transient("400 Bad Request: at most 1500 tokens"));
     }
 
     #[test]

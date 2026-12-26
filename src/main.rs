@@ -73,7 +73,9 @@ fn main() -> eframe::Result {
     };
     let size = prefs
         .window_size
-        .filter(|s| s[0] >= 800.0 && s[1] >= 460.0 && s[0] < 4000.0 && s[1] < 3000.0)
+        .filter(|s| {
+            s[0] >= app::MIN_SIZE.x && s[1] >= app::MIN_SIZE.y && s[0] < 4000.0 && s[1] < 3000.0
+        })
         .unwrap_or([1000.0, 640.0]);
     let size = platform::fit_window(size, prefs.window_pos);
     // Solo para revisar la interfaz: COPIAR_SIZE="ancho,alto" (no se guarda).
@@ -91,7 +93,7 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions {
         viewport: viewport
-            .with_min_inner_size([800.0, 460.0])
+            .with_min_inner_size(app::MIN_SIZE)
             .with_decorations(false)
             .with_transparent(true)
             .with_maximize_button(false)

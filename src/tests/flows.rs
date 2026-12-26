@@ -1,7 +1,9 @@
 //! Los flujos principales sobre la app entera, sin ventana, bandeja, atajos, audio ni pantalla reales.
 use super::window::*;
+use crate::events::{Ev, SessionEnd};
 use crate::testing::{http_server, plain, refuse};
 use crate::{app::*, gemini, history, models, settings, status::Status};
+use eframe::egui::Theme;
 use serde_json::json;
 use std::time::{Duration, Instant};
 
@@ -71,6 +73,19 @@ fn ending_halfway_keeps_the_answer_being_written() {
     w.app.end_session();
     let saved = w.saved_sessions();
     assert_eq!(saved[0].conversation_history[0].ai_response, "A medias");
+}
+
+#[test]
+fn a_request_sent_as_backup_survives_the_loss_of_the_session() {
+    let mut w = Window::ready(nowhere());
+    w.app.start_session();
+    w.app.vision_models = vec!["modelo".into()];
+    w.app.analyze_screen(); // aún sin conexión: va por HTTP
+    assert!(w.app.meeting.analyzing());
+    let ctx = w.ctx.clone();
+    let lost = Ev::ReconnectFailed(SessionEnd::Network);
+    w.app.handle_event(&ctx, lost);
+    assert!(w.app.meeting.analyzing(), "la respuesta aún puede llegar");
 }
 
 #[test]
@@ -165,22 +180,43 @@ fn erasing_everything_leaves_nothing_on_disk_nor_on_screen() {
     assert!(settings::load_credentials().api_key.is_empty());
     assert!(settings::load_prefs().custom_prompt.is_empty());
     assert!(w.app.meeting.answers.is_empty() && w.app.creds.api_key.is_empty());
-    let left: Vec<_> = walk(&w.data.dir);
-    assert!(left.iter().all(|t| !t.contains("k-uno")), "{left:?}");
+    let left = file_names(&w.data.dir);
+    assert_eq!(left, ["config.json"], "solo los ajustes de fábrica");
 }
 
-/// El contenido de todos los archivos de la carpeta.
-fn walk(dir: &std::path::Path) -> Vec<String> {
+/// Los nombres de todos los archivos de la carpeta.
+fn file_names(dir: &std::path::Path) -> Vec<String> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
         if entry.path().is_dir() {
-            out.extend(walk(&entry.path()));
+            out.extend(file_names(&entry.path()));
         } else {
-            let bytes = std::fs::read(entry.path()).unwrap();
-            out.push(String::from_utf8_lossy(&bytes).into_owned());
+            out.push(entry.file_name().to_string_lossy().into_owned());
         }
     }
     out
+}
+
+#[test]
+fn a_question_answered_as_backup_is_kept_with_what_was_said() {
+    let mut w = Window::ready(nowhere());
+    w.app.start_session();
+    let ctx = w.ctx.clone();
+    for (with_screen, prompt) in [(false, "Resumir"), (true, "Pantalla")] {
+        let answer = Ev::Analysis {
+            id: 1,
+            with_screen,
+            prompt: prompt.into(),
+            response: "Tres puntos.".into(),
+            model: "modelo".into(),
+        };
+        w.app.handle_event(&ctx, answer);
+    }
+    w.app.end_session();
+    let saved = &w.saved_sessions()[0];
+    assert_eq!(saved.conversation_history[0].transcription, "Resumir");
+    assert_eq!(saved.conversation_history.len(), 1);
+    assert_eq!(saved.screen_analysis_history.len(), 1);
 }
 
 #[test]
@@ -245,4 +281,49 @@ fn a_typed_key_is_saved_after_a_pause_or_when_closing() {
     w.app.main_key_typed(&ctx);
     w.close();
     assert_eq!(saved(), "k-otra");
+}
+
+#[test]
+fn extra_keys_are_saved_in_the_order_they_are_left() {
+    let mut w = Window::ready(nowhere());
+    let ctx = w.ctx.clone();
+    for name in ["uno", "dos", "tres"] {
+        w.app.add_extra_key();
+        w.app.creds.extra.last_mut().unwrap().name = name.into();
+    }
+    assert_eq!(w.app.keys.open, Some(2));
+    w.app.move_extra_key_up(&ctx, 2);
+    w.app.remove_extra_key(&ctx, 0);
+    assert_eq!(w.app.keys.open, None);
+    let saved = settings::load_credentials().extra;
+    let names: Vec<_> = saved.iter().map(|k| k.name.as_str()).collect();
+    assert_eq!(names, ["tres", "dos"]);
+}
+
+#[test]
+fn the_restored_notice_goes_away_with_the_screen() {
+    let mut w = Window::ready(nowhere());
+    let ctx = w.ctx.clone();
+    w.app.view = View::Settings;
+    w.app.restore_settings(&ctx);
+    w.frame(Vec::new());
+    assert_eq!(w.app.settings_msg, "Configuración restablecida");
+    w.app.view = View::Home;
+    w.frame(Vec::new());
+    assert!(w.app.settings_msg.is_empty());
+}
+
+#[test]
+fn the_chosen_theme_wins_over_the_one_in_windows() {
+    let mut w = Window::ready(nowhere());
+    let ctx = w.ctx.clone();
+    for (chosen, windows) in [("dark", Theme::Light), ("light", Theme::Dark)] {
+        w.app.prefs.theme = chosen.into();
+        w.app.apply_theme(&ctx);
+        w.windows_theme = Some(windows);
+        w.frame(Vec::new());
+        let shown = ctx.global_style().visuals.clone();
+        assert_eq!(shown.override_text_color, Some(w.app.pal.text), "{chosen}");
+        assert_eq!(shown.extreme_bg_color, w.app.pal.elevated, "{chosen}");
+    }
 }

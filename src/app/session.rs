@@ -18,7 +18,7 @@ impl App {
             self.view = View::Connection; // aún no se ha cargado la lista de modelos
             return;
         }
-        settings::save_credentials(&self.creds);
+        self.save_creds();
         self.end_session();
         self.forget_evaluation(); // las pruebas de modelos gastarían la cuota que necesita la reunión
         self.stop_audio_test();
@@ -72,6 +72,7 @@ impl App {
             base_url: self.system.google.live.clone(),
             saving: self.prefs.saving_mode,
             response_timeout: gemini::RESPONSE_TIMEOUT,
+            min_rotate: gemini::MIN_ROTATE,
             spares: spares(&self.creds.extra, key, model, self.lang),
             api_key: key.to_string(),
             model: model.clone(),
@@ -94,6 +95,7 @@ impl App {
             mode: self.screen_mode.clone(),
             paused: capture.paused_handle(),
             ready: session.ready_handle(),
+            connections: session.connections_handle(),
             em,
             saving: self.prefs.saving_mode,
             grab: self.system.grab,
@@ -243,6 +245,14 @@ fn save_after(
     })
 }
 
+/// Una petición que espera respuesta.
+pub(super) struct Pending {
+    pub id: u64,
+    pub since: Instant,
+    /// Va por la sesión en vivo: si esta se pierde, la respuesta no llega.
+    pub live: bool,
+}
+
 impl Meeting {
     /// Las respuestas que se estaban escribiendo: pregunta y texto hasta ahora.
     fn unsaved_answers(&self) -> Vec<(String, String)> {
@@ -259,7 +269,7 @@ impl Meeting {
 
     /// Llegó algo de la petición `id`: ni ella ni las anteriores, que quedan sustituidas, se esperan más.
     pub(super) fn release(&mut self, id: u64) {
-        self.pending.take_if(|(waiting, _)| *waiting <= id);
+        self.pending.take_if(|waiting| waiting.id <= id);
     }
 
     pub(super) fn saved(&mut self, id: u64) {
@@ -302,17 +312,25 @@ mod tests {
         assert_eq!(history::load_sessions().len(), 1);
     }
 
+    fn waiting(id: u64) -> Pending {
+        Pending {
+            id,
+            since: Instant::now(),
+            live: true,
+        }
+    }
+
     #[test]
     fn only_its_own_answer_or_a_later_one_ends_the_wait() {
         let mut meeting = Meeting {
-            pending: Some((5, Instant::now())),
+            pending: Some(waiting(5)),
             ..Default::default()
         };
         meeting.release(4);
         assert!(meeting.analyzing());
         meeting.release(5);
         assert!(!meeting.analyzing());
-        meeting.pending = Some((5, Instant::now()));
+        meeting.pending = Some(waiting(5));
         meeting.release(6);
         assert!(!meeting.analyzing());
     }

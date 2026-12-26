@@ -1,13 +1,13 @@
 //! Una sesión en vivo: se conecta, vuelve a conectar tras un corte y cambia de clave si hace falta.
 use super::connection::{serve, Outcome};
 use super::keyring::{Keys, Spare, QUOTA_PAUSE, REFUSED_PAUSE};
-use super::waiting::{Request, Waiting};
-use crate::events::{next_id, Cmd, Emitter, Ev, SessionEnd};
+use super::waiting::Waiting;
+use crate::events::{Cmd, Emitter, Ev, SessionEnd};
 use crate::heard::SharedHeard;
 use crate::service_errors::{error_advice, is_quota_error, is_refused, is_search_error};
 use crate::status::Status;
 use crate::turns::{should_show, Turns};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -17,7 +17,7 @@ const RETRY_PAUSE: Duration = Duration::from_secs(2);
 /// Una conexión que aguantó esto se considera buena: el siguiente corte vuelve a tener todos los reintentos.
 const STABLE_AFTER: Duration = Duration::from_secs(60);
 /// Un aviso de cierre antes de esto no es la rotación normal de Google: cuenta como un corte.
-const MIN_ROTATE: Duration = Duration::from_secs(10);
+pub const MIN_ROTATE: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub struct SessionParams {
@@ -34,6 +34,8 @@ pub struct SessionParams {
     pub saving: bool,
     /// Tiempo máximo sin que el servidor conteste una petición o acepte datos.
     pub response_timeout: Duration,
+    /// Lo mínimo que dura una conexión para renovarla sin contar un corte (`MIN_ROTATE`).
+    pub min_rotate: Duration,
     /// Otras claves, por orden, para cuando la cuota de la actual se agote.
     pub spares: Vec<Spare>,
 }
@@ -44,6 +46,7 @@ pub struct Session {
     tx: UnboundedSender<Cmd>,
     realtime: Arc<AtomicBool>,
     ready: Arc<AtomicBool>,
+    connections: Arc<AtomicU64>,
     task: tokio::task::AbortHandle,
 }
 
@@ -58,8 +61,8 @@ fn attempts_after(attempts: u32, was_ready: bool, lasted: Duration) -> u32 {
 }
 
 /// ¿Se abre otra conexión al momento, sin pausa ni gastar un reintento?
-fn rotates(was_ready: bool, lasted: Duration) -> bool {
-    was_ready && lasted >= MIN_ROTATE
+fn rotates(was_ready: bool, lasted: Duration, least: Duration) -> bool {
+    was_ready && lasted >= least
 }
 
 impl Session {
@@ -78,6 +81,7 @@ impl Session {
             em,
             realtime: Arc::new(AtomicBool::new(realtime)),
             ready: Arc::default(),
+            connections: Arc::default(),
             heard,
             history: Vec::new(),
             waiting: Waiting::default(),
@@ -89,6 +93,7 @@ impl Session {
             tx,
             realtime: state.realtime.clone(),
             ready: state.ready.clone(),
+            connections: state.connections.clone(),
             task: rt.spawn(state.run(rx)).abort_handle(),
         }
     }
@@ -108,12 +113,15 @@ impl Session {
     pub fn ready_handle(&self) -> Arc<AtomicBool> {
         self.ready.clone()
     }
+    /// Cuántas conexiones se han abierto: una nueva no ha visto nada de lo enviado a la anterior.
+    pub fn connections_handle(&self) -> Arc<AtomicU64> {
+        self.connections.clone()
+    }
     pub fn sender(&self) -> UnboundedSender<Cmd> {
         self.tx.clone()
     }
     /// Cierra ya: aunque esté conectando o esperando para reintentar.
     pub fn close(&self) {
-        let _ = self.tx.send(Cmd::Close); // si la tarea ya terminó, no hay nada que cerrar
         self.task.abort();
     }
 }
@@ -124,6 +132,7 @@ pub struct State {
     pub em: Emitter,
     pub realtime: Arc<AtomicBool>,
     pub ready: Arc<AtomicBool>,
+    pub connections: Arc<AtomicU64>,
     pub heard: SharedHeard,
     /// Preguntas y respuestas terminadas, para contárselas a la conexión siguiente.
     pub history: Vec<(String, String)>,
@@ -173,7 +182,7 @@ impl State {
                 self.em.status(Status::Closed);
                 return Next::End;
             }
-            Outcome::Rotate if rotates(was_ready, lasted) => {
+            Outcome::Rotate if rotates(was_ready, lasted, self.params.min_rotate) => {
                 self.reconnecting = true;
                 return Next::Connect;
             }
@@ -231,18 +240,13 @@ impl State {
         let Some(name) = self.keys.switch(&mut self.params, pause) else {
             return false;
         };
-        // Lo que se preguntó de viva voz y quedó sin respuesta se vuelve a preguntar.
+        // Lo que se preguntó de viva voz y quedó sin respuesta pasa a la conexión siguiente.
         let said = turns.pending_speech();
         // Un ruido suelto no es una pregunta: el mismo filtro que las respuestas automáticas.
         if self.waiting.request.is_none()
             && should_show(false, self.realtime.load(Ordering::Relaxed), &said)
         {
-            self.waiting.request = Some(Request {
-                id: next_id(),
-                label: said.clone(),
-                text: said,
-                frame: None,
-            });
+            self.waiting.carried = Some(said);
         }
         if let Ok(mut key) = self.key.lock() {
             key.clone_from(&self.params.api_key);
@@ -270,6 +274,7 @@ impl SessionParams {
             silence_ms: 1200,
             saving: false,
             response_timeout: super::RESPONSE_TIMEOUT,
+            min_rotate: MIN_ROTATE,
             spares: Vec::new(),
         }
     }
@@ -290,8 +295,8 @@ mod tests {
 
     #[test]
     fn only_a_long_lived_connection_rotates_for_free() {
-        assert!(rotates(true, Duration::from_secs(600)));
-        assert!(!rotates(true, Duration::from_secs(1)));
-        assert!(!rotates(false, Duration::from_secs(600)));
+        assert!(rotates(true, Duration::from_secs(600), MIN_ROTATE));
+        assert!(!rotates(true, Duration::from_secs(1), MIN_ROTATE));
+        assert!(!rotates(false, Duration::from_secs(600), MIN_ROTATE));
     }
 }

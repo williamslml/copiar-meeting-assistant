@@ -77,7 +77,6 @@ impl App {
             required,
         };
         self.meeting.heard = label.to_string();
-        self.meeting.status = Status::Sent;
         if ready {
             self.ask_live(request);
             true
@@ -88,8 +87,13 @@ impl App {
 
     /// Sesión en vivo: el fotograma (si hace falta) y la petición viajan juntos y en orden.
     fn ask_live(&mut self, request: Request) {
+        self.meeting.status = Status::Sent;
         if request.required {
-            self.meeting.pending = Some((request.id, Instant::now()));
+            self.meeting.pending = Some(super::session::Pending {
+                id: request.id,
+                since: Instant::now(),
+                live: true,
+            });
         }
         let Some(live) = &self.live else { return };
         let tx = live.session.sender();
@@ -138,7 +142,11 @@ impl App {
                 .put(next_id(), &request.label, msg.to_string());
             return false;
         }
-        self.meeting.pending = Some((request.id, Instant::now()));
+        self.meeting.pending = Some(super::session::Pending {
+            id: request.id,
+            since: Instant::now(),
+            live: false,
+        });
         let em = self.session_emitter();
         let mut keys = self.all_keys();
         // Se empieza por la clave con la que va la sesión: las anteriores ya se quedaron sin cuota.
@@ -178,8 +186,9 @@ impl App {
             // Si un modelo está saturado o sin cuota se prueba el siguiente, y después otra clave.
             match gemini::analyze(&google, &keys, &models, &analysis, &em).await {
                 Ok((response, model)) => {
-                    em.emit(Ev::ScreenAnalysis {
+                    em.emit(Ev::Analysis {
                         id: request.id,
+                        with_screen: analysis.jpeg_b64.is_some(),
                         prompt: request.label,
                         response,
                         model,
@@ -193,12 +202,10 @@ impl App {
     }
 
     /// Si la respuesta ya no va a llegar, el botón vuelve a estar disponible.
-    pub fn release_expired_analysis(&mut self) {
+    pub(super) fn release_expired_analysis(&mut self) {
         let keys = 1 + self.creds.extra.len() as u32;
         let expired = |started: Instant| analysis_expired(started.elapsed(), keys);
-        self.meeting
-            .pending
-            .take_if(|(_, started)| expired(*started));
+        self.meeting.pending.take_if(|p| expired(p.since));
     }
 }
 
@@ -230,14 +237,14 @@ fn with_transcript(prompt: &str, transcript: &str) -> String {
 
 /// Quién hace la petición.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Origin {
+enum Origin {
     Typed,
     Button,
     Screen,
 }
 
 /// La parte que escribió la persona: es lo único donde se buscan referencias a la pantalla.
-pub(super) fn typed_part(origin: Origin, prompt: &str) -> &str {
+fn typed_part(origin: Origin, prompt: &str) -> &str {
     // La instrucción fija de un botón nombra la pantalla: buscarla ahí la enviaría en cada clic.
     match origin {
         Origin::Typed => prompt,
@@ -246,7 +253,7 @@ pub(super) fn typed_part(origin: Origin, prompt: &str) -> &str {
 }
 
 /// Si la persona pidió la pantalla y no se pudo capturar, se le dice en vez de responder sin ella.
-pub(super) fn screen_reply<T>(required: bool, shot: Option<T>) -> Result<Option<T>, &'static str> {
+fn screen_reply<T>(required: bool, shot: Option<T>) -> Result<Option<T>, &'static str> {
     if required && shot.is_none() {
         return Err("Could not capture the screen. Unlock it and try again.");
     }
@@ -255,7 +262,7 @@ pub(super) fn screen_reply<T>(required: bool, shot: Option<T>) -> Result<Option<
 
 /// Las peticiones en vivo salen en el orden en que se pulsaron: la que espera una captura no puede
 /// llegar después de la siguiente, o se respondería al clic anterior.
-pub(super) fn spawn_in_order(
+fn spawn_in_order(
     rt: &tokio::runtime::Handle,
     last: &mut Option<tokio::task::JoinHandle<()>>,
     job: impl std::future::Future<Output = ()> + Send + 'static,
@@ -272,12 +279,12 @@ pub(super) fn spawn_in_order(
 
 /// El aviso de "analizando" solo se apaga solo si la respuesta ya no puede llegar.
 /// Cada clave puede gastar el plazo entero.
-pub(super) fn analysis_expired(elapsed: Duration, keys: u32) -> bool {
+fn analysis_expired(elapsed: Duration, keys: u32) -> bool {
     elapsed > gemini::ANALYSIS_LIMIT * keys
 }
 
 /// Envía lo escrito. La caja solo se vacía si de verdad se envió: si no, se perdería.
-pub(super) fn submit_typed(input: &mut String, ask: impl FnOnce(String, String) -> bool) {
+fn submit_typed(input: &mut String, ask: impl FnOnce(String, String) -> bool) {
     let text = input.trim().to_string();
     if text.is_empty() {
         return;
@@ -288,8 +295,8 @@ pub(super) fn submit_typed(input: &mut String, ask: impl FnOnce(String, String) 
     }
 }
 
-/// Sin conexión en vivo, cada clic sería otra petición HTTP: mientras una sigue, no se repite.
-pub(super) fn blocks_repeat(live_ready: bool, busy: bool) -> bool {
+/// Sin conexión en vivo, cada clic sería otra petición HTTP: hasta que la anterior empieza a responder, no se repite.
+fn blocks_repeat(live_ready: bool, busy: bool) -> bool {
     !live_ready && busy
 }
 

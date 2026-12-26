@@ -3,9 +3,6 @@ use super::window::*;
 use crate::{app::*, attachments, i18n::Lang, profiles, settings, status::Status};
 use eframe::egui::{Shape, Vec2};
 
-/// Tamaño mínimo durante la sesión.
-const SESSION: Vec2 = Vec2::new(420.0, 340.0);
-
 /// Nombre, tamaño de la ventana, cómo se llega y un texto que debe verse.
 type Screen = (&'static str, Vec2, fn(&mut App), &'static str);
 
@@ -40,25 +37,25 @@ fn home_screens() -> Vec<Screen> {
     vec![
         (
             "bienvenida",
-            SMALLEST,
+            MIN_SIZE,
             |a| a.config.onboarded = false,
             "Comenzar",
         ),
         (
             "inicio-sin-clave",
-            SMALLEST,
+            MIN_SIZE,
             |_| {},
             "Conecta tu clave de Gemini",
         ),
         (
             "inicio-verificando",
-            SMALLEST,
+            MIN_SIZE,
             |a| a.test = TestState::Testing,
             "Verificando conexión...",
         ),
         (
             "inicio-error",
-            SMALLEST,
+            MIN_SIZE,
             |a| a.test = TestState::Err("x".into()),
             "No se pudo conectar",
         ),
@@ -90,7 +87,7 @@ fn connection_screens() -> Vec<Screen> {
     vec![
         (
             "conexion",
-            SMALLEST,
+            MIN_SIZE,
             |a| a.view = View::Connection,
             "Cómo conectar",
         ),
@@ -119,19 +116,19 @@ fn history_screens() -> Vec<Screen> {
     vec![
         (
             "historial-vacio",
-            SMALLEST,
+            MIN_SIZE,
             |a| a.view = View::History,
             "Historial",
         ),
         (
             "historial",
-            SMALLEST,
+            MIN_SIZE,
             history,
             "3 mensajes · 1 de pantalla · Entrevista",
         ),
         (
             "historial-borrar",
-            SMALLEST,
+            MIN_SIZE,
             |a| {
                 history(a);
                 a.history.confirm_row = Some("1".into());
@@ -194,7 +191,7 @@ fn profile_screens() -> Vec<Screen> {
                     name: "Nuevo".into(),
                     instructions: "Hola".into(),
                 });
-                a.profile.error = Some("Write the instructions.");
+                a.profile.error = Some("Write a name and the instructions.");
             },
             "Guardar",
         ),
@@ -211,7 +208,7 @@ fn settings_screens() -> Vec<Screen> {
         ),
         (
             "ajustes-minima",
-            SMALLEST,
+            MIN_SIZE,
             |a| a.view = View::Settings,
             "Captura",
         ),
@@ -248,7 +245,7 @@ fn session_screens() -> Vec<Screen> {
         ("sesion-ancha", Vec2::new(1000.0, 640.0), live, "Capturar"),
         (
             "sesion-minima",
-            SESSION,
+            LIVE_MIN_SIZE,
             |a| {
                 live(a);
                 a.meeting.answers = Answers::default();
