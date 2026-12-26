@@ -50,6 +50,9 @@ jobs:
           ref: ${{ needs.release-please.outputs.tag }}
 
       - name: Compilar
+        env:
+          # Sin esto, el ejecutable pide el paquete de Visual C++ y no abre en un Windows recién instalado.
+          RUSTFLAGS: -C target-feature=+crt-static
         run: |
           cargo build --release --locked
 
