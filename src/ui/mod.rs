@@ -8,16 +8,13 @@ mod text;
 
 pub use self::{buttons::*, choices::*, icons::*, layout::*, style::*, text::*};
 
-use crate::theme::Palette;
 pub use crate::theme::{CARD_RADIUS, CONTROL_RADIUS};
-use eframe::egui::{
-    self, Align2, Color32, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
-};
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::{paint, screen};
+    use crate::theme::Palette;
+    use eframe::egui::{self, Color32, Rect, Vec2};
 
     fn tab_key() -> egui::Event {
         egui::Event::Key {

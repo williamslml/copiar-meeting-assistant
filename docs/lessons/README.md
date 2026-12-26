@@ -15,6 +15,8 @@ Algo no obvio que costó tiempo y puede repetirse. Un archivo por lección, `tit
 | Lección | Aplica | Apariciones |
 |---|---|---|
 | [Cada worktree necesita su propio directorio de compilación](worktrees-con-target-separado.md) | Al probar varios worktrees | 1 |
+| [Importar con comodín en los dos sentidos cuelga la revisión de arquitectura](comodines-en-los-dos-sentidos.md) | Al dividir un módulo en archivos | 1 |
+| [Una variable de entorno propia puede ser una orden para la herramienta](variables-que-lee-una-herramienta.md) | Al nombrar variables en la CI o en scripts | 1 |
 
 ## Adoptadas
 

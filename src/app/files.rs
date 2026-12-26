@@ -131,7 +131,8 @@ mod tests {
 
     #[test]
     fn attachment_errors_come_in_the_interface_language() {
-        let missing = std::env::temp_dir().join("copiar-no-existe.txt");
+        let dir = crate::testing::TempDir::new();
+        let missing = dir.join("copiar-no-existe.txt");
         let (found, errors) = read_attachments(&[missing], Lang::Es);
         assert!(found.is_empty());
         assert_eq!(errors, "copiar-no-existe.txt: El archivo ya no existe.");

@@ -1,6 +1,8 @@
 //! Textos: los tamaños que se repiten y los que se pintan a mano.
-use super::*;
+use super::style::semibold;
+use crate::theme::Palette;
 use eframe::egui::Pos2;
+use eframe::egui::{self, Align2, Color32, FontId, Rect, RichText, Stroke, StrokeKind, Vec2};
 
 pub fn say(
     ui: &mut egui::Ui,

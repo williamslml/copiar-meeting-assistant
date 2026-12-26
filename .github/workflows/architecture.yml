@@ -34,14 +34,9 @@ jobs:
             base.exclude = [...base.exclude, "**/.agents/**", "**/.claude/**"];
             fs.writeFileSync(process.env.RUNNER_TEMP + "/archify.json", JSON.stringify(base));
           '
-          check() {
-            node "$ARCHIFY/bin/archify.mjs" code-analysis check . \
-              --language rust \
-              --config "$RUNNER_TEMP/archify.json" \
-              --out "$RUNNER_TEMP/archify" \
-              --fail-on error \
-              --json
-          }
-          # Archify da 2 minutos a compilar su analizador; en una máquina lenta no llega.
-          # El segundo intento aprovecha lo ya compilado. Un fallo de arquitectura falla las dos veces.
-          check || check
+          node "$ARCHIFY/bin/archify.mjs" code-analysis check . \
+            --language rust \
+            --config "$RUNNER_TEMP/archify.json" \
+            --out "$RUNNER_TEMP/archify" \
+            --fail-on error \
+            --json

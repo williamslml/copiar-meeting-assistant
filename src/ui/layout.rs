@@ -1,5 +1,7 @@
 //! Cómo se coloca el contenido: tarjetas, filas, separadores y desplazamiento.
-use super::*;
+use super::{style::semibold, text::hint};
+use crate::theme::{Palette, CARD_RADIUS};
+use eframe::egui::{self, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 
 /// Ancho común de los desplegables y los interruptores de las filas de configuración.
 pub const CONTROL_W: f32 = 150.0;

@@ -1,6 +1,10 @@
 //! Botones.
-use super::*;
+use super::{icons::icon_font, layout::focus_ring, style::semibold, text::text_width};
+use crate::theme::{Palette, CONTROL_RADIUS};
 use crate::{i18n::Lang, theme::mix};
+use eframe::egui::{
+    self, Align2, Color32, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
+};
 
 /// Cuánto se oscurece el color de acento al pasar el cursor.
 const HOVER_SHADE: f32 = 0.12;

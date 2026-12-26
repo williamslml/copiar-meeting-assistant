@@ -1,6 +1,15 @@
 //! Controles para elegir: interruptor, segmentos y desplegables.
-use super::*;
+use super::{
+    icons::{icon_font, ICON_CHEVRON},
+    layout::{focus_ring, CONTROL_W},
+    style::semibold,
+    text::{one_line, text_width},
+};
 use crate::theme::mix;
+use crate::theme::{Palette, CONTROL_RADIUS};
+use eframe::egui::{
+    self, Align2, Color32, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
+};
 
 /// Interruptor tipo iOS con animación.
 pub fn toggle(ui: &mut egui::Ui, p: &Palette, on: &mut bool) -> egui::Response {
