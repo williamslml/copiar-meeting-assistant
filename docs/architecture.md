@@ -44,6 +44,7 @@ flowchart LR
   m_tray["tray"]
   m_turns["turns"]
   m_ui["ui"]
+  m_updates["updates"]
   m_views["views"]
   m_vision["vision"]
   m_main --> m_app
@@ -84,6 +85,7 @@ flowchart LR
   m_app --> m_system
   m_app --> m_theme
   m_app --> m_ui
+  m_app --> m_updates
   m_app --> m_vision
   m_appicon --> m_brand
   m_appicon --> m_i18n
@@ -154,6 +156,7 @@ flowchart LR
   m_store --> m_testing
   m_system --> m_appicon
   m_system --> m_audio
+  m_system --> m_dev
   m_system --> m_events
   m_system --> m_gemini
   m_system --> m_i18n
@@ -162,6 +165,7 @@ flowchart LR
   m_system --> m_screen
   m_system --> m_shortcuts
   m_system --> m_tray
+  m_system --> m_updates
   m_tests --> m_app
   m_tests --> m_attachments
   m_tests --> m_dev
@@ -180,6 +184,7 @@ flowchart LR
   m_turns --> m_events
   m_ui --> m_i18n
   m_ui --> m_theme
+  m_updates --> m_brand
   m_views --> m_app
   m_views --> m_appicon
   m_views --> m_attachments
@@ -237,7 +242,8 @@ flowchart LR
 | `settings` | Ajustes, claves y estado de la app |
 | `history` | Historial de sesiones |
 | `history_text` | El historial en palabras: fechas, resumen, búsqueda y texto para copiar |
-| `system` | Bandeja, atajos globales, audio, pantalla y servicio de Google que usa la app |
+| `system` | Bandeja, atajos globales, audio, pantalla, navegador y servicios de Google y GitHub que usa la app |
+| `updates` | Última versión publicada en GitHub y si es más nueva |
 | `tests` | Pruebas de los flujos y las pantallas completas |
 | `testing` | Carpetas, datos y servidores simulados para las pruebas |
 | `secure` | Escritura segura y cifrado |

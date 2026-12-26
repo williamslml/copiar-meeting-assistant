@@ -62,6 +62,8 @@ La clave, tu contexto, los perfiles, los adjuntos y el historial se guardan **ci
 
 El audio y las capturas se envían a Google (Gemini) únicamente mientras hay una sesión activa; en modo *Nunca* no se envía ninguna captura salvo que pulses *Capturar*.
 
+Al abrirse, la app pregunta a GitHub si hay una versión más nueva, sin enviar ningún dato tuyo; se puede desactivar. Ver [aviso de versión nueva](../aviso-de-version/spec.md).
+
 "Borrar todos los datos" en Configuración borra todo lo que hay en esa carpeta y deja solo los ajustes de fábrica.
 
 ## Nombre

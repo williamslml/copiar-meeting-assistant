@@ -11,6 +11,7 @@ mod inbox;
 mod own_profiles;
 mod saving;
 mod session;
+mod updates;
 mod window;
 
 #[cfg(test)]
@@ -235,6 +236,8 @@ pub struct App {
     pub window: WindowState,
     pub win_right: f32,
     pub toast: Option<(String, Instant)>,
+    /// La versión publicada, si es más nueva que esta.
+    newer: Option<String>,
     pub home: HomeScreen,
     pub keys: KeysScreen,
     pub files: FilesCard,
@@ -307,6 +310,7 @@ impl App {
             window: WindowState::new(),
             win_right: 0.0,
             toast: None,
+            newer: None,
             home: HomeScreen {
                 step: 0,
                 step_height: 423.0,
@@ -326,6 +330,7 @@ impl App {
         app.register_hotkeys();
         app.connect_saved_key();
         app.apply_dev_options(ctx);
+        app.check_updates();
         Ok(app)
     }
 
@@ -344,6 +349,13 @@ impl App {
 
     pub fn show_toast(&mut self, msg: &str) {
         self.toast = Some((msg.to_string(), Instant::now()));
+    }
+
+    /// Abre una página en el navegador; si no se puede, al menos se ve la dirección.
+    pub fn open_page(&mut self, url: &str) {
+        if !(self.system.browse)(url) {
+            self.show_toast(url);
+        }
     }
 
     /// Lo que no espera a que se pinte: eventos, guardados pendientes y cierre.

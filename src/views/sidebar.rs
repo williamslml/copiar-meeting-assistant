@@ -7,11 +7,12 @@ use crate::{
     app::{App, TestState, View},
     appicon,
     logo::Part,
-    theme::mix,
+    theme::{mix, CONTROL_RADIUS},
     ui::*,
 };
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2, ViewportCommand,
+    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
+    ViewportCommand,
 };
 
 const NAV: [(View, &str, &str); 6] = [
@@ -51,6 +52,7 @@ impl App {
             }
             y += 44.0;
         }
+        self.new_version_notice(ui, sidebar);
         self.connection_light(ui, Pos2::new(sidebar.min.x + 28.0, sidebar.max.y - 40.0));
     }
 
@@ -115,6 +117,42 @@ impl App {
         if view == View::History {
             self.open_history();
         }
+    }
+
+    /// Aviso de versión nueva, sobre el estado de la conexión: cabe también en la ventana mínima.
+    fn new_version_notice(&mut self, ui: &mut egui::Ui, sidebar: Rect) {
+        let (pal, lang) = (self.pal, self.lang);
+        let Some(version) = self.new_version().map(str::to_string) else {
+            return;
+        };
+        let rect = Rect::from_min_size(
+            Pos2::new(sidebar.min.x + 12.0, sidebar.max.y - 130.0),
+            Vec2::new(SIDEBAR_W - 24.0, 70.0),
+        );
+        ui.painter().rect(
+            rect,
+            CONTROL_RADIUS,
+            pal.bg,
+            Stroke::new(1.0, pal.border),
+            StrokeKind::Inside,
+        );
+        let inside = egui::UiBuilder::new().max_rect(rect.shrink(8.0));
+        ui.scope_builder(inside, |ui| {
+            let title = lang.tr("Version {v} available").replace("{v}", &version);
+            say(ui, title, 12.5, pal.text);
+            ui.horizontal(|ui| {
+                // Con el relleno habitual de los botones, el segundo se saldría del recuadro.
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().button_padding = Vec2::new(6.0, 4.0);
+                let size = Vec2::new(78.0, 26.0);
+                if segment(ui, &pal, lang.tr("Download"), true, size).clicked() {
+                    self.open_new_version(&version);
+                }
+                if segment(ui, &pal, lang.tr("Dismiss"), false, size).clicked() {
+                    self.dismiss_version(version);
+                }
+            });
+        });
     }
 
     /// Estado de la conexión (siempre visible).

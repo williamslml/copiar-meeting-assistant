@@ -29,10 +29,14 @@ impl Window {
 
     /// `prepare` deja en disco los datos con los que se abre la app.
     pub fn open_with(google: gemini::Endpoint, prepare: impl FnOnce(&AppData)) -> Self {
+        Self::open_on(System::fake(google), prepare)
+    }
+
+    pub fn open_on(system: System, prepare: impl FnOnce(&AppData)) -> Self {
         let data = app_data();
         prepare(&data);
         let ctx = egui::Context::default();
-        let app = App::new(&ctx, |_, _, _, _| System::fake(google)).unwrap();
+        let app = App::new(&ctx, |_, _, _, _| system).unwrap();
         let mut window = Self {
             app,
             ctx,
@@ -108,7 +112,10 @@ impl Window {
         let Some((_, rect)) = texts.iter().rfind(|(t, _)| t == text) else {
             panic!("no se ve «{text}» en {:?}", names(&texts));
         };
-        let pos = rect.center();
+        self.click_at(rect.center());
+    }
+
+    pub fn click_at(&mut self, pos: Pos2) {
         let button = |pressed| Event::PointerButton {
             pos,
             button: PointerButton::Primary,

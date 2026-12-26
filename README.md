@@ -50,6 +50,8 @@ Si Windows o tu organización lo bloquean sin darte esa opción, no desactives l
 
 ### Actualizar
 
+La app avisa en el menú lateral cuando hay una versión más reciente.
+
 1. Cierra copIAr: Windows no deja reemplazarlo mientras está abierto.
 2. Descarga `copiar-rs.exe` de la [última versión](https://github.com/williamslml/copiar-meeting-assistant/releases/latest) y reemplaza el anterior.
 
@@ -75,6 +77,7 @@ No hay cuentas, servidor propio ni telemetría. Usa la app respetando las normas
 |---|---|
 | Clave, contexto, perfiles, adjuntos e historial | `%APPDATA%\copiar-config`, cifrados con tu cuenta de Windows. |
 | Audio y capturas | Se envían a Google solo durante una sesión activa. |
+| Consulta de la última versión | Al abrirse, la app pregunta a GitHub sin enviar datos tuyos. Se desactiva en **Configuración**. |
 
 El cifrado no protege de un programa que se ejecute con tu usuario. Los detalles están en [security.md](docs/guidelines/security.md).
 

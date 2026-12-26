@@ -88,6 +88,7 @@ impl App {
         self.home.step = 0;
         self.text_input.clear();
         self.settings_msg.clear();
+        self.newer = None;
         self.confirm_delete_all = false;
         self.window.icons_dirty = true;
         self.register_hotkeys();

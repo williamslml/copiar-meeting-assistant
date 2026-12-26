@@ -2,4 +2,5 @@
 mod flows;
 mod history_search;
 mod screens;
+mod updates;
 mod window;
