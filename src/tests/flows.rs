@@ -216,3 +216,22 @@ fn a_saved_session_is_found_opened_and_deleted() {
     w.click("Borrar");
     assert!(w.app.history.list.is_empty() && w.saved_sessions().is_empty());
 }
+
+#[test]
+fn a_typed_key_is_saved_after_a_pause_or_when_closing() {
+    let mut w = Window::ready(nowhere());
+    let saved = || settings::load_credentials().api_key;
+    w.app.models = vec!["modelo".into()];
+    let ctx = w.ctx.clone();
+    w.app.creds.api_key = "k-nueva".into();
+    w.app.main_key_typed(&ctx);
+    assert!(w.app.models.is_empty() && w.app.test == TestState::Idle);
+    assert_eq!(saved(), "", "aún se está escribiendo");
+    w.wait("el guardado", |a| a.creds_dirty.is_none());
+    assert_eq!(saved(), "k-nueva");
+
+    w.app.creds.api_key = "k-otra".into();
+    w.app.main_key_typed(&ctx);
+    w.close();
+    assert_eq!(saved(), "k-otra");
+}

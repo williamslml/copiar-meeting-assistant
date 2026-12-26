@@ -109,8 +109,8 @@ impl App {
         }
     }
 
-    pub fn main_key_typed(&mut self) {
-        settings::save_credentials(&self.creds);
+    pub fn main_key_typed(&mut self, ctx: &egui::Context) {
+        self.creds_typed(ctx);
         self.forget_evaluation(); // las pruebas en curso usan la clave anterior
         self.test = TestState::Idle;
         self.models.clear();

@@ -88,7 +88,7 @@ impl App {
                 );
             }
             if edit.changed() {
-                self.main_key_typed();
+                self.main_key_typed(ui.ctx());
             }
             let (icon, tip) = if self.keys.show {
                 (ICON_HIDE, lang.tr("Hide key"))

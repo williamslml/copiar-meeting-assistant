@@ -48,11 +48,27 @@ impl Window {
     }
 
     pub fn frame(&mut self, events: Vec<Event>) -> FullOutput {
+        self.run(events, Default::default())
+    }
+
+    /// La persona cierra la ventana.
+    pub fn close(&mut self) {
+        let window = egui::ViewportInfo {
+            events: vec![egui::ViewportEvent::Close],
+            ..Default::default()
+        };
+        self.run(Vec::new(), window);
+        // La app atiende el cierre con lo que llegó en el fotograma anterior.
+        self.app.tick(&self.ctx);
+    }
+
+    fn run(&mut self, events: Vec<Event>, window: egui::ViewportInfo) -> FullOutput {
         self.frames += 1;
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(f64::from(self.frames) * 0.2), // las animaciones ya terminaron
             events,
+            viewports: std::iter::once((egui::ViewportId::ROOT, window)).collect(),
             ..Default::default()
         };
         let app = &mut self.app;
