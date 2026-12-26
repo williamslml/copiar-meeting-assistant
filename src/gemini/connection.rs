@@ -418,26 +418,26 @@ impl Connection<'_> {
             }
             self.state.em.status(Status::Listening);
         }
-        self.remember_consumed(&before);
+        self.state
+            .remember_consumed(&before, &self.turns.pending_speech());
         self.state.deliver(out);
         unanswered
-    }
-
-    /// A la memoria pasa solo lo que consumió el turno que se cierra; el resto es la pregunta siguiente.
-    fn remember_consumed(&self, before: &str) {
-        let after = self.turns.pending_speech();
-        if after == before {
-            return;
-        }
-        if let Ok(mut h) = self.state.heard.lock() {
-            h.set_current(before.strip_suffix(after.as_str()).unwrap_or(before));
-            h.finish_turn();
-            h.set_current(&after);
-        }
     }
 }
 
 impl State {
+    /// A la memoria pasa solo lo que consumió el turno que se cierra; el resto es la pregunta siguiente.
+    pub fn remember_consumed(&self, before: &str, after: &str) {
+        if after == before {
+            return;
+        }
+        if let Ok(mut h) = self.heard.lock() {
+            h.set_current(before.strip_suffix(after).unwrap_or(before));
+            h.finish_turn();
+            h.set_current(after);
+        }
+    }
+
     /// Entrega lo que salió de los turnos y recuerda las respuestas terminadas para poder reconectar.
     pub fn deliver(&mut self, out: Vec<Out>) {
         for item in out {
@@ -451,6 +451,10 @@ impl State {
                     request,
                     said,
                 } => {
+                    if let Ok(mut h) = self.heard.lock() {
+                        h.answered(&said);
+                    }
+                    let heard = !said.is_empty();
                     self.history.push(Exchange {
                         request,
                         said,
@@ -462,6 +466,7 @@ impl State {
                         id,
                         transcription: question,
                         response: answer,
+                        heard,
                     });
                 }
             }

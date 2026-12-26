@@ -10,7 +10,6 @@ Un copiloto de IA para Windows que sigue la conversación en tiempo real y ayuda
 
 <!-- En qué se trabaja ahora, con el enlace a su issue y, si la tiene, a su especificación en docs/specs/. -->
 - **Micrófono opcional:** apagado por defecto, para que la IA sepa también qué dijiste tú. Cambia la promesa de no abrir el micrófono: actualiza la guía de uso y `guidelines/security.md`. Issue: [#15](https://github.com/williamslml/copiar-meeting-assistant/issues/15).
-- **Cierre de sesión:** al terminar, resumen, decisiones, tareas y borrador de seguimiento, en una pestaña nueva del historial y con título para la sesión. Issue: [#20](https://github.com/williamslml/copiar-meeting-assistant/issues/20).
 - **Modo práctica:** la IA hace de entrevistador o de cliente antes de la reunión real. Issue: [#21](https://github.com/williamslml/copiar-meeting-assistant/issues/21).
 
 ## Next

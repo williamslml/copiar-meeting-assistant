@@ -58,7 +58,10 @@ impl App {
     ) {
         let pal = self.pal;
         setting_row(ui, &pal, title, desc, |ui| {
-            if toggle(ui, &pal, field(&mut self.prefs)).changed() {
+            let on = field(&mut self.prefs);
+            let resp = toggle(ui, &pal, on);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, *on, title));
+            if resp.changed() {
                 self.save_prefs();
             }
         });

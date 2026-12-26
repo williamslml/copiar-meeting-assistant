@@ -23,6 +23,7 @@
 ## Qué resuelve
 
 - **Elegir el modelo:** al probar tu conexión, la app prueba en vivo los modelos de Gemini que admite tu clave, con audio hablado e imagen, y recomienda el que oye, acierta más y responde antes. La prueba consume parte de tu cuota.
+- **Recordar en qué quedó la reunión:** al terminar, la app guarda un título, un resumen, las decisiones, las tareas y un borrador de mensaje de seguimiento. Gasta una petición de tu cuota y se puede desactivar.
 - **Quedarte sin cuota en plena reunión:** cuando una clave agota su cuota, la sesión sigue con la siguiente que hayas guardado, hasta 5. Conserva los últimos turnos y lo oído hace poco, no la reunión entera.
 
 Las condiciones de Google piden no eludir sus límites: sumar cuentas puede considerarse eso y Google podría suspenderlas. Lee [Usar varias cuentas](docs/user-guide.md#usar-varias-cuentas) antes de agregar otra clave.
@@ -76,8 +77,10 @@ No hay cuentas, servidor propio ni telemetría. Usa la app respetando las normas
 | Dato | Lugar |
 |---|---|
 | Clave, contexto, perfiles, adjuntos e historial | `%APPDATA%\copiar-config`, cifrados con tu cuenta de Windows. |
+| Todo lo que se oye en cada sesión, con respuesta o sin ella | En el historial, como texto cifrado, también con el resumen y las respuestas automáticas desactivados. |
 | Sesiones que guardas en un archivo | En la carpeta que elijas, **sin cifrar**. "Borrar todos los datos" no las borra. |
 | Audio y capturas | Se envían a Google solo durante una sesión activa. |
+| Texto de lo que se oyó y de lo que escribiste o pediste | Se envía a Google al terminar la sesión, para resumirla, sin las respuestas de la IA. Se desactiva en **Configuración**. |
 | Consulta de la última versión | Al abrirse, la app pregunta a GitHub sin enviar datos tuyos. Se desactiva en **Configuración**. |
 
 El cifrado no protege de un programa que se ejecute con tu usuario. Los detalles están en [security.md](docs/guidelines/security.md).

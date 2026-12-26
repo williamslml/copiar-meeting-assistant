@@ -163,6 +163,59 @@ fn history_screens() -> Vec<Screen> {
             "Conversación (3)",
         ),
         (
+            "detalle-resumen",
+            Vec2::new(1000.0, 640.0),
+            |a| {
+                history(a);
+                a.history.selected = Some(1);
+                a.history.tab = HistoryTab::Summary;
+            },
+            "No se tomaron decisiones.",
+        ),
+        (
+            "detalle-resumen-minima",
+            MIN_SIZE,
+            |a| {
+                history(a);
+                a.history.selected = Some(1);
+                a.history.tab = HistoryTab::Summary;
+            },
+            "Experiencia con proyectos",
+        ),
+        (
+            "detalle-sin-resumen",
+            MIN_SIZE,
+            |a| {
+                history(a);
+                a.history.selected = Some(0);
+                a.history.tab = HistoryTab::Summary;
+                a.prefs.session_summary = false;
+            },
+            "Crear resumen",
+        ),
+        (
+            "detalle-resumen-fallo",
+            MIN_SIZE,
+            |a| {
+                history(a);
+                a.history.selected = Some(0);
+                a.history.tab = HistoryTab::Summary;
+                let why = "Quota exhausted. Try again later or choose another model.";
+                a.summaries.insert("1".into(), Summarizing::Failed(why));
+            },
+            "Volver a intentar",
+        ),
+        (
+            "detalle-resumen-nada",
+            MIN_SIZE,
+            |a| {
+                history(a);
+                a.history.selected = Some(2);
+                a.history.tab = HistoryTab::Summary;
+            },
+            "no se oyó nada",
+        ),
+        (
             "detalle-pantalla",
             Vec2::new(1000.0, 640.0),
             |a| {

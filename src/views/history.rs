@@ -1,6 +1,6 @@
 //! Historial: la lista de sesiones, con su búsqueda.
 use crate::{
-    app::{App, HistoryScreen},
+    app::{App, HistoryScreen, HistoryTab},
     history_text,
     ui::*,
 };
@@ -96,7 +96,10 @@ impl App {
             RowAction::Open => {
                 self.history.selected = Some(i);
                 self.history.confirm_item = None;
-                self.history.tab = Default::default();
+                self.history.tab = match session.summary {
+                    Some(_) => HistoryTab::Summary,
+                    None => HistoryTab::Talk,
+                };
             }
             RowAction::Copy => {
                 ctx.copy_text(history_text::markdown(session, &self.profiles, self.lang));
@@ -139,25 +142,23 @@ impl App {
         );
         let edge = Stroke::new(1.0, pal.border);
         painter.rect_stroke(rect, CARD_RADIUS, edge, StrokeKind::Inside);
-        let left = rect.min.x + 18.0;
-        painter.text(
-            Pos2::new(left, rect.min.y + 21.0),
-            Align2::LEFT_CENTER,
-            history_text::date(session.created_at, self.lang),
-            semibold(14.0),
-            pal.text,
-        );
-        // Con un perfil de nombre largo, se recorta antes de llegar a los botones de la fila.
+        let date = history_text::date(session.created_at, self.lang);
+        let preview = history_text::preview(session, &self.profiles, self.lang);
+        let (first, second) = match session.title() {
+            Some(title) => (title.to_string(), format!("{date} · {preview}")),
+            None => (date, preview),
+        };
+        // Un título o un perfil de nombre largo se recorta antes de llegar a los botones de la fila.
         let buttons_w = if confirming { 204.0 } else { 146.0 };
-        let preview = one_line(
-            ui,
-            &history_text::preview(session, &self.profiles, self.lang),
-            FontId::proportional(12.5),
-            pal.secondary,
-            rect.width() - 18.0 - buttons_w,
-        );
-        let at = Pos2::new(left, rect.min.y + 41.0 - preview.size().y / 2.0);
-        ui.painter().galley(at, preview, pal.secondary);
+        let small = FontId::proportional(12.5);
+        for (text, font, color, middle) in [
+            (first, semibold(14.0), pal.text, 21.0),
+            (second, small, pal.secondary, 41.0),
+        ] {
+            let line = one_line(ui, &text, font, color, rect.width() - 18.0 - buttons_w);
+            let at = Pos2::new(rect.min.x + 18.0, rect.min.y + middle - line.size().y / 2.0);
+            ui.painter().galley(at, line, color);
+        }
         let action = if confirming {
             self.row_confirmation(ui, rect, refocus)
                 .map(RowAction::Answer)

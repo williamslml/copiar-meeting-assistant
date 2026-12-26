@@ -181,6 +181,25 @@ impl Lang {
             "Session details" => "Detalle de la sesión",
             "Session" => "Sesión",
             "Empty session" => "Sesión vacía",
+            "Summary" => "Resumen",
+            "Decisions" => "Decisiones",
+            "Tasks" => "Tareas",
+            "Follow-up draft" => "Borrador de seguimiento",
+            "Copy draft" => "Copiar borrador",
+            "No decisions were made." => "No se tomaron decisiones.",
+            "No tasks came up." => "No surgieron tareas.",
+            "The session was so long that part of the middle was left out of the summary." => "La sesión fue tan larga que el resumen no incluye una parte de en medio.",
+            "Summarizing..." => "Resumiendo...",
+            "You can leave this screen: it is saved when it is ready." => "Puedes salir de esta pantalla: se guarda cuando esté listo.",
+            "This session has no summary." => "Esta sesión no tiene resumen.",
+            "Nothing was heard in this session: there is nothing to summarize." => "En esta sesión no se oyó nada: no hay qué resumir.",
+            "What was heard and what you asked is sent to Google. It uses one request of your quota." => "Se envía a Google lo que se oyó y lo que pediste. Gasta una petición de tu cuota.",
+            "Automatic summaries are off. You can turn them on in Settings." => "Los resúmenes automáticos están desactivados. Puedes activarlos en Configuración.",
+            "Could not summarize the session" => "No se pudo resumir la sesión",
+            "Create summary" => "Crear resumen",
+            "Try again" => "Volver a intentar",
+            "Summary when a session ends" => "Resumen al terminar la sesión",
+            "Title, decisions, tasks and a follow-up draft, in History. Sends what was heard and what you asked to Google and uses one request of your quota." => "Título, decisiones, tareas y un borrador de seguimiento, en Historial. Envía a Google lo que se oyó y lo que pediste, y gasta una petición de tu cuota.",
             "No conversation data." => "No hay datos de conversación.",
             "No screen analysis data." => "No hay análisis de pantalla.",
             "Context" => "Contexto",
@@ -424,7 +443,13 @@ mod tests {
         names.extend(crate::prompts::QUICK_ACTIONS.iter().map(|a| a.label));
         names.extend(crate::theme::THEMES.iter().map(|(_, n)| *n));
         names.extend(crate::shortcuts::ALL.iter().map(|s| s.label));
+        let summary = crate::history::Summary::default();
+        for (title, none, _) in crate::history_text::lists(&summary) {
+            names.extend([title, none]);
+        }
         names.extend([
+            crate::history_text::PARTIAL,
+            crate::history_text::FOLLOW_UP,
             "Get started",
             "Connection",
             "History",

@@ -1,11 +1,14 @@
 //! Empezar y terminar una sesión, y lo que de ella queda en el historial.
-use super::{connection::spares, *};
+use super::{connection::spares, summary::Ended, *};
 use crate::{
     events::next_id,
     gemini::{self, SessionParams},
-    prompts, vision,
+    prompts, summary, vision,
 };
 use std::sync::atomic::Ordering;
+
+/// Cada cuánto se guarda, como mucho, lo oído sin respuesta.
+const HEARD_PAUSE: Duration = Duration::from_secs(10);
 
 impl App {
     pub fn start_session(&mut self) {
@@ -25,10 +28,10 @@ impl App {
         let em = self.session_emitter();
         self.meeting = Meeting {
             status: Status::Connecting,
-            record: Some(history::Session::new(
-                &self.prefs.selected_profile,
-                &self.prefs.custom_prompt,
-            )),
+            record: Some(history::Session {
+                language: self.answer_language().into(),
+                ..history::Session::new(&self.prefs.selected_profile, &self.prefs.custom_prompt)
+            }),
             ..Default::default()
         };
         let session = Session::start(
@@ -136,32 +139,58 @@ impl App {
         self.meeting.answers.last();
     }
 
+    /// Termina la sesión y, si se oyó algo, pide su resumen por detrás.
     pub fn end_session(&mut self) {
+        let ended = self.close_session();
+        if let Some(ended) = ended.filter(|_| self.prefs.session_summary) {
+            self.ask_summary(ended);
+        }
+    }
+
+    /// Termina la sesión sin pedir nada más: al salir de la app, la petición gastaría cuota en balde.
+    pub(super) fn close_session(&mut self) -> Option<Ended> {
         self.session_no.fetch_add(1, Ordering::SeqCst);
         self.click_through = false;
         let unsaved = self.meeting.unsaved_answers();
-        if !unsaved.is_empty() {
-            self.record(|s| unsaved.iter().for_each(|(q, a)| s.add_turn(q, a)));
-        }
+        let log = self.meeting.heard_log.clone();
+        self.record(|s| close_heard(&log, &unsaved, s));
+        let session = self.meeting.whole_record();
+        let session = session.filter(summary::has_content);
         // Quien sale, borra o abre el historial después cuenta con que ya está todo en su archivo.
         if let Some(saving) = self.meeting.saving.take() {
             let _ = saving.join();
         }
         self.meeting = Meeting::default();
-        if let Some(live) = self.live.take() {
+        let live = self.live.take();
+        let key = live.as_ref().map(|live| live.session.active_key());
+        if let Some(live) = live {
             live.capture.stop();
             live.session.close();
         }
         self.view = View::Home;
         self.register_hotkeys();
+        session.map(|session| Ended { session, key })
     }
 
     /// Anota algo en la sesión en curso y la guarda por detrás: una larga detendría la ventana.
     pub(super) fn record(&mut self, note: impl FnOnce(&mut history::Session)) {
         if let Some(session) = &mut self.meeting.record {
             note(session);
+        }
+        if let Some(whole) = self.meeting.whole_record() {
             let previous = self.meeting.saving.take();
-            self.meeting.saving = Some(save_after(previous, session.clone()));
+            self.meeting.saving = Some(save_after(previous, whole));
+            self.meeting.heard_saved = Some((self.meeting.heard_turns(), Instant::now()));
+        }
+    }
+
+    /// Guarda cada poco lo oído que nadie contesta: si el equipo se apaga, no se pierde.
+    pub(super) fn save_heard(&mut self) {
+        let saved = self.meeting.heard_saved;
+        if saved.is_some_and(|(turns, at)| {
+            at.elapsed() >= HEARD_PAUSE && turns != self.meeting.heard_turns()
+        }) {
+            self.record(|_| {});
         }
     }
 
@@ -246,6 +275,22 @@ fn save_after(
     })
 }
 
+/// Da por terminado lo que se estaba oyendo y anota las respuestas a medias.
+fn close_heard(log: &SharedHeard, unsaved: &[(String, String)], session: &mut history::Session) {
+    let Ok(mut heard) = log.lock() else {
+        return;
+    };
+    for (question, answer) in unsaved {
+        heard.close_answered(question);
+        if heard.said(question) {
+            session.add_turn(question, answer);
+        } else {
+            session.add_asked(question, answer);
+        }
+    }
+    heard.finish_turn();
+}
+
 /// Una petición que espera respuesta.
 pub(super) struct Pending {
     pub id: u64,
@@ -255,6 +300,17 @@ pub(super) struct Pending {
 }
 
 impl Meeting {
+    /// La sesión como va al historial: también con lo que nadie contestó.
+    fn whole_record(&self) -> Option<history::Session> {
+        let session = self.record.as_ref()?;
+        let heard = self.heard_log.lock().ok()?;
+        Some(session.with_unanswered(heard.unanswered()))
+    }
+
+    fn heard_turns(&self) -> usize {
+        self.heard_log.lock().map_or(0, |heard| heard.closed())
+    }
+
     /// Las respuestas que se estaban escribiendo: pregunta y texto hasta ahora.
     fn unsaved_answers(&self) -> Vec<(String, String)> {
         let shown = self.unsaved.iter().filter_map(|id| self.answers.get(*id));
@@ -297,6 +353,26 @@ mod tests {
         assert_eq!(meeting.unsaved_answers().len(), 1);
         meeting.saved(7);
         assert!(meeting.unsaved_answers().is_empty());
+    }
+
+    #[test]
+    fn a_half_written_answer_is_noted_as_heard_only_if_it_was() {
+        let log = SharedHeard::default();
+        log.lock()
+            .unwrap()
+            .set_current("¿Cuánto cuesta? Y otra cosa");
+        let half = |question: &str| (question.to_string(), "Es".to_string());
+        let mut session = history::Session::default();
+        let unsaved = [half("Resumir"), half("¿Cuánto cuesta?")];
+        close_heard(&log, &unsaved, &mut session);
+        let turns = session.conversation_history.iter();
+        let turns: Vec<_> = turns
+            .map(|t| (t.transcription.as_str(), t.asked_only))
+            .collect();
+        assert_eq!(turns, [("Resumir", true), ("¿Cuánto cuesta?", false)]);
+        let log = log.lock().unwrap();
+        let left: Vec<_> = log.unanswered().map(|(_, text)| text).collect();
+        assert_eq!(left, ["Y otra cosa"]);
     }
 
     #[test]

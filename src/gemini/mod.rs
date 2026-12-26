@@ -50,6 +50,15 @@ impl Endpoint {
         }
     }
 
+    /// Un Gemini simulado en este equipo ("127.0.0.1:8765"), para revisar la app sin clave.
+    pub fn local(address: String) -> Self {
+        Self {
+            live: format!("ws://{address}"),
+            http: format!("http://{address}"),
+            ..Self::google()
+        }
+    }
+
     /// Un servidor local en lugar de Google.
     #[cfg(test)]
     pub fn fake(http: String, idle_ms: u64) -> Self {

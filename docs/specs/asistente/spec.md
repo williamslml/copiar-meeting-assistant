@@ -54,13 +54,17 @@ Un atajo nuevo necesita `Ctrl` o `Alt` (o ser una tecla `F`) y no puede repetir 
 
 Las sesiones guardadas se buscan por lo que se habló en ellas y se guardan en un archivo `.md`. Ver [historial](../historial/spec.md).
 
+## Resumen
+
+Al terminar una sesión en la que se oyó algo, la app pide a Google, por detrás, un título, un resumen, las decisiones, las tareas y un borrador de seguimiento, y los guarda en el historial. Gasta una petición de la cuota y se puede desactivar. Ver [resumen al terminar](../resumen/spec.md).
+
 ## Datos
 
 Todo se guarda en `%APPDATA%\copiar-config`: configuración, historial de sesiones, archivos adjuntos y la clave.
 
 La clave, tu contexto, los perfiles, los adjuntos y el historial se guardan **cifrados con tu cuenta de Windows** (DPAPI): no se leen desde otro usuario ni copiando la carpeta a otro equipo, pero sí desde un programa que se ejecute con tu usuario. Si un archivo se daña, se aparta como `.dañado` sin borrarlo.
 
-El audio y las capturas se envían a Google (Gemini) únicamente mientras hay una sesión activa; en modo *Nunca* no se envía ninguna captura salvo que pulses *Capturar*.
+El audio y las capturas se envían a Google (Gemini) únicamente mientras hay una sesión activa. Al terminarla, lo que se oyó y lo que escribiste o pediste se envía otra vez, como texto, para el resumen, salvo que lo desactives. El historial conserva todo lo que se oyó, con respuesta o sin ella. En modo *Nunca* no se envía ninguna captura salvo que pulses *Capturar*.
 
 Al abrirse, la app pregunta a GitHub si hay una versión más nueva, sin enviar ningún dato tuyo; se puede desactivar. Ver [aviso de versión nueva](../aviso-de-version/spec.md).
 

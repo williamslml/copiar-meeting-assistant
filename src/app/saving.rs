@@ -59,7 +59,8 @@ impl App {
         self.creds_dirty = None;
         self.erase_no += 1;
         self.meeting.record = None; // nada se vuelve a guardar
-        self.end_session();
+        self.close_session();
+        self.forget_summaries();
         forget_typed_text(ctx);
         if !settings::erase_everything() {
             self.show_toast(

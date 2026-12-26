@@ -163,7 +163,10 @@ impl State {
             let mut turns = Turns::default();
             let outcome = serve(&mut self, &mut rx, &mut turns).await;
             // Si se cortó a media respuesta, lo que ya se vio se guarda.
-            self.deliver(turns.interrupted());
+            let before = turns.pending_speech();
+            let out = turns.interrupted();
+            self.remember_consumed(&before, &turns.pending_speech());
+            self.deliver(out);
             // Y lo que se estaba oyendo pasa a la memoria: la conexión siguiente lo pisaría.
             if let Ok(mut h) = self.heard.lock() {
                 h.finish_turn();

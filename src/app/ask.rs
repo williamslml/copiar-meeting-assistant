@@ -167,6 +167,7 @@ impl App {
             system: Some(self.system_prompt(false)),
             jpeg_b64: None,
             cut_note: self.lang.tr(gemini::CUT_NOTE).into(),
+            schema: None,
         };
         let (lang, grab, google) = (self.lang, self.system.grab, self.system.google.clone());
         self.rt.spawn(async move {

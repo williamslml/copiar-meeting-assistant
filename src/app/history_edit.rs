@@ -1,10 +1,12 @@
 //! Borrar del historial.
-use super::*;
+use super::{summary::keep, *};
 use crate::clock;
 
 impl App {
     pub fn delete_session(&mut self, i: usize) {
-        if history::delete_session(&self.history.list[i].session_id) {
+        let id = self.history.list[i].session_id.clone();
+        self.forget_summary(&id);
+        if history::delete_session(&id) {
             self.history.list.remove(i);
             self.history.found.removed(i);
         } else {
@@ -17,8 +19,14 @@ impl App {
 
     /// Borra una sola reunión de una sesión.
     pub fn delete_from_session(&mut self, i: usize, tab: HistoryTab, k: usize) {
+        if tab == HistoryTab::Talk {
+            // El resumen en marcha se hizo con lo que se borra.
+            let id = self.history.list[i].session_id.clone();
+            self.forget_summary(&id);
+        }
         let session = &mut self.history.list[i];
         match tab {
+            HistoryTab::Summary => session.summary = None,
             HistoryTab::Talk => {
                 session.conversation_history.remove(k);
             }
@@ -29,10 +37,7 @@ impl App {
         session.last_updated = clock::now_ms();
         // Puede que la sesión ya no coincida con lo buscado.
         self.history.found = Default::default();
-        // Las sesiones de ejemplo (variable de pruebas) no se escriben en disco.
-        if crate::dev::dev_var("COPIAR_DEMO").is_none() {
-            history::save_session(session);
-        }
+        keep(session);
     }
 }
 

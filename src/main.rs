@@ -31,6 +31,7 @@ mod settings;
 mod shortcuts;
 mod status;
 mod store;
+mod summary;
 mod system;
 #[cfg(test)]
 mod testing;

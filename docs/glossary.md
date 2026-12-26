@@ -14,5 +14,6 @@ Los términos del negocio y cómo se llaman en el código. Si un término aparec
 | Exportar | Guardar una sesión del historial en un archivo `.md`, fuera de la app y sin cifrar | `export_session` |
 | Modo de pantalla | Cuándo se envía la pantalla | `ScreenMode` |
 | Perfil | Papel e instrucciones para un tipo de reunión | `CustomProfile` |
+| Resumen | Título, resumen, decisiones, tareas y borrador de seguimiento de una sesión terminada | `Summary` |
 | Sesión | Conexión en vivo mientras dura la reunión | `Session` |
-| Turno | Lo que se oyó, se pidió y se respondió | `Turns` |
+| Turno | Lo que se oyó, se pidió y se respondió; en el historial, también lo oído sin respuesta | `Turns` |
