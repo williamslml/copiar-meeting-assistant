@@ -100,9 +100,17 @@ fn custom_profiles() -> Vec<profiles::CustomProfile> {
 }
 
 pub fn sessions() -> Vec<history::Session> {
+    let mut summarized = session(2, 1500, "sales", 5, 0);
+    summarized.summary = Some(history::Summary {
+        title: "Experiencia con proyectos en la nube".into(),
+        text: "Preguntaron por la experiencia migrando aplicaciones a la nube.".into(),
+        tasks: vec!["Enviar la propuesta el viernes".into()],
+        follow_up: "Hola, [nombre]:\n\nGracias por la llamada de hoy.".into(),
+        ..Default::default()
+    });
     vec![
         session(1, 12, "interview", 3, 1),
-        session(2, 1500, "sales", 5, 0),
+        summarized,
         session(3, 4000, "meeting", 0, 0),
     ]
 }
@@ -121,8 +129,11 @@ fn session(id: u64, minutes_ago: u64, profile: &str, turns: u64, screens: u64) -
                 timestamp: start + i * 30_000,
                 transcription: format!("¿Puedes contarme sobre tu experiencia con proyectos en la nube? ({i})"),
                 ai_response: "**Resumen breve**\n\n- Migré aplicaciones a la nube durante 4 años\n- Reduje costos en un **30 %**".into(),
+                ..Default::default()
             })
             .collect(),
+        language: "es".into(),
+        summary: None,
         screen_analysis_history: (0..screens)
             .map(|i| history::ScreenAnalysis {
                 timestamp: start + i * 45_000,

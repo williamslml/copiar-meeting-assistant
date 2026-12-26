@@ -1,7 +1,7 @@
 //! El historial contado con palabras: fechas, resumen de una sesión y su texto para copiar o guardar.
 use crate::{
     clock,
-    history::Session,
+    history::{Session, Summary},
     i18n::{count, Lang},
     md,
     profiles::{self, CustomProfile},
@@ -61,20 +61,29 @@ pub fn preview(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
     parts.join(" · ")
 }
 
+/// "Ventas · 14 nov 2023 · 17:13".
+pub fn about(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
+    let (profile, date) = (profile(s, profiles, lang), date(s.created_at, lang));
+    format!("{profile} · {date}")
+}
+
 /// La sesión como texto Markdown, lista para pegar en notas o documentos.
 pub fn markdown(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
-    let mut out = format!(
-        "# {} · {}\n\n",
-        profile(s, profiles, lang),
-        date(s.created_at, lang)
-    );
+    let about = about(s, profiles, lang);
+    let mut out = match s.title() {
+        Some(title) => format!("# {title}\n\n{about}\n\n"),
+        None => format!("# {about}\n\n"),
+    };
+    if let Some(summary) = &s.summary {
+        out.push_str(&summary_markdown(summary, lang));
+    }
     for t in &s.conversation_history {
-        out.push_str(&format!(
-            "## {}\n\n> {}\n\n{}\n\n",
-            time(t.timestamp),
-            t.transcription.trim(),
-            t.ai_response.trim()
-        ));
+        let (at, heard) = (time(t.timestamp), t.transcription.trim());
+        out.push_str(&format!("## {at}\n\n> {heard}\n\n"));
+        // Lo que nadie contestó no tiene respuesta.
+        if !t.ai_response.trim().is_empty() {
+            out.push_str(&format!("{}\n\n", t.ai_response.trim()));
+        }
     }
     for a in &s.screen_analysis_history {
         out.push_str(&format!(
@@ -85,6 +94,41 @@ pub fn markdown(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
         ));
     }
     out
+}
+
+/// El resumen como texto Markdown, con un apartado para cada cosa.
+pub fn summary_markdown(s: &Summary, lang: Lang) -> String {
+    let mut out = format!("## {}\n\n{}\n\n", lang.tr("Summary"), s.text);
+    if s.partial {
+        out.push_str(&format!("{}\n\n", lang.tr(PARTIAL)));
+    }
+    for (title, none, items) in lists(s) {
+        let items: Vec<String> = items.iter().map(|item| format!("- {item}")).collect();
+        let shown = if items.is_empty() {
+            lang.tr(none).to_string()
+        } else {
+            items.join("\n")
+        };
+        out.push_str(&format!("## {}\n\n{shown}\n\n", lang.tr(title)));
+    }
+    if !s.follow_up.is_empty() {
+        let title = lang.tr(FOLLOW_UP);
+        out.push_str(&format!("## {title}\n\n{}\n\n", s.follow_up));
+    }
+    out
+}
+
+/// Claves de texto que la app muestra (se traducen en `i18n`).
+pub const PARTIAL: &str =
+    "The session was so long that part of the middle was left out of the summary.";
+pub const FOLLOW_UP: &str = "Follow-up draft";
+
+/// Las listas del resumen: su título, qué se lee si no hay nada y lo que hay.
+pub fn lists(s: &Summary) -> [(&'static str, &'static str, &[String]); 2] {
+    [
+        ("Decisions", "No decisions were made.", &s.decisions),
+        ("Tasks", "No tasks came up.", &s.tasks),
+    ]
 }
 
 /// Nombre propuesto para el archivo de la sesión: "2023-11-14 17-13 Ventas.md".
@@ -157,13 +201,20 @@ fn contains(text: &str, query: &str) -> bool {
             .contains(query)
 }
 
-/// Lo que se habló y lo que se analizó de la pantalla, tal como se ve en el detalle de la sesión.
+/// El resumen, lo que se habló y lo que se analizó de la pantalla, tal como se ve en el detalle de la sesión.
 fn said_or_seen(s: &Session, query: &str) -> bool {
     let turns = s.conversation_history.iter();
     let screens = s.screen_analysis_history.iter();
+    let summary = s.summary.iter();
     turns
         .flat_map(|t| [&t.transcription, &t.ai_response])
         .chain(screens.map(|a| &a.response))
+        .chain(
+            summary
+                .clone()
+                .flat_map(|s| [&s.title, &s.text, &s.follow_up]),
+        )
+        .chain(summary.flat_map(|s| s.decisions.iter().chain(&s.tasks)))
         .any(|text| contains(text, query))
 }
 
@@ -242,6 +293,52 @@ mod tests {
         let text = markdown(&s, &[], Lang::Es);
         assert!(text.starts_with("# Ventas · "), "{text}");
         assert!(text.ends_with(&expected), "{text}");
+    }
+
+    fn summary() -> Summary {
+        Summary {
+            title: "Precio del plan".into(),
+            text: "Hablaron del **precio**.".into(),
+            decisions: vec!["Contratar el plan Básico".into(), "Pagar al mes".into()],
+            tasks: Vec::new(),
+            follow_up: "Hola, [nombre]:\nGracias.".into(),
+            partial: false,
+        }
+    }
+
+    #[test]
+    fn a_summary_is_copied_before_the_conversation() {
+        let mut s = Session::new("sales", "");
+        s.add_turn("Buenos días", "");
+        s.add_turn("¿Cuánto cuesta?", "Diez");
+        s.summary = Some(summary());
+        let at = time(s.last_updated);
+        let when = date(s.created_at, Lang::Es);
+        let expected = format!("# Precio del plan\n\nVentas · {when}\n\n## Resumen\n\nHablaron del **precio**.\n\n## Decisiones\n\n- Contratar el plan Básico\n- Pagar al mes\n\n## Tareas\n\nNo surgieron tareas.\n\n## Borrador de seguimiento\n\nHola, [nombre]:\nGracias.\n\n## {at}\n\n> Buenos días\n\n## {at}\n\n> ¿Cuánto cuesta?\n\nDiez\n\n");
+        assert_eq!(markdown(&s, &[], Lang::Es), expected);
+        s.summary.as_mut().unwrap().partial = true;
+        assert!(markdown(&s, &[], Lang::En).contains(PARTIAL));
+    }
+
+    #[test]
+    fn everything_in_a_summary_is_found() {
+        let with_summary = Session {
+            summary: Some(Summary {
+                tasks: vec!["Enviar la propuesta".into()],
+                ..summary()
+            }),
+            ..Default::default()
+        };
+        let sessions = [Session::default(), with_summary];
+        for typed in [
+            "precio del plan",
+            "hablaron del precio",
+            "BASICO",
+            "enviar la",
+            "gracias",
+        ] {
+            assert_eq!(found(&sessions, typed), [1], "{typed}");
+        }
     }
 
     #[test]

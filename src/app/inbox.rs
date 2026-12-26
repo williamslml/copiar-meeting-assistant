@@ -15,9 +15,16 @@ impl App {
                 id,
                 transcription,
                 response,
+                heard,
             } => {
                 self.meeting.saved(id);
-                self.record(|s| s.add_turn(&transcription, &response));
+                self.record(|s| {
+                    if heard {
+                        s.add_turn(&transcription, &response);
+                    } else {
+                        s.add_asked(&transcription, &response);
+                    }
+                });
             }
             Ev::Analysis {
                 id,
@@ -32,7 +39,7 @@ impl App {
                     if with_screen {
                         s.add_screen(prompt, &response, model);
                     } else {
-                        s.add_turn(&prompt, &response);
+                        s.add_asked(&prompt, &response);
                     }
                 });
             }
@@ -62,6 +69,7 @@ impl App {
                     self.on_attachments(found, errors);
                 }
             }
+            Ev::Summary { session, found } => self.on_summary(session, found),
             Ev::Exported { file, error } => self.on_exported(&file, error),
             Ev::Shortcut(action) => self.handle_action(ctx, action),
             Ev::ClickThroughOff => {
@@ -74,7 +82,7 @@ impl App {
                 }
             }
             Ev::Quit => {
-                self.end_session();
+                self.close_session();
                 self.flush_prefs();
                 crate::secure::exit();
             }

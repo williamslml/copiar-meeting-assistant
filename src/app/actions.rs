@@ -59,7 +59,7 @@ impl App {
             Action::ScrollDown => self.pending_scroll -= 120.0,
             Action::EmergencyErase => {
                 platform::hide_window();
-                self.end_session();
+                self.close_session();
                 // Con la ventana oculta no se puede avisar: si algo sigue en uso, se insiste antes de salir.
                 let _ = (0..ERASE_TRIES).any(|_| settings::erase_everything());
                 secure::exit(); // nada debe volver a escribir datos

@@ -1,13 +1,24 @@
 //! Memoria de lo que se ha oído en la reunión, compartida entre la sesión y el resto de la app.
-use std::collections::VecDeque;
+use crate::clock::now_ms;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Memoria de lo que se ha oído en la reunión (transcripción), compartida entre la sesión y el resto de la app.
+/// Se conserva entera: lo que nadie contestó también va al historial.
 #[derive(Default)]
 pub struct Heard {
-    turns: VecDeque<(Instant, String)>,
+    turns: Vec<Said>,
     current: String,
+}
+
+/// Un turno ya cerrado.
+struct Said {
+    since: Instant,
+    /// La hora con la que va al historial.
+    timestamp: u64,
+    text: String,
+    /// Ya tiene respuesta: está en el historial con ella.
+    answered: bool,
 }
 
 pub type SharedHeard = Arc<Mutex<Heard>>;
@@ -22,28 +33,83 @@ impl Heard {
     pub fn finish_turn(&mut self) {
         let text = std::mem::take(&mut self.current);
         if !text.trim().is_empty() {
-            self.turns.push_back((Instant::now(), text));
-            while self.turns.len() > 60 {
-                self.turns.pop_front();
+            self.turns.push(Said {
+                since: Instant::now(),
+                timestamp: now_ms(),
+                text,
+                answered: false,
+            });
+        }
+    }
+
+    /// La sesión termina mientras se contesta a `said`, que puede seguir en curso: se cierra con su
+    /// respuesta. Lo que se dijo después sigue en curso.
+    pub fn close_answered(&mut self, said: &str) {
+        let said = said.trim();
+        let after = self.current.strip_prefix(said);
+        if let Some(after) = after.filter(|_| !said.is_empty()) {
+            let after = after.trim().to_string();
+            self.current = said.to_string();
+            self.finish_turn();
+            self.current = after;
+        }
+        self.answered(said);
+    }
+
+    /// ¿Hay un turno cerrado que dice justo esto?
+    pub fn said(&self, text: &str) -> bool {
+        self.turns.iter().any(|t| t.text == text.trim())
+    }
+
+    /// Se contestó a `said`: los turnos cerrados que lo formaron ya no quedan sin respuesta. Lo que está en
+    /// curso no se toca: aunque diga lo mismo, es la frase siguiente.
+    pub fn answered(&mut self, said: &str) {
+        /// Lo que une dos frases contestadas a la vez.
+        const JOIN: &str = " — ";
+        let mut rest = said.trim();
+        if rest.is_empty() {
+            return;
+        }
+        for turn in self.turns.iter_mut().rev().filter(|t| !t.answered) {
+            if rest == turn.text {
+                turn.answered = true;
+                return;
+            }
+            let before = rest.strip_suffix(turn.text.as_str());
+            if let Some(before) = before.and_then(|b| b.strip_suffix(JOIN)) {
+                turn.answered = true;
+                rest = before;
             }
         }
+    }
+
+    /// Cuántos turnos se han cerrado.
+    pub fn closed(&self) -> usize {
+        self.turns.len()
+    }
+
+    /// Los turnos cerrados que nadie contestó, con su hora. Un signo suelto no es algo que se dijera.
+    pub fn unanswered(&self) -> impl Iterator<Item = (u64, &str)> {
+        let left = self.turns.iter().filter(|t| !t.answered);
+        left.filter(|t| t.text.contains(char::is_alphanumeric))
+            .map(|t| (t.timestamp, t.text.as_str()))
     }
 
     /// Deshace el cierre del último turno, si era este: lo que se oyó sigue en curso.
     pub fn reopen_turn(&mut self, text: &str) {
         let said = text.trim();
-        let Some((_, last)) = self.turns.back_mut() else {
+        let Some(last) = self.turns.last_mut() else {
             return;
         };
         // El turno cerrado puede traer delante una pregunta anterior, ya contestada.
-        let Some(before) = last.strip_suffix(said).filter(|_| !said.is_empty()) else {
+        let Some(before) = last.text.strip_suffix(said).filter(|_| !said.is_empty()) else {
             return;
         };
         let before = before.trim_end().to_string();
         if before.is_empty() {
-            self.turns.pop_back();
+            self.turns.pop();
         } else {
-            *last = before;
+            last.text = before;
         }
         self.current = said.to_string();
     }
@@ -54,8 +120,8 @@ impl Heard {
         let mut parts: Vec<&str> = self
             .turns
             .iter()
-            .filter(|(t, _)| t.elapsed() <= limit)
-            .map(|(_, s)| s.as_str())
+            .filter(|t| t.since.elapsed() <= limit)
+            .map(|t| t.text.as_str())
             .collect();
         if !self.current.is_empty() {
             parts.push(&self.current);
@@ -65,7 +131,7 @@ impl Heard {
 
     /// Transcripción reciente para incluir en un prompt (lo más nuevo al final, máximo `max_chars`).
     pub fn transcript(&self, max_chars: usize) -> String {
-        let mut lines: Vec<&str> = self.turns.iter().map(|(_, s)| s.as_str()).collect();
+        let mut lines: Vec<&str> = self.turns.iter().map(|t| t.text.as_str()).collect();
         if !self.current.is_empty() {
             lines.push(&self.current);
         }
@@ -116,6 +182,73 @@ mod tests {
         assert!(h
             .transcript(1000)
             .ends_with("primera pregunta\ny la segunda entera"));
+    }
+
+    fn hear(h: &mut Heard, text: &str) {
+        h.set_current(text);
+        h.finish_turn();
+    }
+
+    fn left(h: &Heard) -> Vec<&str> {
+        h.unanswered().map(|(_, text)| text).collect()
+    }
+
+    #[test]
+    fn a_long_meeting_is_kept_whole() {
+        let mut h = Heard::default();
+        for i in 0..500 {
+            hear(&mut h, &format!("frase {i}"));
+        }
+        assert_eq!((h.closed(), left(&h).len()), (500, 500));
+        assert_eq!(left(&h)[0], "frase 0");
+        assert!(h.unanswered().all(|(at, _)| at > 0));
+    }
+
+    #[test]
+    fn only_what_nobody_answered_is_left() {
+        let mut h = Heard::default();
+        hear(&mut h, "¿me oyes?");
+        hear(&mut h, "sí");
+        hear(&mut h, "...");
+        hear(&mut h, "¿me oyes?");
+        h.answered("¿me oyes?");
+        assert_eq!(left(&h), ["¿me oyes?", "sí"], "se contestó la última");
+        // «así» termina en «sí», pero no es la misma frase.
+        hear(&mut h, "es así");
+        h.answered("es así");
+        h.answered("");
+        assert_eq!(left(&h), ["¿me oyes?", "sí"]);
+        // Dos frases contestadas a la vez, con otra suelta en medio.
+        for text in ["es caro", "un momento", "y lento"] {
+            hear(&mut h, text);
+        }
+        h.answered("es caro — y lento");
+        assert_eq!(left(&h), ["¿me oyes?", "sí", "un momento"]);
+    }
+
+    #[test]
+    fn what_is_said_after_the_question_being_answered_is_left() {
+        let mut h = Heard::default();
+        h.set_current("¿cuánto cuesta? Y otra cosa");
+        h.close_answered("¿cuánto cuesta?");
+        h.finish_turn();
+        assert_eq!(left(&h), ["Y otra cosa"]);
+        assert_eq!(h.transcript(1000), "¿cuánto cuesta?\nY otra cosa");
+    }
+
+    #[test]
+    fn a_question_repeated_while_it_is_answered_is_another_turn() {
+        for next in ["¿me oyes?", "¿me oyes? Y el plazo"] {
+            let mut h = Heard::default();
+            hear(&mut h, "¿me oyes?");
+            h.set_current(next);
+            h.answered("¿me oyes?");
+            assert!(left(&h).is_empty(), "la original ya tiene respuesta");
+            h.finish_turn();
+            assert_eq!((h.closed(), left(&h)), (2, vec![next]));
+            h.answered(next);
+            assert!(left(&h).is_empty() && h.said(next));
+        }
     }
 
     #[test]

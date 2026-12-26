@@ -9,8 +9,8 @@ use crate::events::{self, Cmd, Emitter, Ev};
 use crate::gemini::{self, Session, SessionParams};
 use crate::heard::SharedHeard;
 use crate::{
-    audio, i18n::Lang, models, profiles, prompts, secure, service_errors, settings, status::Status,
-    store,
+    audio, history, i18n::Lang, models, profiles, prompts, secure, service_errors, settings,
+    status::Status, store, summary,
 };
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -40,7 +40,8 @@ struct Case {
 #[serde(default)]
 struct Step {
     /// "audio" (archivo WAV), "frame" (JPEG), "text", "http" (petición por el respaldo, con `image` opcional),
-    /// "corte" (se cae la red) o "sin_cuota" (la clave se agota y se pasa a otra).
+    /// "corte" (se cae la red), "sin_cuota" (la clave se agota y se pasa a otra), "dicho" (un archivo de
+    /// texto con un turno oído por línea) o "cierre" (el resumen de lo oído hasta aquí).
     kind: String,
     value: String,
     image: String,
@@ -56,6 +57,8 @@ struct Turn {
     /// Lo que se le contó de la conversación a la conexión nueva.
     #[serde(skip_serializing_if = "String::is_empty")]
     memory: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<history::Summary>,
 }
 
 #[derive(Serialize)]
@@ -131,6 +134,7 @@ struct Run<'a> {
     rx: Receiver<Ev>,
     relay: Relay,
     session: Session,
+    heard: SharedHeard,
 }
 
 impl<'a> Run<'a> {
@@ -179,7 +183,7 @@ impl<'a> Run<'a> {
             spares: spare.into_iter().collect(),
         };
         let heard = SharedHeard::default();
-        let session = Session::start(rt.handle(), em.clone(), params, !case.manual, heard);
+        let session = Session::start(rt.handle(), em.clone(), params, !case.manual, heard.clone());
         Self {
             rt,
             dir,
@@ -191,6 +195,7 @@ impl<'a> Run<'a> {
             rx,
             relay,
             session,
+            heard,
         }
     }
 
@@ -248,6 +253,15 @@ impl<'a> Run<'a> {
             "http" => self.ask_http(&mut turn, step),
             "corte" => self.reconnect(&mut turn, Cut::Network),
             "sin_cuota" => self.reconnect(&mut turn, Cut::Quota),
+            "dicho" => {
+                let script = std::fs::read_to_string(self.dir.join(&step.value));
+                let mut heard = self.heard.lock().unwrap();
+                for line in script.expect("guion del caso").lines() {
+                    heard.set_current(line);
+                    heard.finish_turn();
+                }
+            }
+            "cierre" => self.summarize(&mut turn),
             other => turn.status.push(format!("paso desconocido: {other}")),
         }
         Some(turn)
@@ -303,6 +317,34 @@ impl<'a> Run<'a> {
         wait_reply(&self.rx, turn, REPLY_LIMIT, false);
     }
 
+    /// Lo mismo que hace la app al terminar una sesión.
+    fn summarize(&self, turn: &mut Turn) {
+        let started = Instant::now();
+        let mut session = history::Session {
+            language: prompts::answer_language(&self.meeting, &self.choice).into(),
+            ..Default::default()
+        };
+        let said = self.heard.lock().unwrap().transcript(usize::MAX);
+        said.lines().for_each(|line| session.add_turn(line, ""));
+        turn.heard = format!("{} turnos, {} caracteres", said.lines().count(), said.len());
+        if !summary::has_content(&session) {
+            return turn.status.push("sin nada oído: no se pide".into());
+        }
+        let google = gemini::Endpoint::google();
+        let found = self.rt.block_on(gemini::list_models(&google, self.key));
+        let models = found.map(|list| models::vision_candidates(&list.vision));
+        let (keys, models) = ([self.key.to_string()], models.unwrap_or_default());
+        let asked = summary::ask(&google, &keys, &models, &session, &self.em);
+        match self.rt.block_on(asked) {
+            Ok((summary, model)) => {
+                turn.status.push(format!("modelo: {model}"));
+                turn.summary = Some(summary);
+            }
+            Err(e) => turn.status.push(format!("Error: {e}")),
+        }
+        turn.seconds = started.elapsed().as_secs_f32();
+    }
+
     /// La petición por el respaldo, con hasta tres modelos de imagen.
     fn ask_http(&self, turn: &mut Turn, step: &Step) {
         let started = Instant::now();
@@ -315,6 +357,7 @@ impl<'a> Run<'a> {
             system: Some(self.system.clone()),
             jpeg_b64: (!step.image.is_empty()).then(|| jpeg_b64(&self.dir.join(&step.image))),
             cut_note: "[cortada]".into(),
+            schema: None,
         };
         let keys = [self.key.to_string()];
         for vision in candidates.unwrap_or_default().into_iter().take(3) {

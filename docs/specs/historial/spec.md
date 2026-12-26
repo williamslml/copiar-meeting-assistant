@@ -12,7 +12,7 @@ El buscador del historial encuentra una sesión por lo que se habló en ella, no
 
 ### Comportamiento
 
-- Encuentra lo que se ve de una sesión: su fecha y su resumen, lo oído (o lo que se pidió), las respuestas y los análisis de pantalla.
+- Encuentra lo que se ve de una sesión: su fecha y su perfil, su [resumen](../resumen/spec.md) con el título, lo oído (o lo que se pidió), las respuestas y los análisis de pantalla.
 - No distingue mayúsculas ni acentos: `migracion` encuentra "Migración".
 - La **ñ** cuenta como **n**: `manana` encuentra "mañana", también desde un teclado sin ñ. A cambio, `ano` encuentra también "año".
 - Lo escrito es una frase seguida y literal: `.*`, `[`, `\` o `%` se buscan tal cual. Los espacios del principio y del final no cuentan.

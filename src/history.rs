@@ -1,6 +1,7 @@
 //! Historial de sesiones: un archivo cifrado por sesión.
 use crate::{clock::now_ms, secure, store};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,9 @@ pub struct Turn {
     pub timestamp: u64,
     pub transcription: String,
     pub ai_response: String,
+    /// `transcription` es solo lo que se pidió (un botón o un mensaje escrito): no se oyó nada. Las
+    /// versiones anteriores no lo anotaban.
+    pub asked_only: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -21,6 +25,20 @@ pub struct ScreenAnalysis {
     pub model: String,
 }
 
+/// Lo que queda al terminar una sesión, escrito por la IA con lo que se oyó.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Summary {
+    pub title: String,
+    pub text: String,
+    pub decisions: Vec<String>,
+    pub tasks: Vec<String>,
+    /// Borrador del mensaje para los demás.
+    pub follow_up: String,
+    /// La sesión era tan larga que no se envió entera.
+    pub partial: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Session {
@@ -29,8 +47,12 @@ pub struct Session {
     pub last_updated: u64,
     pub profile: Option<String>,
     pub custom_prompt: Option<String>,
+    /// Idioma de las respuestas ("es" o "en"); vacío en las sesiones de versiones anteriores.
+    pub language: String,
+    /// Lo oído, con su respuesta si la tuvo.
     pub conversation_history: Vec<Turn>,
     pub screen_analysis_history: Vec<ScreenAnalysis>,
+    pub summary: Option<Summary>,
 }
 
 impl Session {
@@ -52,7 +74,35 @@ impl Session {
             timestamp: self.last_updated,
             transcription: heard.trim().into(),
             ai_response: answer.trim().into(),
+            ..Default::default()
         });
+    }
+
+    /// Un turno de un botón o de un mensaje escrito, sin nada oído.
+    pub fn add_asked(&mut self, asked: &str, answer: &str) {
+        self.add_turn(asked, answer);
+        if let Some(turn) = self.conversation_history.last_mut() {
+            turn.asked_only = true;
+        }
+    }
+
+    /// La sesión con lo que nadie contestó, cada cosa en su momento.
+    pub fn with_unanswered<'a>(&self, heard: impl Iterator<Item = (u64, &'a str)>) -> Self {
+        let mut whole = self.clone();
+        whole
+            .conversation_history
+            .extend(heard.map(|(timestamp, text)| Turn {
+                timestamp,
+                transcription: text.into(),
+                ..Default::default()
+            }));
+        whole.conversation_history.sort_by_key(|t| t.timestamp);
+        whole
+    }
+
+    pub fn title(&self) -> Option<&str> {
+        let title = self.summary.as_ref()?.title.as_str();
+        (!title.is_empty()).then_some(title)
     }
 
     pub fn add_screen(&mut self, prompt: String, response: &str, model: String) {
@@ -98,6 +148,45 @@ pub fn load_sessions() -> Vec<Session> {
     load_sessions_from(&history_dir())
 }
 
+/// Una sola sesión, si sigue en el disco.
+pub fn load_session(id: &str) -> Option<Session> {
+    let mut session: Session = secure::peek_json(&history_dir().join(format!("{id}.json")))?;
+    session.session_id = id.to_string();
+    Some(session)
+}
+
+/// Un título que ya tiene otra sesión lleva un número: "Presupuesto (2)". La más antigua queda sin él.
+fn tell_titles_apart(sessions: &mut [Session]) {
+    let mut taken = HashSet::new();
+    for session in sessions.iter_mut().rev() {
+        if let Some(summary) = &mut session.summary {
+            tell_apart(&mut summary.title, &mut taken);
+        }
+    }
+}
+
+/// Pone a `title` el primer número libre si ya está en `taken`, que va en minúsculas, y lo añade.
+fn tell_apart(title: &mut String, taken: &mut HashSet<String>) {
+    if title.is_empty() {
+        return;
+    }
+    let plain = title.clone();
+    let mut n = 2;
+    while !taken.insert(title.to_lowercase()) {
+        *title = format!("{plain} ({n})");
+        n += 1;
+    }
+}
+
+/// Pone el resumen a la sesión `i` de la lista. Los títulos que ya se ven no cambian: el nuevo se distingue.
+pub fn set_summary(sessions: &mut [Session], i: usize, mut summary: Summary) {
+    let others = sessions.iter().enumerate().filter(|(k, _)| *k != i);
+    let titles = others.filter_map(|(_, s)| s.title());
+    let mut taken = titles.map(str::to_lowercase).collect();
+    tell_apart(&mut summary.title, &mut taken);
+    sessions[i].summary = Some(summary);
+}
+
 fn load_sessions_from(dir: &Path) -> Vec<Session> {
     let mut out: Vec<Session> = fs::read_dir(dir)
         .map(|rd| {
@@ -114,6 +203,7 @@ fn load_sessions_from(dir: &Path) -> Vec<Session> {
         })
         .unwrap_or_default();
     out.sort_by_key(|s| std::cmp::Reverse(s.created_at));
+    tell_titles_apart(&mut out);
     out
 }
 
@@ -179,7 +269,77 @@ mod tests {
         let old = r#"{"sessionId":"1","conversationHistory":[{"timestamp":1,"transcription":"a"}],
             "screenAnalysisHistory":[{"timestamp":2,"prompt":"p","response":"r"}]}"#;
         fs::write(dir.join("1.json"), old).unwrap();
-        assert_eq!(load_sessions_from(&dir).len(), 1);
+        let sessions = load_sessions_from(&dir);
+        assert_eq!(sessions.len(), 1);
+        assert!(sessions[0].summary.is_none() && sessions[0].language.is_empty());
+        assert!(!sessions[0].conversation_history[0].asked_only);
+    }
+
+    #[test]
+    fn what_nobody_answered_goes_in_its_moment() {
+        let turn = |timestamp, heard: &str, answer: &str| Turn {
+            timestamp,
+            transcription: heard.into(),
+            ai_response: answer.into(),
+            ..Default::default()
+        };
+        let session = Session {
+            conversation_history: vec![turn(20, "dos", "2"), turn(40, "cuatro", "4")],
+            ..Default::default()
+        };
+        let whole = session.with_unanswered([(10, "uno"), (30, "tres")].into_iter());
+        let heard = whole.conversation_history.iter();
+        let heard: Vec<_> = heard.map(|t| t.transcription.as_str()).collect();
+        assert_eq!(heard, ["uno", "dos", "tres", "cuatro"]);
+        assert_eq!(whole.conversation_history[2].ai_response, "");
+    }
+
+    fn titled(title: &str) -> Session {
+        Session {
+            summary: Some(Summary {
+                title: title.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_repeated_title_is_told_apart_from_the_oldest_on() {
+        // De la más reciente a la más antigua, como en la lista.
+        let mut sessions = ["Plan", "plan", "Plan (2)", "Otra", "", "", "Plan"].map(titled);
+        tell_titles_apart(&mut sessions);
+        let titles = sessions.each_ref().map(|s| s.title().unwrap_or("-"));
+        assert_eq!(
+            titles,
+            ["Plan (4)", "plan (3)", "Plan (2)", "Otra", "-", "-", "Plan"]
+        );
+        // Volver a mirarlos no los cambia.
+        let before = sessions.clone().map(|s| s.summary);
+        tell_titles_apart(&mut sessions);
+        assert!(sessions.map(|s| s.summary) == before);
+    }
+
+    #[test]
+    fn a_new_summary_does_not_rename_the_other_sessions() {
+        let mut sessions = ["Plan (2)", "Plan", ""].map(titled);
+        let new = |title| titled(title).summary.unwrap();
+        set_summary(&mut sessions, 2, new("plan"));
+        set_summary(&mut sessions, 1, new("Plan")); // su propio título sigue libre
+        let titles = sessions.each_ref().map(|s| s.title().unwrap_or("-"));
+        assert_eq!(titles, ["Plan (2)", "Plan", "plan (3)"]);
+    }
+
+    #[test]
+    fn the_summary_is_kept_encrypted_with_its_session() {
+        let _data = crate::testing::app_data();
+        let mut session = titled("Presupuesto secreto");
+        session.session_id = "7".into();
+        save_session(&session);
+        let file = fs::read(history_dir().join("7.json")).unwrap();
+        assert!(file.starts_with(b"DPAPI1"));
+        assert_eq!(load_session("7").unwrap().summary, session.summary);
+        assert!(load_session("8").is_none());
     }
 
     #[test]

@@ -275,6 +275,63 @@ async fn the_next_question_is_remembered_only_once() {
     session.close();
 }
 
+/// Lo que quedó sin respuesta, tal como irá al historial.
+fn unanswered(heard: &SharedHeard) -> Vec<String> {
+    let heard = heard.lock().unwrap();
+    heard.unanswered().map(|(_, text)| text.into()).collect()
+}
+
+#[tokio::test]
+async fn what_nobody_answers_is_told_apart_from_what_was_answered() {
+    let (listener, base) = local().await;
+    let heard = SharedHeard::default();
+    let (session, rx) = start_with(base, false, heard.clone(), RESPONSE_TIMEOUT);
+    session.set_realtime(true);
+    let mut ws = connected(&listener, &rx).await;
+    hears(&mut ws, &rx, "Buenos días a todos").await;
+    say(
+        &mut ws,
+        json!({ "serverContent": { "turnComplete": true } }), // el modelo calla
+    )
+    .await;
+    wait_for(&rx, |e| matches!(e, Ev::Status(Status::Listening))).await;
+    hears(&mut ws, &rx, "¿Cuánto cuesta?").await;
+    say(&mut ws, json!({ "serverContent": { "outputTranscription": { "text": "Diez." }, "generationComplete": true, "turnComplete": true } })).await;
+    wait_for(&rx, |e| matches!(e, Ev::Turn { .. })).await;
+    // Con las respuestas automáticas apagadas, la respuesta no se muestra ni se guarda.
+    session.set_realtime(false);
+    hears(&mut ws, &rx, "Lo aprobamos hoy").await;
+    say(&mut ws, json!({ "serverContent": { "outputTranscription": { "text": "Bien." }, "generationComplete": true, "turnComplete": true } })).await;
+    wait_for(&rx, |e| matches!(e, Ev::Status(Status::Listening))).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(
+        unanswered(&heard),
+        ["Buenos días a todos", "Lo aprobamos hoy"]
+    );
+    session.close();
+}
+
+#[tokio::test]
+async fn a_cut_halfway_through_an_answer_leaves_only_what_was_said_next() {
+    let (listener, base) = local().await;
+    let heard = SharedHeard::default();
+    let (session, rx) = start_with(base, false, heard.clone(), RESPONSE_TIMEOUT);
+    session.set_realtime(true);
+    let mut ws = connected(&listener, &rx).await;
+    hears(&mut ws, &rx, "¿Cuánto cuesta?").await;
+    say(
+        &mut ws,
+        json!({ "serverContent": { "outputTranscription": { "text": "Di" } } }),
+    )
+    .await;
+    hears(&mut ws, &rx, "Y otra cosa").await;
+    drop(ws);
+    wait_for(&rx, |e| matches!(e, Ev::Turn { .. })).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(unanswered(&heard), ["Y otra cosa"]);
+    session.close();
+}
+
 #[tokio::test]
 async fn what_was_being_said_at_the_cut_is_remembered() {
     let (listener, base) = local().await;

@@ -37,6 +37,7 @@ flowchart LR
   m_shortcuts["shortcuts"]
   m_status["status"]
   m_store["store"]
+  m_summary["summary"]
   m_system["system"]
   m_testing["testing"]
   m_tests["tests"]
@@ -82,6 +83,7 @@ flowchart LR
   m_app --> m_shortcuts
   m_app --> m_status
   m_app --> m_store
+  m_app --> m_summary
   m_app --> m_system
   m_app --> m_theme
   m_app --> m_ui
@@ -101,6 +103,7 @@ flowchart LR
   m_e2e --> m_events
   m_e2e --> m_gemini
   m_e2e --> m_heard
+  m_e2e --> m_history
   m_e2e --> m_i18n
   m_e2e --> m_models
   m_e2e --> m_profiles
@@ -110,6 +113,7 @@ flowchart LR
   m_e2e --> m_settings
   m_e2e --> m_status
   m_e2e --> m_store
+  m_e2e --> m_summary
   m_e2e --> m_testing
   m_evals --> m_dev
   m_evals --> m_service_errors
@@ -126,6 +130,7 @@ flowchart LR
   m_gemini --> m_service_errors
   m_gemini --> m_status
   m_gemini --> m_turns
+  m_heard --> m_clock
   m_history --> m_clock
   m_history --> m_secure
   m_history --> m_store
@@ -155,6 +160,10 @@ flowchart LR
   m_store --> m_brand
   m_store --> m_secure
   m_store --> m_testing
+  m_summary --> m_events
+  m_summary --> m_gemini
+  m_summary --> m_history
+  m_summary --> m_prompts
   m_system --> m_appicon
   m_system --> m_audio
   m_system --> m_dev
@@ -206,6 +215,7 @@ flowchart LR
   m_views --> m_settings
   m_views --> m_shortcuts
   m_views --> m_status
+  m_views --> m_summary
   m_views --> m_theme
   m_views --> m_ui
   m_views --> m_vision
@@ -231,7 +241,7 @@ flowchart LR
 | `shortcuts` | Atajos globales: acciones, combinaciones de fábrica y elegidas |
 | `status` | En qué está la sesión y cómo se cuenta |
 | `events` | Órdenes a la sesión y eventos de los hilos de fondo |
-| `heard` | Memoria de lo oído en la reunión |
+| `heard` | Memoria de lo oído en la reunión y de lo que quedó sin respuesta |
 | `gemini` | Cliente de Gemini Live y de imágenes |
 | `turns` | Qué se oyó, qué se pidió y cuándo termina |
 | `audio` | Captura del audio del sistema |
@@ -245,6 +255,7 @@ flowchart LR
 | `store` | Carpeta de datos: leer, escribir y borrar |
 | `settings` | Ajustes, claves y estado de la app |
 | `history` | Historial de sesiones |
+| `summary` | El resumen de una sesión: qué se le envía a la IA y cómo se lee |
 | `system` | Bandeja, atajos globales, audio, pantalla, navegador y servicios de Google y GitHub que usa la app |
 | `updates` | Última versión publicada en GitHub y si es más nueva |
 | `history_text` | El historial en palabras: fechas, resumen, búsqueda, y texto y nombre de archivo para copiar o guardar |

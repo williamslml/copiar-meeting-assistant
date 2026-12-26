@@ -74,6 +74,13 @@ impl App {
             |p| &mut p.saving_mode,
         );
         divider(ui, &pal);
+        self.toggle_row(
+            ui,
+            lang.tr("Summary when a session ends"),
+            Some(lang.tr("Title, decisions, tasks and a follow-up draft, in History. Sends what was heard and what you asked to Google and uses one request of your quota.")),
+            |p| &mut p.session_summary,
+        );
+        divider(ui, &pal);
         let about =
             lang.tr("When the assistant looks at your screen. Auto sends it only when it helps.");
         setting_row(ui, &pal, lang.tr("Screen context"), Some(about), |ui| {

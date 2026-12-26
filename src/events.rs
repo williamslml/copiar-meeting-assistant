@@ -47,6 +47,8 @@ pub enum Ev {
         id: u64,
         transcription: String,
         response: String,
+        /// Si se oyó algo, o `transcription` es solo lo que se pidió.
+        heard: bool,
     },
     Analysis {
         /// Tarjeta con la respuesta.
@@ -89,6 +91,11 @@ pub enum Ev {
     NewVersion {
         erased: u64,
         version: String,
+    },
+    /// El resumen de esa sesión y el modelo que lo escribió, o por qué no lo hay.
+    Summary {
+        session: String,
+        found: Result<(history::Summary, String), String>,
     },
     /// Se guardó una sesión en el archivo de ese nombre, o por qué no se pudo.
     Exported {

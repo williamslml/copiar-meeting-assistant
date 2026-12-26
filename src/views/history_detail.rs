@@ -1,14 +1,17 @@
-//! Una sesión del historial: lo que se habló y lo que se analizó de la pantalla.
+//! Una sesión del historial: su resumen, lo que se habló y lo que se analizó de la pantalla.
 use crate::{
-    app::{App, HistoryTab},
-    history::{ScreenAnalysis, Session, Turn},
-    history_text, md,
+    app::{App, HistoryTab, Summarizing},
+    history::{ScreenAnalysis, Session, Summary, Turn},
+    history_text, md, summary,
+    theme::Palette,
     ui::*,
 };
-use eframe::egui::{self, RichText, Vec2};
+use eframe::egui::{self, RichText};
 
-/// Lo que se pulsó en la tarjeta de una reunión.
+/// Lo que se pulsó en una tarjeta.
 enum ItemAction {
+    Summarize,
+    CopyDraft,
     Copy,
     AskDelete,
     Answer(Confirm),
@@ -35,14 +38,31 @@ impl App {
                 ui.add_space(8.0);
             };
             match tab {
+                HistoryTab::Summary => {
+                    show(ui, 0, &|ui| self.summary_ui(ui, session));
+                }
                 HistoryTab::Talk => {
-                    self.nothing_here(ui, session.conversation_history.is_empty(), tab);
+                    if session.conversation_history.is_empty() {
+                        say(
+                            ui,
+                            self.lang.tr("No conversation data."),
+                            14.0,
+                            self.pal.muted,
+                        );
+                    }
                     for (k, turn) in session.conversation_history.iter().enumerate() {
                         show(ui, k, &|ui| self.turn_card(ui, k, turn));
                     }
                 }
                 HistoryTab::Screen => {
-                    self.nothing_here(ui, session.screen_analysis_history.is_empty(), tab);
+                    if session.screen_analysis_history.is_empty() {
+                        say(
+                            ui,
+                            self.lang.tr("No screen analysis data."),
+                            14.0,
+                            self.pal.muted,
+                        );
+                    }
                     for (k, analysis) in session.screen_analysis_history.iter().enumerate() {
                         show(ui, k, &|ui| self.screen_card(ui, k, analysis));
                     }
@@ -58,17 +78,7 @@ impl App {
         }
     }
 
-    fn nothing_here(&self, ui: &mut egui::Ui, empty: bool, tab: HistoryTab) {
-        let text = match tab {
-            HistoryTab::Talk => self.lang.tr("No conversation data."),
-            HistoryTab::Screen => self.lang.tr("No screen analysis data."),
-        };
-        if empty {
-            ui.label(RichText::new(text).color(self.pal.muted));
-        }
-    }
-
-    /// Volver, título y pestañas. Devuelve si se pulsó volver.
+    /// Volver, título y, debajo, las pestañas. Devuelve si se pulsó volver.
     fn detail_header(&self, ui: &mut egui::Ui, s: &Session, tab: &mut HistoryTab) -> bool {
         let (pal, lang) = (self.pal, self.lang);
         let mut back = false;
@@ -76,61 +86,129 @@ impl App {
             back = icon_button(ui, &pal, ICON_BACK, 36.0)
                 .on_hover_text(lang.tr("Back"))
                 .clicked();
-            // Las pestañas van en la misma fila, pegadas al borde derecho de las tarjetas.
-            let talk = (lang.tr("Conversation"), s.conversation_history.len());
-            let screen = (lang.tr("Screen"), s.screen_analysis_history.len());
-            let tabs = [(HistoryTab::Talk, talk), (HistoryTab::Screen, screen)]
-                .map(|(tab, (name, count))| (tab, format!("{name} ({count})")));
-            let tab_w = tabs
-                .iter()
-                .map(|(_, label)| segment_width(ui, label))
-                .fold(0.0_f32, f32::max);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                // El nombre del perfil no puede meterse debajo de las pestañas.
-                ui.set_max_width((ui.available_width() - 2.0 * tab_w - 24.0).max(80.0));
-                ui.label(RichText::new(lang.tr("Session details")).font(semibold(20.0)));
-                let about = format!(
-                    "{} · {}",
-                    history_text::profile(s, &self.profiles, lang),
-                    history_text::date(s.created_at, lang)
-                );
-                let about = RichText::new(about).size(12.5).color(pal.muted);
-                ui.add(egui::Label::new(about).truncate());
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                segment_group(&pal).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        // La fila va de derecha a izquierda: se invierte para que se lean en orden.
-                        for (value, label) in tabs.iter().rev() {
-                            let size = Vec2::new(tab_w, 28.0);
-                            if segment(ui, &pal, label, tab == value, size).clicked() {
-                                *tab = *value;
-                            }
-                        }
-                    });
-                });
-            });
+            let title = s.title().unwrap_or(lang.tr("Session details"));
+            let about = history_text::about(s, &self.profiles, lang);
+            name_and_about(ui, &pal, title, 20.0, &about);
         });
+        ui.add_space(4.0);
+        let talk = (lang.tr("Conversation"), s.conversation_history.len());
+        let screen = (lang.tr("Screen"), s.screen_analysis_history.len());
+        let [talk, screen] = [talk, screen].map(|(name, count)| format!("{name} ({count})"));
+        let tabs = [
+            (HistoryTab::Summary, lang.tr("Summary")),
+            (HistoryTab::Talk, talk.as_str()),
+            (HistoryTab::Screen, screen.as_str()),
+        ];
+        segmented(ui, &pal, tab, &tabs);
         back
+    }
+
+    /// El resumen o, si no lo hay, por qué y cómo pedirlo.
+    fn summary_ui(&self, ui: &mut egui::Ui, s: &Session) -> Option<ItemAction> {
+        let (pal, lang) = (self.pal, self.lang);
+        if let Some(summary) = &s.summary {
+            return self.summary_cards(ui, summary);
+        }
+        let (title, hints, button_text) = match self.summaries.get(&s.session_id) {
+            Some(Summarizing::Asking(_)) => {
+                card(ui, &pal, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(16.0).color(pal.secondary));
+                        ui.label(lang.tr("Summarizing..."));
+                    });
+                    let leave = "You can leave this screen: it is saved when it is ready.";
+                    hint(ui, &pal, lang.tr(leave));
+                });
+                return None;
+            }
+            Some(Summarizing::Failed(why)) => (
+                lang.tr("Could not summarize the session"),
+                vec![lang.tr(why)],
+                lang.tr("Try again"),
+            ),
+            None if !summary::has_content(s) => {
+                let nothing = "Nothing was heard in this session: there is nothing to summarize.";
+                say(ui, lang.tr(nothing), 14.0, pal.muted);
+                return None;
+            }
+            None => {
+                let cost = "What was heard and what you asked is sent to Google. It uses one request of your quota.";
+                let off = "Automatic summaries are off. You can turn them on in Settings.";
+                let mut hints = vec![lang.tr(cost)];
+                if !self.prefs.session_summary {
+                    hints.push(lang.tr(off));
+                }
+                (
+                    lang.tr("This session has no summary."),
+                    hints,
+                    lang.tr("Create summary"),
+                )
+            }
+        };
+        card(ui, &pal, |ui| {
+            ui.label(title);
+            for text in hints {
+                hint(ui, &pal, text);
+            }
+            ui.add_space(6.0);
+            let pressed = button(ui, &pal, None, button_text, true, None).clicked();
+            pressed.then_some(ItemAction::Summarize)
+        })
+    }
+
+    fn summary_cards(&self, ui: &mut egui::Ui, s: &Summary) -> Option<ItemAction> {
+        let (pal, lang) = (self.pal, self.lang);
+        let action = card(ui, &pal, |ui| {
+            let action = ui.horizontal(|ui| {
+                part_title(ui, &pal, lang.tr("Summary"));
+                self.item_actions(ui, (HistoryTab::Summary, 0))
+            });
+            md::show(ui, &s.text, 14.0, &pal);
+            if s.partial {
+                hint(ui, &pal, lang.tr(history_text::PARTIAL));
+            }
+            action.inner
+        });
+        for (title, none, items) in history_text::lists(s) {
+            ui.add_space(8.0);
+            card(ui, &pal, |ui| {
+                part_title(ui, &pal, lang.tr(title));
+                if items.is_empty() {
+                    say(ui, lang.tr(none), 14.0, pal.muted);
+                }
+                for item in items {
+                    md::show(ui, &format!("- {item}"), 14.0, &pal);
+                }
+            });
+        }
+        if s.follow_up.is_empty() {
+            return action;
+        }
+        ui.add_space(8.0);
+        let copy = card(ui, &pal, |ui| {
+            part_title(ui, &pal, lang.tr(history_text::FOLLOW_UP));
+            md::show(ui, &s.follow_up, 14.0, &pal);
+            ui.add_space(6.0);
+            let text = lang.tr("Copy draft");
+            button(ui, &pal, Some(ICON_COPY), text, false, None).clicked()
+        });
+        action.or(copy.then_some(ItemAction::CopyDraft))
     }
 
     fn turn_card(&self, ui: &mut egui::Ui, k: usize, turn: &Turn) -> Option<ItemAction> {
         let (pal, lang) = (self.pal, self.lang);
-        let title = |ui: &mut egui::Ui, text: &str| {
-            let text = RichText::new(text).font(semibold(12.0));
-            ui.label(text.color(pal.secondary));
-        };
         card(ui, &pal, |ui| {
             let action = ui.horizontal(|ui| {
-                title(ui, lang.tr("Meeting"));
+                part_title(ui, &pal, lang.tr("Meeting"));
                 hint(ui, &pal, &history_text::time(turn.timestamp));
                 self.item_actions(ui, (HistoryTab::Talk, k))
             });
             ui.label(RichText::new(&turn.transcription).color(pal.secondary));
-            ui.add_space(6.0);
-            title(ui, lang.tr("Answer"));
-            md::show(ui, &turn.ai_response, 14.0, &pal);
+            if !turn.ai_response.is_empty() {
+                ui.add_space(6.0);
+                part_title(ui, &pal, lang.tr("Answer"));
+                md::show(ui, &turn.ai_response, 14.0, &pal);
+            }
             action.inner
         })
     }
@@ -155,8 +233,14 @@ impl App {
             if self.history.confirm_item == Some(item) {
                 return confirm_delete(ui, &pal, lang, 12.5).map(ItemAction::Answer);
             }
-            let delete = icon_button(ui, &pal, ICON_DELETE, 28.0).on_hover_text(lang.tr("Delete"));
-            let copy = icon_button(ui, &pal, ICON_COPY, 28.0).on_hover_text(lang.tr("Copy"));
+            let mut named = |icon, name| {
+                let name = lang.tr(name);
+                let resp = icon_button(ui, &pal, icon, 28.0);
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                resp.on_hover_text(name)
+            };
+            let [delete, copy] = [(ICON_DELETE, "Delete"), (ICON_COPY, "Copy")]
+                .map(|(icon, name)| named(icon, name));
             if delete.clicked() {
                 Some(ItemAction::AskDelete)
             } else {
@@ -170,13 +254,24 @@ impl App {
         let tab = self.history.tab;
         let session = &self.history.list[i];
         match action {
+            ItemAction::Summarize => self.summarize(i),
+            ItemAction::CopyDraft => {
+                let summary = session.summary.as_ref();
+                ctx.copy_text(summary.map_or_else(String::new, |s| s.follow_up.clone()));
+                self.show_toast(self.lang.tr("Copied"));
+            }
             ItemAction::AskDelete => self.history.confirm_item = Some((tab, k)),
             ItemAction::Copy => {
                 ctx.copy_text(match tab {
+                    HistoryTab::Summary => {
+                        let summary = session.summary.as_ref();
+                        let text = summary.map(|s| history_text::summary_markdown(s, self.lang));
+                        text.unwrap_or_default().trim().to_string()
+                    }
                     HistoryTab::Talk => {
                         let turn = &session.conversation_history[k];
                         let (heard, answer) = (turn.transcription.trim(), turn.ai_response.trim());
-                        format!("{heard}\n\n{answer}")
+                        format!("{heard}\n\n{answer}").trim().to_string()
                     }
                     HistoryTab::Screen => {
                         let analysis = &session.screen_analysis_history[k];
@@ -193,4 +288,13 @@ impl App {
             }
         }
     }
+}
+
+/// Nombre de una parte de una tarjeta.
+fn part_title(ui: &mut egui::Ui, pal: &Palette, text: &str) {
+    ui.label(
+        RichText::new(text)
+            .font(semibold(12.0))
+            .color(pal.secondary),
+    );
 }

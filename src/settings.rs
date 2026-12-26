@@ -88,6 +88,8 @@ pub struct Preferences {
     pub window_solidity: u8,
     pub app_icon: String,
     pub icon_target: String,
+    /// Al terminar una sesión, pedir su resumen: gasta una petición de la cuota.
+    pub session_summary: bool,
     /// Al abrir la app, preguntar a GitHub si hay una versión más nueva.
     pub check_updates: bool,
     /// La última versión cuyo aviso se descartó.
@@ -119,6 +121,7 @@ impl Default for Preferences {
             window_solidity: 100,
             app_icon: "brand".into(),
             icon_target: "both".into(),
+            session_summary: true,
             check_updates: true,
             dismissed_version: String::new(),
             window_size: None,
@@ -262,6 +265,7 @@ mod tests {
         assert_eq!(p.custom_prompt, "hola");
         assert_eq!(p.selected_profile, "interview");
         assert!(p.content_protection);
+        assert!(p.session_summary);
         assert!(p.check_updates && p.dismissed_version.is_empty());
     }
 

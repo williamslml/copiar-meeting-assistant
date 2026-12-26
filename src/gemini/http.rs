@@ -22,6 +22,9 @@ pub struct Analysis {
     pub jpeg_b64: Option<String>,
     /// Lo que se añade a una respuesta que quedó a medias.
     pub cut_note: String,
+    /// La forma de la respuesta (JSON Schema), si debe ser JSON. No se muestra mientras llega y, a medias,
+    /// no sirve.
+    pub schema: Option<Value>,
 }
 
 /// Pide el análisis probando varios modelos y, si la cuota se agota, las demás claves.
@@ -70,6 +73,11 @@ fn body(request: &Analysis) -> Value {
     let mut body = json!({ "contents": [{ "role": "user", "parts": parts }] });
     if let Some(sys) = &request.system {
         body["systemInstruction"] = json!({ "parts": [{ "text": sys }] });
+    }
+    if let Some(schema) = &request.schema {
+        // `responseSchema` y `responseMimeType` están en desuso: https://aistudio.google.com/docs/structured-output
+        let text = json!({ "mimeType": "APPLICATION_JSON", "schema": schema });
+        body["generationConfig"] = json!({ "responseFormat": { "text": text } });
     }
     body
 }
@@ -144,6 +152,9 @@ impl Answer<'_> {
             return;
         }
         self.text.push_str(more);
+        if self.request.schema.is_some() {
+            return;
+        }
         self.em.emit(Ev::Response {
             id: self.request.id,
             request: Some(self.request.id),
@@ -153,7 +164,7 @@ impl Answer<'_> {
 
     /// Lo que ya se vio no se cambia por un error: se conserva y se avisa de que quedó cortado.
     fn cut(mut self, error: String) -> Result<String, String> {
-        if self.text.trim().is_empty() {
+        if self.text.trim().is_empty() || self.request.schema.is_some() {
             return Err(error);
         }
         self.push(&format!("\n\n{}", self.request.cut_note));
@@ -310,6 +321,34 @@ mod tests {
             ]
         });
         assert_eq!(ask(base, 800).await.as_deref(), Ok("mitad\n\n[cortada]"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_answer_with_a_shape_is_asked_as_json_and_never_shown_or_given_in_part() {
+        // La primera se corta a la mitad; con el modelo siguiente llega entera.
+        let (base, _, log) = server_logged(|n| {
+            let error =
+                chunk(b"data: {\"error\":{\"code\":503,\"message\":\"overloaded\"}}\r\n\r\n");
+            let rest = if n == 0 { error } else { chunk(&event("1}")) };
+            vec![
+                (SSE.to_vec(), 0),
+                (chunk(&event("{\"a\":")), 0),
+                (rest, 0),
+                (END.to_vec(), 0),
+            ]
+        });
+        let (em, rx) = Emitter::for_test();
+        let request = Analysis {
+            schema: Some(json!({ "type": "object" })),
+            ..Default::default()
+        };
+        let (keys, models) = (["k".to_string()], ["m1".to_string(), "m2".to_string()]);
+        let out = analyze(&Endpoint::fake(base, 800), &keys, &models, &request, &em).await;
+        assert_eq!(out, Ok(("{\"a\":1}".to_string(), "m2".to_string())));
+        assert!(rx.try_recv().is_err(), "no se muestra");
+        // El registro del servidor está en minúsculas.
+        let format = r#""responseformat":{"text":{"mimetype":"application_json","schema":{"type":"object"}}}"#;
+        assert!(log.lock().unwrap()[1].contains(format));
     }
 
     #[tokio::test(flavor = "multi_thread")]

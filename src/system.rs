@@ -58,7 +58,7 @@ impl System {
             hotkeys: GlobalHotKeyManager::new().ok(),
             registered: Vec::new(),
             shortcuts,
-            google: Endpoint::google(),
+            google: dev_var("COPIAR_GOOGLE").map_or_else(Endpoint::google, Endpoint::local),
             releases: dev_var("COPIAR_RELEASES").unwrap_or_else(|| updates::GITHUB.into()),
             browse: |url| webbrowser::open(url).is_ok(),
             listen: audio::start,

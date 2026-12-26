@@ -60,6 +60,7 @@ pub fn button(
     };
     ui.painter().text(text_at, align, text, semibold(14.0), ink);
     focus_ring(ui, p, &resp, rect, 10.0);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

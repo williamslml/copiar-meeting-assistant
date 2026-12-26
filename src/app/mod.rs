@@ -12,6 +12,7 @@ mod inbox;
 mod own_profiles;
 mod saving;
 mod session;
+mod summary;
 mod updates;
 mod window;
 
@@ -20,7 +21,8 @@ pub use self::{
     actions::busy_shortcuts_message, demo::sessions as demo_sessions, window::LIVE_MIN_SIZE,
 };
 pub use self::{
-    answers::Answers, audio_test::AudioTest, saving::forget_typed_text, window::MIN_SIZE,
+    answers::Answers, audio_test::AudioTest, saving::forget_typed_text, summary::Summarizing,
+    window::MIN_SIZE,
 };
 
 use crate::{
@@ -81,6 +83,8 @@ pub struct Meeting {
     /// Lo último que se oyó o se pidió: encabeza la siguiente respuesta.
     pub heard: String,
     pub heard_log: SharedHeard,
+    /// Cuántos turnos oídos había en el último guardado, y cuándo fue.
+    heard_saved: Option<(usize, Instant)>,
     /// Nombre de la clave a la que pasó la sesión al agotarse la cuota.
     pub key_in_use: Option<String>,
     /// Lo que se escribe en el historial.
@@ -142,6 +146,7 @@ pub struct FilesCard {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum HistoryTab {
+    Summary,
     #[default]
     Talk,
     Screen,
@@ -243,6 +248,8 @@ pub struct App {
     pub keys: KeysScreen,
     pub files: FilesCard,
     pub history: HistoryScreen,
+    /// Los resúmenes que se están escribiendo o que fallaron, por sesión.
+    pub summaries: HashMap<String, Summarizing>,
     exporting: export::Exporting,
     pub profile: ProfilesScreen,
     /// Atajo que se está cambiando.
@@ -321,6 +328,7 @@ impl App {
             keys: Default::default(),
             files: Default::default(),
             history: Default::default(),
+            summaries: HashMap::new(),
             exporting: Default::default(),
             profile: Default::default(),
             capturing_keybind: None,
@@ -378,11 +386,12 @@ impl App {
             self.flush_prefs();
             // Cerrar a media sesión guarda lo que ya se veía.
             if self.is_live() {
-                self.end_session();
+                self.close_session();
             }
             drop(crate::secure::finish_writing()); // no a un diálogo abierto
         }
         self.watch_audio();
+        self.save_heard();
         self.tick_audio_test(ctx);
     }
 }
