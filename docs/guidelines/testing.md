@@ -13,7 +13,7 @@ Qué se prueba en este proyecto y cómo.
 | Tipo | Carpeta | Herramienta |
 |---|---|---|
 | Unitarias | En cada archivo de `src/` (`mod tests`) | `cargo test` |
-| De flujo | `src/tests/` | `cargo test tests::flows` |
+| De la app entera | `src/tests/`: la app es un solo ejecutable, sin biblioteca que probar desde `tests/` | `cargo test tests::flows` y `cargo test tests::screens` |
 | De extremo a extremo, a mano | `src/e2e.rs` | `cargo test -- --ignored`, con `COPIAR_E2E` y una clave real |
 
 ## Reglas

@@ -18,7 +18,7 @@ Para quien usa copIAr en una reunión, una presentación o una sesión de estudi
 3. Pulsa **Probar conexión** y espera a que termine.
 4. Pulsa **Continuar**.
 
-Al terminar, ves **Todo listo.** y el estado **Conectado**.
+Al terminar, ves el estado **Conectado**.
 
 ### Usar varias cuentas
 
@@ -74,7 +74,7 @@ Al terminar, se borran las claves, los perfiles, los adjuntos y el historial. No
 |---|---|---|
 | Se agotó la cuota de Gemini. Prueba más tarde o elige otro modelo. | Llegaste al límite de todas tus claves. | Espera, elige otro modelo o agrega la clave de otra cuenta en **Conexión**. |
 | Se perdió la conexión. Vuelve a empezar la sesión. | La sesión en vivo se cortó. | Revisa tu internet y empieza otra sesión. |
-| No hay dispositivo de salida. Conecta altavoces o audífonos. | Windows no tiene salida de audio. | Conecta un dispositivo y prueba otra vez. |
+| No se pudo abrir la salida de audio. Revisa que los altavoces o audífonos estén conectados y libres. | Windows no tiene salida de audio o la usa otro programa. | Conecta un dispositivo, cierra el programa que lo use y prueba otra vez. |
 | Suena muy bajo para captarlo. Sube el volumen. | El volumen del equipo es bajo. | Súbelo y pulsa **Probar audio**. |
 | Tu clave no tiene ninguna opción que funcione con esta app. | La clave no da acceso a un modelo compatible. | Crea otra clave en Google AI Studio. |
 | Otra app ya usa algunos atajos | Dos aplicaciones usan la misma combinación. | Cambia el atajo en **Atajos**. |

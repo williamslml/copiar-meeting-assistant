@@ -19,7 +19,7 @@ Estándar: agentic-project-standard 0.1.6. Perfil: **Frontend (aplicación de es
 Cada archivo tiene un único sitio. Antes de crear uno, comprueba que encaja aquí; si no encaja en ninguno, pregunta. Nunca dejes borradores, notas ni descargas en el repositorio.
 
 - Código nuevo: `src/`
-- Pruebas: unitarias en el mismo archivo (`mod tests`); integración en `tests/`
+- Pruebas: unitarias en el mismo archivo (`mod tests`); de la app entera en `src/tests/`
 - Documentación: solo en `docs/`. Las carpetas de documentos que se van sumando (`adr/`, `lessons/`, `specs/`, `runbooks/`, `postmortems/`) tienen en su `README.md` el índice y el formato.
 - Reglas del proyecto: `docs/guidelines/` (código, seguridad, pruebas y Git, entre otras). Léelas antes de escribir código; mandan sobre cualquier skill.
 - Términos del negocio: `docs/glossary.md`. Usa siempre esos nombres.

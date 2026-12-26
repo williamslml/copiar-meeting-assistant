@@ -16,7 +16,6 @@ Cómo se comporta la aplicación hoy.
 
 ## Respuestas
 
-
 Siempre se responde con **lo que se oye**; la pantalla se añade solo cuando ayuda.
 
 | Modo | Qué hace |
@@ -35,7 +34,6 @@ El botón **Pantalla** (o *Configuración → Respuestas → Contexto de pantall
 Si la sesión en vivo se cae, las peticiones siguen respondiéndose por HTTP con la transcripción reciente (y la captura si hace falta).
 
 ## Atajos
-
 
 Se editan en el menú *Atajos*. Los atajos globales solo están activos durante una sesión, para no quitarle teclas a otras aplicaciones.
 

@@ -11,7 +11,7 @@ Las reglas de código de este proyecto. Mandan sobre las preferencias de cualqui
 ## Errores
 
 - Lo que puede fallar devuelve `Result` u `Option`, y el mensaje que ve la persona se entiende sin saber programar.
-- Sí: `return Err("no es un DOCX válido".into())`. No: `unwrap()` sobre un archivo de la persona.
+- Sí: `return Err(IN_USE)`, con un texto como "The file could not be read. Close the program using it and try again.". No: `unwrap()` sobre un archivo de la persona.
 
 ## Prohibido
 
