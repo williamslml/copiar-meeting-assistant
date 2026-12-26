@@ -194,12 +194,22 @@ impl Connection<'_> {
             Cmd::Audio(bytes) => audio_message(Some(&bytes)),
             Cmd::AudioEnd => audio_message(None),
             Cmd::Frame(b64) => frame_message(&b64),
-            Cmd::Text { label, text, frame } => {
-                self.turns.request(label.clone()); // en la pantalla y el historial va el nombre, no la instrucción
+            Cmd::Text {
+                id,
+                label,
+                text,
+                frame,
+            } => {
+                self.turns.request(id, label.clone()); // en la pantalla y el historial va el nombre, no la instrucción
                 let limit = self.reply_limit();
                 self.reply_deadline.get_or_insert(limit);
                 let message = text_message(&text);
-                self.state.waiting.request = Some(Request { label, text, frame });
+                self.state.waiting.request = Some(Request {
+                    id,
+                    label,
+                    text,
+                    frame,
+                });
                 message
             }
         };
@@ -262,8 +272,11 @@ impl Connection<'_> {
             self.send(frame_message(&b64)).await;
             tokio::time::sleep(FRAME_SETTLE).await;
         }
-        if let Some(Request { label, text, .. }) = request {
-            self.turns.request(label);
+        if let Some(Request {
+            id, label, text, ..
+        }) = request
+        {
+            self.turns.request(id, label);
             self.send(text_message(&text)).await;
             self.reply_deadline = Some(self.reply_limit());
         }
@@ -302,7 +315,7 @@ impl Connection<'_> {
         }
         if let Some(t) = text("/outputTranscription/text") {
             let asked = self.state.waiting.request.as_ref();
-            if asked.is_some_and(|r| self.turns.answering(&r.label)) {
+            if asked.is_some_and(|r| self.turns.answering(r.id)) {
                 self.state.waiting.request = None; // ya está respondiendo
             }
             let realtime = self.state.realtime.load(Ordering::Relaxed);
@@ -318,8 +331,10 @@ impl Connection<'_> {
         if flag("turnComplete") {
             out.extend(self.turns.turn_complete());
             // El modelo decidió no contestar: no se vuelve a pedir y el botón de captura se libera.
-            if self.turns.idle() && self.state.waiting.request.take().is_some() {
-                self.state.em.emit(Ev::AnalysisDone);
+            if self.turns.idle() {
+                if let Some(ignored) = self.state.waiting.request.take() {
+                    self.state.em.emit(Ev::AnalysisDone(ignored.id));
+                }
             }
             self.state.em.status(Status::Listening);
         }
@@ -347,12 +362,17 @@ impl State {
         for item in out {
             match item {
                 Out::Heard(t) => self.em.emit(Ev::Heard(t)),
-                Out::Show { id, text } => self.em.emit(Ev::Response { id, text }),
-                Out::Done { question, answer } => {
+                Out::Show { id, request, text } => self.em.emit(Ev::Response { id, request, text }),
+                Out::Done {
+                    id,
+                    question,
+                    answer,
+                } => {
                     self.history.push((question.clone(), answer.clone()));
                     let extra = self.history.len().saturating_sub(RESUME_TURNS.1);
                     self.history.drain(..extra); // no crece sin límite en reuniones largas
                     self.em.emit(Ev::Turn {
+                        id,
                         transcription: question,
                         response: answer,
                     });

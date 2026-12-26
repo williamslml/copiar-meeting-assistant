@@ -124,8 +124,9 @@ impl App {
     pub fn end_session(&mut self) {
         self.session_no.fetch_add(1, Ordering::SeqCst);
         self.click_through = false;
-        if let Some((question, answer)) = self.meeting.partial() {
-            self.record(|s| s.add_turn(&question, &answer));
+        let unsaved = self.meeting.unsaved_answers();
+        if !unsaved.is_empty() {
+            self.record(|s| unsaved.iter().for_each(|(q, a)| s.add_turn(q, a)));
         }
         self.meeting = Meeting::default();
         if let Some(live) = self.live.take() {
@@ -213,10 +214,26 @@ impl App {
 }
 
 impl Meeting {
-    /// La respuesta que se estaba escribiendo y aún no está en el historial.
-    fn partial(&self) -> Option<(String, String)> {
-        let answer = self.answers.get(self.unsaved?)?;
-        Some((answer.question.clone(), answer.text.clone()))
+    /// Las respuestas que se estaban escribiendo: pregunta y texto hasta ahora.
+    fn unsaved_answers(&self) -> Vec<(String, String)> {
+        let shown = self.unsaved.iter().filter_map(|id| self.answers.get(*id));
+        shown
+            .map(|a| (a.question.clone(), a.text.clone()))
+            .collect()
+    }
+
+    /// ¿Hay una petición esperando su respuesta?
+    pub fn analyzing(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// Llegó algo de la petición `id`: ni ella ni las anteriores, que quedan sustituidas, se esperan más.
+    pub(super) fn release(&mut self, id: u64) {
+        self.pending.take_if(|(waiting, _)| *waiting <= id);
+    }
+
+    pub(super) fn saved(&mut self, id: u64) {
+        self.unsaved.retain(|unsaved| *unsaved != id);
     }
 }
 
@@ -228,8 +245,31 @@ mod tests {
     fn the_answer_being_written_is_kept_when_the_session_ends() {
         let mut meeting = Meeting::default();
         meeting.answers.put(7, "¿Qué?", "Es que…".into());
-        assert_eq!(meeting.partial(), None, "ya guardada");
-        meeting.unsaved = Some(7);
-        assert_eq!(meeting.partial(), Some(("¿Qué?".into(), "Es que…".into())));
+        assert!(meeting.unsaved_answers().is_empty(), "ya guardada");
+        meeting.unsaved = vec![7];
+        assert_eq!(
+            meeting.unsaved_answers(),
+            [("¿Qué?".into(), "Es que…".into())]
+        );
+        // Guardar otra no la da por guardada.
+        meeting.saved(8);
+        assert_eq!(meeting.unsaved_answers().len(), 1);
+        meeting.saved(7);
+        assert!(meeting.unsaved_answers().is_empty());
+    }
+
+    #[test]
+    fn only_its_own_answer_or_a_later_one_ends_the_wait() {
+        let mut meeting = Meeting {
+            pending: Some((5, Instant::now())),
+            ..Default::default()
+        };
+        meeting.release(4);
+        assert!(meeting.analyzing());
+        meeting.release(5);
+        assert!(!meeting.analyzing());
+        meeting.pending = Some((5, Instant::now()));
+        meeting.release(6);
+        assert!(!meeting.analyzing());
     }
 }

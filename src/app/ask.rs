@@ -9,6 +9,7 @@ use crate::{
 
 /// Lo que se va a pedir, ya decidido si lleva la pantalla.
 struct Request {
+    id: u64,
     label: String,
     prompt: String,
     with_screen: bool,
@@ -32,7 +33,7 @@ impl App {
 
     /// Botón de pantalla: mira la pantalla y lo que se ha oído, y responde.
     pub fn analyze_screen(&mut self) {
-        if self.meeting.analyzing && self.meeting.simulated.is_none() {
+        if self.meeting.analyzing() && self.meeting.simulated.is_none() {
             return;
         }
         let label = self.lang.tr("Screen").to_string();
@@ -53,7 +54,7 @@ impl App {
             return false;
         };
         let ready = live.session.is_ready();
-        if blocks_repeat(ready, self.meeting.analyzing) {
+        if blocks_repeat(ready, self.meeting.analyzing()) {
             return false;
         }
         let required = origin == Origin::Screen;
@@ -64,6 +65,7 @@ impl App {
             .map(|h| h.recent(30))
             .unwrap_or_default();
         let request = Request {
+            id: next_id(),
             label: label.to_string(),
             with_screen: vision::wants_screen(
                 ScreenMode::from_pref(&self.prefs.screen_mode),
@@ -84,15 +86,10 @@ impl App {
         }
     }
 
-    fn wait_for_analysis(&mut self) {
-        self.meeting.analyzing = true;
-        self.meeting.analyze_started = Some(Instant::now());
-    }
-
     /// Sesión en vivo: el fotograma (si hace falta) y la petición viajan juntos y en orden.
     fn ask_live(&mut self, request: Request) {
         if request.required {
-            self.wait_for_analysis();
+            self.meeting.pending = Some((request.id, Instant::now()));
         }
         let Some(live) = &self.live else { return };
         let tx = live.session.sender();
@@ -116,10 +113,11 @@ impl App {
                         }
                         // Si no se pidió la pantalla, se responde solo con el audio.
                         Ok(None) => {}
-                        Err(failed) => return refuse(&em, next_id(), lang.tr(failed)),
+                        Err(failed) => return refuse(&em, request.id, lang.tr(failed)),
                     }
                 }
                 let _ = tx.send(Cmd::Text {
+                    id: request.id,
                     label: request.label,
                     text: request.prompt,
                     frame,
@@ -140,7 +138,7 @@ impl App {
                 .put(next_id(), &request.label, msg.to_string());
             return false;
         }
-        self.wait_for_analysis();
+        self.meeting.pending = Some((request.id, Instant::now()));
         let em = self.session_emitter();
         let mut keys = self.all_keys();
         // Se empieza por la clave con la que va la sesión: las anteriores ya se quedaron sin cuota.
@@ -156,7 +154,7 @@ impl App {
             .map(|h| h.transcript(4000))
             .unwrap_or_default();
         let mut analysis = gemini::Analysis {
-            id: next_id(),
+            id: request.id,
             prompt: with_transcript(&request.prompt, &transcript),
             system: Some(self.system_prompt(false)),
             jpeg_b64: None,
@@ -181,11 +179,12 @@ impl App {
             match gemini::analyze(&google, &keys, &models, &analysis, &em).await {
                 Ok((response, model)) => {
                     em.emit(Ev::ScreenAnalysis {
+                        id: request.id,
                         prompt: request.label,
                         response,
                         model,
                     });
-                    em.emit(Ev::AnalysisDone);
+                    em.emit(Ev::AnalysisDone(request.id));
                 }
                 Err(e) => refuse(&em, analysis.id, lang.tr(error_advice(&e))),
             }
@@ -196,10 +195,10 @@ impl App {
     /// Si la respuesta ya no va a llegar, el botón vuelve a estar disponible.
     pub fn release_expired_analysis(&mut self) {
         let keys = 1 + self.creds.extra.len() as u32;
-        let started = self.meeting.analyze_started;
-        if self.meeting.analyzing && started.is_some_and(|t| analysis_expired(t.elapsed(), keys)) {
-            self.meeting.analyzing = false;
-        }
+        let expired = |started: Instant| analysis_expired(started.elapsed(), keys);
+        self.meeting
+            .pending
+            .take_if(|(_, started)| expired(*started));
     }
 }
 
@@ -207,9 +206,10 @@ impl App {
 fn refuse(em: &Emitter, id: u64, reason: &str) {
     em.emit(Ev::Response {
         id,
+        request: Some(id),
         text: reason.to_string(),
     });
-    em.emit(Ev::AnalysisDone);
+    em.emit(Ev::AnalysisDone(id));
 }
 
 /// Captura la pantalla sin detener a los demás. Nada si no se pudo.

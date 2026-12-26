@@ -15,7 +15,7 @@ pub const ANALYSIS_LIMIT: Duration =
 /// Lo que se pide, igual para todas las claves y modelos que se prueben.
 #[derive(Default)]
 pub struct Analysis {
-    /// Tarjeta en la que se escribe la respuesta.
+    /// Número de la petición y de la tarjeta en la que se escribe la respuesta.
     pub id: u64,
     pub prompt: String,
     pub system: Option<String>,
@@ -146,6 +146,7 @@ impl Answer<'_> {
         self.text.push_str(more);
         self.em.emit(Ev::Response {
             id: self.request.id,
+            request: Some(self.request.id),
             text: self.text.clone(),
         });
     }

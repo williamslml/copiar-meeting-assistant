@@ -77,6 +77,28 @@ fn ending_halfway_keeps_the_answer_being_written() {
 }
 
 #[test]
+fn an_automatic_answer_does_not_free_the_screen_button() {
+    let (gemini, google) = Gemini::new();
+    let mut w = Window::ready(google);
+    w.app.start_session();
+    let (mut ws, ..) = gemini.connect();
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
+    w.app.analyze_screen();
+    // Mientras se captura, el modelo contesta a lo que se había oído.
+    gemini.answer(&mut ws, "¿Cuántos años tienes de experiencia?", "Cuatro.");
+    w.wait("la automática", |a| !a.meeting.answers.is_empty());
+    assert!(w.app.meeting.analyzing(), "aún falta la de la pantalla");
+    assert!(gemini.read(&mut ws)["realtimeInput"]["video"].is_object());
+    assert!(gemini.read(&mut ws)["realtimeInput"]["text"].is_string());
+    gemini.say(
+        &mut ws,
+        json!({ "serverContent": { "outputTranscription": { "text": "Una tabla." } } }),
+    );
+    w.wait("la de la pantalla", |a| a.meeting.answers.len() == 2);
+    assert!(!w.app.meeting.analyzing());
+}
+
+#[test]
 fn a_dropped_connection_comes_back_and_the_session_goes_on() {
     let (gemini, google) = Gemini::new();
     let mut w = Window::ready(google);

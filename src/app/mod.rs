@@ -75,10 +75,10 @@ pub struct Meeting {
     pub key_in_use: Option<String>,
     /// Lo que se escribe en el historial.
     pub record: Option<history::Session>,
-    /// Respuesta mostrada que aún no está en el historial.
-    unsaved: Option<u64>,
-    pub analyzing: bool,
-    analyze_started: Option<Instant>,
+    /// Respuestas mostradas que aún no están en el historial.
+    unsaved: Vec<u64>,
+    /// La petición que se espera y desde cuándo: mientras tanto no se repite.
+    pending: Option<(u64, Instant)>,
     /// Cuándo se envió la última imagen de la pantalla.
     pub last_frame: Option<Instant>,
     /// Desde cuándo se simula una sesión, si es el caso.

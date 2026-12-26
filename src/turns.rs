@@ -11,9 +11,24 @@ pub enum Out {
     /// Lo que se va oyendo.
     Heard(String),
     /// Texto de una respuesta; el mismo `id` actualiza la misma tarjeta.
-    Show { id: u64, text: String },
+    Show {
+        id: u64,
+        /// La petición a la que contesta, si la hubo.
+        request: Option<u64>,
+        text: String,
+    },
     /// Turno terminado: se guarda en el historial.
-    Done { question: String, answer: String },
+    Done {
+        id: u64,
+        question: String,
+        answer: String,
+    },
+}
+
+/// Algo que pidió la persona: su número y su nombre (botón o mensaje).
+struct Asked {
+    id: u64,
+    label: String,
 }
 
 #[derive(Default)]
@@ -25,10 +40,10 @@ pub struct Turns {
     answer: String,
     id: u64,
     shown: bool,
-    /// Nombre de la petición (botón o mensaje) que se está atendiendo.
-    asked: Option<String>,
+    /// La petición que se está atendiendo.
+    asked: Option<Asked>,
     /// Petición hecha mientras aún se escribía otra respuesta.
-    next_asked: Option<String>,
+    next_asked: Option<Asked>,
     /// Falta el `turnComplete` de un turno cuyo texto ya se cerró: no debe borrar nada nuevo.
     closing: bool,
     /// La petición se hizo con una frase aún sin responder: el primer turno mudo es el de esa frase.
@@ -57,18 +72,19 @@ impl Turns {
         self.answer.is_empty() && self.asked.is_none()
     }
 
-    pub fn request(&mut self, label: String) {
+    pub fn request(&mut self, id: u64, label: String) {
+        let asked = Some(Asked { id, label });
         if self.answer.is_empty() {
             self.asked_over_speech = !self.heard.trim().is_empty();
-            self.asked = Some(label);
+            self.asked = asked;
         } else {
-            self.next_asked = Some(label);
+            self.next_asked = asked;
         }
     }
 
     /// ¿Lo que se está escribiendo responde a esta petición (y no hay otra más nueva esperando)?
-    pub fn answering(&self, label: &str) -> bool {
-        self.next_asked.is_none() && self.asked.as_deref() == Some(label)
+    pub fn answering(&self, id: u64) -> bool {
+        self.next_asked.is_none() && self.asked.as_ref().is_some_and(|a| a.id == id)
     }
 
     pub fn input(&mut self, text: &str) -> Vec<Out> {
@@ -84,10 +100,7 @@ impl Turns {
             let mut out = vec![Out::Heard(self.heard.trim().to_string())];
             if should_show(false, self.realtime, &self.heard) {
                 self.shown = true;
-                out.push(Out::Show {
-                    id: self.id,
-                    text: self.answer.clone(),
-                });
+                out.push(self.show());
             }
             out
         } else {
@@ -108,10 +121,15 @@ impl Turns {
             return Vec::new();
         }
         self.shown = true;
-        vec![Out::Show {
+        vec![self.show()]
+    }
+
+    fn show(&self) -> Out {
+        Out::Show {
             id: self.id,
+            request: self.asked.as_ref().map(|a| a.id),
             text: self.answer.clone(),
-        }]
+        }
     }
 
     fn finish(&mut self) -> Vec<Out> {
@@ -119,12 +137,13 @@ impl Turns {
         // En el historial queda lo pedido; lo oído se añade solo si es habla y no un ruido suelto.
         let heard = self.heard.trim();
         let question = match &self.asked {
-            Some(asked) if should_show(false, true, heard) => format!("{asked} — {heard}"),
-            Some(asked) => asked.clone(),
+            Some(asked) if should_show(false, true, heard) => format!("{} — {heard}", asked.label),
+            Some(asked) => asked.label.clone(),
             None => heard.to_string(),
         };
         if self.shown && !question.trim().is_empty() && !self.answer.trim().is_empty() {
             out.push(Out::Done {
+                id: self.id,
                 question: question.trim().to_string(),
                 answer: self.answer.trim().to_string(),
             });
@@ -178,7 +197,9 @@ mod tests {
 
     fn done(out: &[Out]) -> Option<(&str, &str)> {
         out.iter().find_map(|o| match o {
-            Out::Done { question, answer } => Some((question.as_str(), answer.as_str())),
+            Out::Done {
+                question, answer, ..
+            } => Some((question.as_str(), answer.as_str())),
             _ => None,
         })
     }
@@ -221,10 +242,10 @@ mod tests {
     #[test]
     fn a_button_pressed_right_after_an_answer_is_shown_even_in_manual_mode() {
         let mut t = Turns::default();
-        t.request("Resumir".into());
+        t.request(1, "Resumir".into());
         t.output("uno", false);
         t.generation_complete();
-        t.request("Explicar".into());
+        t.request(1, "Explicar".into());
         t.turn_complete(); // cierre del turno anterior: no debe borrar la petición nueva
         assert!(matches!(t.output("dos", false)[..], [Out::Show { .. }]));
         assert_eq!(done(&t.generation_complete()), Some(("Explicar", "dos")));
@@ -233,9 +254,9 @@ mod tests {
     #[test]
     fn a_button_pressed_while_still_writing_is_answered_after_the_cut() {
         let mut t = Turns::default();
-        t.request("Resumir".into());
+        t.request(1, "Resumir".into());
         t.output("a medias", false);
-        t.request("Explicar".into());
+        t.request(1, "Explicar".into());
         assert_eq!(done(&t.interrupted()), Some(("Resumir", "a medias")));
         t.turn_complete();
         assert!(matches!(t.output("nueva", false)[..], [Out::Show { .. }]));
@@ -274,7 +295,7 @@ mod tests {
     #[test]
     fn a_request_the_model_ignores_does_not_stay_pending() {
         let mut t = Turns::default();
-        t.request("Resumir".into());
+        t.request(1, "Resumir".into());
         t.turn_complete();
         assert!(t.idle());
         t.input("charla de fondo");
@@ -285,7 +306,7 @@ mod tests {
         // pero si había una frase en curso, el primer turno mudo es el de la frase
         let mut t = Turns::default();
         t.input("un momento");
-        t.request("Resumir".into());
+        t.request(1, "Resumir".into());
         t.turn_complete();
         assert!(matches!(t.output("x", false)[..], [Out::Show { .. }]));
     }
@@ -326,8 +347,8 @@ mod tests {
         assert!(matches!(t.output("Es…", true)[..], [Out::Show { .. }]));
         // Dos botones seguidos, antes de la primera palabra del primero.
         let mut t = Turns::default();
-        t.request("Resumir".into());
-        t.request("Explicar".into());
+        t.request(1, "Resumir".into());
+        t.request(1, "Explicar".into());
         t.interrupted();
         t.turn_complete();
         assert!(matches!(t.output("x", false)[..], [Out::Show { .. }]));
@@ -337,7 +358,7 @@ mod tests {
     fn a_silent_turn_that_reports_generation_complete_keeps_the_pending_request() {
         let mut t = Turns::default();
         t.input("un momento");
-        t.request("Resumir".into());
+        t.request(1, "Resumir".into());
         t.generation_complete(); // el modelo calla ante la frase
         t.turn_complete();
         assert!(matches!(t.output("x", false)[..], [Out::Show { .. }]));
@@ -347,7 +368,7 @@ mod tests {
     fn history_keeps_what_was_asked_and_adds_what_was_heard_only_if_it_is_speech() {
         let mut t = Turns::default();
         t.input("eh"); // ruido transcrito que ningún turno cerró
-        t.request("¿Cuánto es 2+2?".into());
+        t.request(1, "¿Cuánto es 2+2?".into());
         t.output("4", false);
         assert_eq!(
             done(&t.generation_complete()),
@@ -355,7 +376,7 @@ mod tests {
         );
         t.turn_complete();
         t.input("la capital de Perú");
-        t.request("Resumir".into());
+        t.request(1, "Resumir".into());
         t.output("Lima", false);
         assert_eq!(
             done(&t.generation_complete()),
@@ -366,11 +387,11 @@ mod tests {
     #[test]
     fn each_answer_keeps_its_own_card() {
         let mut t = Turns::default();
-        t.request("a".into());
+        t.request(1, "a".into());
         let first = t.output("x", false);
         t.generation_complete();
         t.turn_complete();
-        t.request("b".into());
+        t.request(1, "b".into());
         let second = t.output("y", false);
         let id = |o: &[Out]| match o[0] {
             Out::Show { id, .. } => id,

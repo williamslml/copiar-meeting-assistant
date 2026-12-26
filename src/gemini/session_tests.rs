@@ -49,6 +49,7 @@ fn start_params(params: SessionParams, heard: SharedHeard) -> (Session, Receiver
 
 fn ask(session: &Session, what: &str) {
     let _ = session.sender().send(Cmd::Text {
+        id: 1,
         label: what.into(),
         text: what.into(),
         frame: None,
@@ -64,6 +65,7 @@ async fn a_request_lost_in_a_cut_is_sent_again_and_answered() {
     say(&mut first, json!({ "setupComplete": {} })).await;
     wait_for(&rx, |e| matches!(e, Ev::Status(Status::Connected))).await;
     let _ = session.sender().send(Cmd::Text {
+        id: 1,
         label: "Resumir".into(),
         text: "resume".into(),
         frame: None,
@@ -111,6 +113,7 @@ async fn a_mute_server_does_not_leave_a_request_waiting_for_ever() {
     );
     let mut first = connected(&listener, &rx).await;
     let _ = session.sender().send(Cmd::Text {
+        id: 1,
         label: "Resumir".into(),
         text: "resume".into(),
         frame: None,
@@ -196,6 +199,7 @@ async fn an_automatic_screenshot_is_not_kept_for_after_a_reconnection() {
     say(&mut second, json!({ "setupComplete": {} })).await;
     wait_for(&rx, |e| matches!(e, Ev::Status(Status::Reconnected))).await;
     let _ = session.sender().send(Cmd::Text {
+        id: 1,
         label: "x".into(),
         text: "t".into(),
         frame: None,
@@ -211,6 +215,7 @@ async fn a_repeated_request_goes_with_its_own_screenshot() {
     let mut first = connected(&listener, &rx).await;
     let _ = session.sender().send(Cmd::Frame("foto".into()));
     let _ = session.sender().send(Cmd::Text {
+        id: 1,
         label: "Pantalla".into(),
         text: "mira".into(),
         frame: Some("foto".into()),
@@ -292,6 +297,7 @@ async fn after_a_reconnection_the_memory_is_not_a_turn_to_answer() {
     let (session, rx) = start(base, false);
     let mut first = connected(&listener, &rx).await;
     let ask = |label: &str, text: &str| Cmd::Text {
+        id: 1,
         label: label.into(),
         text: text.into(),
         frame: None,
@@ -323,6 +329,7 @@ async fn a_request_the_model_leaves_unanswered_frees_the_capture_button() {
     let (session, rx) = start(base, false);
     let mut ws = connected(&listener, &rx).await;
     let _ = session.sender().send(Cmd::Text {
+        id: 1,
         label: "Pantalla".into(),
         text: "mira".into(),
         frame: None,
@@ -333,7 +340,7 @@ async fn a_request_the_model_leaves_unanswered_frees_the_capture_button() {
         json!({ "serverContent": { "turnComplete": true } }),
     )
     .await;
-    wait_for(&rx, |e| matches!(e, Ev::AnalysisDone)).await;
+    wait_for(&rx, |e| matches!(e, Ev::AnalysisDone(1))).await;
     session.close();
 }
 
@@ -343,6 +350,7 @@ async fn a_repeated_setup_notice_does_not_send_the_request_again() {
     let (session, rx) = start(base, false);
     let mut ws = connected(&listener, &rx).await;
     let _ = session.sender().send(Cmd::Text {
+        id: 1,
         label: "x".into(),
         text: "t".into(),
         frame: None,

@@ -158,6 +158,7 @@ async fn a_noise_heard_before_the_switch_is_not_asked_again() {
     // Lo primero que llega es lo que se pide ahora, no el ruido.
     wait_for(&rx, |e| matches!(e, Ev::Status(Status::Reconnected))).await;
     let _ = session.sender().send(Cmd::Text {
+        id: 1,
         label: "x".into(),
         text: "siguiente".into(),
         frame: None,

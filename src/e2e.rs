@@ -246,6 +246,7 @@ impl<'a> Run<'a> {
 
     fn ask(&self, turn: &mut Turn, label: &str, text: &str) {
         self.send(Cmd::Text {
+            id: events::next_id(),
             label: label.into(),
             text: text.into(),
             frame: None,

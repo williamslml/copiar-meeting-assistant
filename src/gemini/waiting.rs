@@ -20,6 +20,7 @@ pub struct Waiting {
 
 #[derive(Clone)]
 pub struct Request {
+    pub id: u64,
     /// Nombre visible.
     pub label: String,
     /// Texto para el modelo.
@@ -33,7 +34,19 @@ impl Waiting {
     pub fn keep(&mut self, cmd: Cmd, reconnecting: bool) -> bool {
         match cmd {
             Cmd::Close => return false,
-            Cmd::Text { label, text, frame } => self.request = Some(Request { label, text, frame }),
+            Cmd::Text {
+                id,
+                label,
+                text,
+                frame,
+            } => {
+                self.request = Some(Request {
+                    id,
+                    label,
+                    text,
+                    frame,
+                })
+            }
             Cmd::Frame(b64) if !reconnecting => self.frame = Some(b64),
             Cmd::Frame(_) => {}
             Cmd::Audio(bytes) => self.hold(Some(bytes)),

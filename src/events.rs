@@ -16,6 +16,7 @@ pub enum Cmd {
     Frame(String),
     /// Petición escrita o de un botón: `label` es lo que ve el usuario; `text`, lo que se envía al modelo.
     Text {
+        id: u64,
         label: String,
         text: String,
         /// Captura que acompaña a la petición (ya enviada como `Frame`): se guarda por si hay que repetirla.
@@ -36,20 +37,27 @@ pub enum Ev {
     /// Texto de una respuesta: el mismo `id` actualiza la misma tarjeta, uno nuevo agrega otra.
     Response {
         id: u64,
+        /// La petición a la que contesta; nada si nadie la pidió (respuesta automática).
+        request: Option<u64>,
         text: String,
     },
     /// El usuario pidió recuperar el clic (desde la bandeja).
     ClickThroughOff,
     Turn {
+        /// Tarjeta con la respuesta.
+        id: u64,
         transcription: String,
         response: String,
     },
     ScreenAnalysis {
+        /// Tarjeta con la respuesta.
+        id: u64,
         prompt: String,
         response: String,
         model: String,
     },
-    AnalysisDone,
+    /// Esa petición ya no va a recibir nada más.
+    AnalysisDone(u64),
     /// Resultado de probar un modelo.
     Eval(Eval),
     EvalDone,

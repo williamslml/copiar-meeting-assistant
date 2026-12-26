@@ -2,7 +2,7 @@
 use super::connection::{serve, Outcome};
 use super::keyring::{Keys, Spare, QUOTA_PAUSE, REFUSED_PAUSE};
 use super::waiting::{Request, Waiting};
-use crate::events::{Cmd, Emitter, Ev, SessionEnd};
+use crate::events::{next_id, Cmd, Emitter, Ev, SessionEnd};
 use crate::heard::SharedHeard;
 use crate::service_errors::{error_advice, is_quota_error, is_refused, is_search_error};
 use crate::status::Status;
@@ -238,6 +238,7 @@ impl State {
             && should_show(false, self.realtime.load(Ordering::Relaxed), &said)
         {
             self.waiting.request = Some(Request {
+                id: next_id(),
                 label: said.clone(),
                 text: said,
                 frame: None,

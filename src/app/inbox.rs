@@ -10,26 +10,28 @@ impl App {
         match ev {
             Ev::Status(status) => self.on_status(status),
             Ev::Heard(text) => self.meeting.heard = text,
-            Ev::Response { id, text } => self.on_response(id, text),
+            Ev::Response { id, request, text } => self.on_response(id, request, text),
             Ev::Turn {
+                id,
                 transcription,
                 response,
             } => {
-                self.meeting.unsaved = None;
+                self.meeting.saved(id);
                 self.record(|s| s.add_turn(&transcription, &response));
             }
             Ev::ScreenAnalysis {
+                id,
                 prompt,
                 response,
                 model,
             } => {
-                self.meeting.unsaved = None;
+                self.meeting.saved(id);
                 models::prefer(&mut self.vision_models, &model);
                 self.record(|s| s.add_screen(prompt, &response, model));
             }
-            Ev::AnalysisDone => {
-                self.meeting.analyzing = false;
-                self.meeting.unsaved = None; // un aviso de fallo no es una respuesta
+            Ev::AnalysisDone(id) => {
+                self.meeting.release(id);
+                self.meeting.saved(id); // un aviso de fallo no es una respuesta
             }
             Ev::FrameSent => self.meeting.last_frame = Some(Instant::now()),
             Ev::KeySwitched(name) => self.on_key_switched(name),
@@ -74,10 +76,12 @@ impl App {
         self.meeting.status = status;
     }
 
-    fn on_response(&mut self, id: u64, text: String) {
-        self.meeting.analyzing = false;
-        if self.meeting.record.is_some() {
-            self.meeting.unsaved = Some(id);
+    fn on_response(&mut self, id: u64, request: Option<u64>, text: String) {
+        if let Some(request) = request {
+            self.meeting.release(request);
+        }
+        if self.meeting.record.is_some() && !self.meeting.unsaved.contains(&id) {
+            self.meeting.unsaved.push(id);
         }
         self.meeting.answers.put(id, &self.meeting.heard, text);
     }
@@ -94,7 +98,7 @@ impl App {
 
     /// La sesión se acabó sola: lo que se estaba esperando ya no va a llegar.
     fn on_session_lost(&mut self, reason: SessionEnd) {
-        self.meeting.analyzing = false;
+        self.meeting.pending = None;
         let text = self.lang.tr(match reason {
             SessionEnd::Quota => "Gemini quota exhausted. Try again later or choose another model.",
             SessionEnd::Network => "The connection was lost. Start the session again.",

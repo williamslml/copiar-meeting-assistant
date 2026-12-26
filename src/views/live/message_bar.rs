@@ -66,7 +66,7 @@ impl App {
 
     fn capture_button(&mut self, ui: &mut egui::Ui, rect: Rect, compact: bool) {
         let (pal, lang) = (self.pal, self.lang);
-        let analyzing = self.meeting.analyzing;
+        let analyzing = self.meeting.analyzing();
         let label = if analyzing {
             lang.tr("Analyzing...")
         } else {
