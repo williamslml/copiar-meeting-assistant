@@ -216,6 +216,7 @@ fn resize_grips(ctx: &egui::Context, full: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{paint, screen};
     use crate::{i18n::Lang, shortcuts, theme};
 
     #[test]
@@ -226,14 +227,9 @@ mod tests {
         let keys: Vec<String> = shortcuts::default_keybinds().into_values().collect();
         let msg = busy_shortcuts_message(Lang::Es, &keys);
         let mut rect = Rect::NOTHING;
-        let input = egui::RawInput {
-            screen_rect: Some(full),
-            ..Default::default()
-        };
-        let mut out = ctx.run_ui(input, |ui| {
+        paint(&ctx, screen(full.size()), |ui| {
             rect = paint_toast(ui.painter(), full, &msg, &theme::palette("dark"), 1.0);
         });
-        out.textures_delta.clear();
         assert!(full.contains_rect(rect), "{rect:?}");
     }
 }

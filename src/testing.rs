@@ -1,5 +1,6 @@
 //! Apoyo para las pruebas: carpetas temporales que se borran solas, datos separados de los de la persona
 //! y servidores locales en lugar de Google.
+use eframe::egui;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -226,4 +227,23 @@ pub fn http_server_logged(
 pub fn plain(status: &str, kind: &str, body: &str) -> Script {
     let head = format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
     vec![([head.as_bytes(), body.as_bytes()].concat(), 0)]
+}
+
+/// Lo que recibe una interfaz sin ventana del tamaño pedido.
+pub fn screen(size: egui::Vec2) -> egui::RawInput {
+    egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+        ..Default::default()
+    }
+}
+
+/// Pinta un fotograma sin ventana: las texturas no tienen dónde cargarse.
+pub fn paint(
+    ctx: &egui::Context,
+    input: egui::RawInput,
+    add: impl FnMut(&mut egui::Ui),
+) -> egui::FullOutput {
+    let mut output = ctx.run_ui(input, add);
+    output.textures_delta.clear();
+    output
 }

@@ -1,5 +1,5 @@
 //! La app en una ventana de prueba y el Gemini local con el que habla.
-use crate::testing::{accept_at, app_data, read, say, AppData, Server};
+use crate::testing::{accept_at, app_data, paint, read, say, AppData, Server};
 use crate::{app::*, gemini, history, system::System};
 use eframe::egui::{self, Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape, Vec2};
 use serde_json::{json, Value};
@@ -73,9 +73,7 @@ impl Window {
         };
         let app = &mut self.app;
         app.tick(&self.ctx);
-        let mut out = self.ctx.run_ui(input, |ui| app.paint(ui));
-        out.textures_delta.clear();
-        out
+        paint(&self.ctx, input, |ui| app.paint(ui))
     }
 
     /// La pantalla ya asentada (los desplazamientos y las medidas necesitan varios fotogramas).

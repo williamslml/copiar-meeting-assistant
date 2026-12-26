@@ -1,5 +1,6 @@
 //! Cómo se coloca el contenido: tarjetas, filas, separadores y desplazamiento.
 use super::*;
+use crate::theme::CARD_RADIUS;
 
 /// Ancho común de los desplegables y los interruptores de las filas de configuración.
 pub const CONTROL_W: f32 = 150.0;
@@ -24,7 +25,7 @@ pub fn card<R>(ui: &mut egui::Ui, p: &Palette, add: impl FnOnce(&mut egui::Ui) -
     egui::Frame::NONE
         .fill(p.elevated)
         .stroke(Stroke::new(1.0, p.border))
-        .corner_radius(12.0)
+        .corner_radius(CARD_RADIUS)
         .inner_margin(egui::Margin::symmetric(18, 14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());

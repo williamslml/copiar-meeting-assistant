@@ -16,6 +16,13 @@ pub struct Palette {
     pub amber: Color32,
 }
 
+/// Redondeo de los controles.
+pub const CONTROL_RADIUS: u8 = 8;
+/// Redondeo de las tarjetas y las ventanas que se abren dentro.
+pub const CARD_RADIUS: u8 = 12;
+/// Color de los enlaces, igual en los dos temas.
+pub const LINK: Color32 = Color32::from_rgb(96, 165, 250);
+
 pub const THEMES: [(&str, &str); 2] = [("dark", "Dark"), ("light", "Light")];
 
 fn hex(s: &str) -> Color32 {

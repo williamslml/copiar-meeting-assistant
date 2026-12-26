@@ -7,7 +7,7 @@ use crate::{
     app::{App, TestState, View},
     appicon,
     logo::Part,
-    theme::mix,
+    theme::{mix, CARD_RADIUS},
     ui::*,
 };
 use eframe::egui::{
@@ -28,7 +28,7 @@ const CLOSE_RED: Color32 = Color32::from_rgb(232, 17, 35);
 impl App {
     pub(super) fn sidebar_ui(&mut self, ui: &mut egui::Ui, sidebar: Rect) {
         let corner = CornerRadius {
-            sw: 12,
+            sw: CARD_RADIUS,
             ..CornerRadius::ZERO
         };
         let fill = mix(self.pal.bg, self.pal.elevated, 0.5);

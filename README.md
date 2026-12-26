@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
-  <img src="docs/images/logo-light.svg" alt="copIAr" width="320">
+  <img src="assets/logo-light.svg" alt="copIAr" width="320">
 </picture>
 
 **Tu copiloto de IA en tiempo real que escucha, observa y responde al momento en cualquier situación.**

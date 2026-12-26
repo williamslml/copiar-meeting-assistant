@@ -1,5 +1,5 @@
 //! Historial: la lista de sesiones, con su búsqueda.
-use crate::{app::App, history, history_text, ui::*};
+use crate::{app::App, history, history_text, theme::CONTROL_RADIUS, ui::*};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 
 /// Lo que se pulsó en la fila de una sesión.
@@ -152,9 +152,9 @@ impl App {
                 egui::Button::new(text)
                     .fill(pal.bg)
                     .stroke(Stroke::new(1.0, pal.border))
-                    .corner_radius(8.0),
+                    .corner_radius(CONTROL_RADIUS),
             );
-            focus_ring(&ui, &pal, &resp, resp.rect, 8.0);
+            focus_ring(&ui, &pal, &resp, resp.rect, CONTROL_RADIUS.into());
             if resp.clicked() {
                 answer = Some(choice);
             }
