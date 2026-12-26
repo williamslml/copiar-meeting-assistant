@@ -8,7 +8,7 @@ Guardar hasta 5 claves y pasar a la siguiente cuando la activa agota su cuota, s
 
 ## Uso previsto
 
-Una clave por cuenta de Google, cada una creada en esa cuenta desde [Google AI Studio](https://aistudio.google.com/apikey), para usar el plan gratuito de cada una. Como cada cuenta tiene su propio proyecto, sus cuotas se suman. La pantalla de *Conexión* lo indica: "Agrega claves de otras cuentas de Google".
+Una clave por cuenta de Google, cada una creada en esa cuenta desde [Google AI Studio](https://aistudio.google.com/apikey), para usar el plan gratuito de cada una. Como cada cuenta tiene su propio proyecto, sus cuotas se suman. La guía de uso explica cómo hacerlo.
 
 ## Límites de Google que condicionan el diseño
 

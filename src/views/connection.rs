@@ -68,40 +68,50 @@ impl App {
         });
     }
 
+    /// La clave principal, con el botón de mostrarla dentro del campo.
     fn key_field(&mut self, ui: &mut egui::Ui) {
         let (pal, lang) = (self.pal, self.lang);
-        ui.horizontal(|ui| {
-            let width = ui.available_width() - 44.0;
-            let edit = ui.add(
-                egui::TextEdit::singleline(&mut self.creds.api_key)
-                    .password(!self.keys.show)
-                    .hint_text(lang.tr("Paste your key here"))
-                    .margin(field_margin())
-                    .desired_width(width),
+        let width = ui.available_width();
+        // El texto termina antes del botón: una clave larga no queda debajo.
+        let margin = egui::Margin {
+            right: 44,
+            ..field_margin()
+        };
+        let edit = ui.add(
+            egui::TextEdit::singleline(&mut self.creds.api_key)
+                .password(!self.keys.show)
+                .hint_text(lang.tr("Paste your key here"))
+                .margin(margin)
+                .desired_width(width),
+        );
+        if self.keys.missing_until.is_some() {
+            ui.painter().rect_stroke(
+                edit.rect.expand(1.0),
+                9.0,
+                Stroke::new(1.5, pal.red),
+                StrokeKind::Outside,
             );
-            if self.keys.missing_until.is_some() {
-                ui.painter().rect_stroke(
-                    edit.rect.expand(1.0),
-                    9.0,
-                    Stroke::new(1.5, pal.red),
-                    StrokeKind::Outside,
-                );
-            }
-            if edit.changed() {
-                self.main_key_typed(ui.ctx());
-            }
-            let (icon, tip) = if self.keys.show {
-                (ICON_HIDE, lang.tr("Hide key"))
-            } else {
-                (ICON_VIEW, lang.tr("Show key"))
-            };
-            if icon_button(ui, &pal, icon, 38.0)
-                .on_hover_text(tip)
-                .clicked()
-            {
-                self.keys.show = !self.keys.show;
-            }
-        });
+        }
+        if edit.changed() {
+            self.main_key_typed(ui.ctx());
+        }
+        let (icon, tip) = if self.keys.show {
+            (ICON_HIDE, lang.tr("Hide key"))
+        } else {
+            (ICON_VIEW, lang.tr("Show key"))
+        };
+        let eye = IconAt {
+            id: "show_key",
+            icon,
+            tip,
+            color: pal.text,
+            enabled: true,
+        };
+        let center = edit.rect.right_center() - Vec2::new(22.0, 0.0);
+        let rect = egui::Rect::from_center_size(center, Vec2::splat(30.0));
+        if eye.show(ui, &pal, rect).clicked() {
+            self.keys.show = !self.keys.show;
+        }
     }
 
     /// Lista para elegir: solo los modelos que sirven para la app, con el recomendado marcado.
