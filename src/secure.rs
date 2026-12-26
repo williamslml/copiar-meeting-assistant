@@ -21,6 +21,8 @@ fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
     let mut output = CRYPT_INTEGER_BLOB::default();
     // Sin cuadros de Windows: un byte dañado puede hacer que pida una contraseña y la app no arranque.
     let flags = CRYPTPROTECT_UI_FORBIDDEN;
+    // SAFETY: `input` apunta a `data`, que vive durante la llamada y no se modifica. Si sale bien,
+    // `output` describe memoria que reservó Windows: se copia y se libera una sola vez.
     unsafe {
         let done = if protect {
             CryptProtectData(
@@ -60,6 +62,19 @@ fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&temp, path)
 }
 
+/// Repite algo que falla mientras otro programa retiene un archivo, con una pausa entre intentos.
+pub fn insist<T>(times: u32, mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
+    for left in (0..times).rev() {
+        if let Some(done) = attempt() {
+            return Some(done);
+        }
+        if left > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+    None
+}
+
 static SAVE_FAILED: AtomicBool = AtomicBool::new(false);
 
 /// ¿Falló algún guardado desde la última vez que se preguntó? La interfaz lo convierte en aviso.
@@ -69,14 +84,11 @@ pub fn take_save_failure() -> bool {
 
 /// Escribe de una pieza, insistiendo si otro programa retiene el archivo un momento.
 fn write_retrying(path: &Path, data: &[u8]) -> bool {
-    for _ in 0..10 {
-        if write_atomic(path, data).is_ok() {
-            return true;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+    let written = insist(10, || write_atomic(path, data).ok()).is_some();
+    if !written {
+        let _ = std::fs::remove_file(path.with_extension("tmp"));
     }
-    let _ = std::fs::remove_file(path.with_extension("tmp"));
-    false
+    written
 }
 
 /// Guarda como JSON; con `private`, cifrado para que solo lo lea esta cuenta de Windows.
@@ -113,11 +125,7 @@ fn try_save<T: Serialize + ?Sized>(path: &Path, value: &T, private: bool) -> boo
 
 /// Aparta un archivo dañado sin dejarlo legible ni pisar uno apartado antes.
 fn set_aside(path: &Path, data: &[u8]) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let kept = path.with_extension(format!("{now}.dañado"));
+    let kept = path.with_extension(format!("{}.dañado", crate::clock::now_ms()));
     let sealed = if data.starts_with(MAGIC) {
         Some(data.to_vec())
     } else {
@@ -151,15 +159,15 @@ pub fn seal_existing(path: &Path) {
 /// tomarlo por inexistente haría arrancar de fábrica y pisar lo guardado.
 fn read_retrying(path: &Path) -> Option<Vec<u8>> {
     unread().retain(|p| p != path);
-    for _ in 0..20 {
-        match std::fs::read(path) {
-            Ok(data) => return Some(data),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
-        }
+    let read = insist(20, || match std::fs::read(path) {
+        Ok(data) => Some(Some(data)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(None),
+        Err(_) => None,
+    });
+    if read.is_none() {
+        unread().push(path.to_path_buf());
     }
-    unread().push(path.to_path_buf());
-    None
+    read.flatten()
 }
 
 /// Archivos que están ahí pero no se pudieron leer: no se escribe encima hasta que se lean.

@@ -1,0 +1,199 @@
+//! Los flujos principales sobre la app entera, sin ventana, bandeja, atajos, audio ni pantalla reales.
+mod screens;
+mod window;
+
+use self::window::*;
+use crate::testing::{http_server, plain, refuse};
+use crate::{app::*, gemini, history, models, settings, status::Status};
+use serde_json::json;
+use std::time::{Duration, Instant};
+
+#[test]
+fn the_menu_opens_each_screen() {
+    let mut w = Window::ready(nowhere());
+    for (entry, title) in [
+        ("Perfiles", "Mis perfiles"),
+        ("Conexión", "Más claves (una por cuenta)"),
+        (
+            "Historial",
+            "Aún no hay sesiones. Inicia una desde Comenzar.",
+        ),
+        ("Configuración", "Captura"),
+        ("Atajos", "Mover ventana arriba"),
+        ("Comenzar", "Idioma de la reunión"),
+    ] {
+        w.click(entry);
+        w.wait("el historial", |a| !a.history.loading);
+        assert!(w.shows(title), "{entry}: no se ve «{title}»");
+    }
+}
+
+#[test]
+fn a_session_is_heard_answered_saved_and_ended() {
+    let (gemini, google) = Gemini::new();
+    let mut w = Window::ready(google);
+    w.click("Iniciar ahora");
+    let (mut ws, key, _) = gemini.connect();
+    assert_eq!(key, "k-uno");
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
+    gemini.answer(
+        &mut ws,
+        "¿Cuántos años tienes de experiencia?",
+        "Cuatro años.",
+    );
+    w.wait("la respuesta guardada", |a| {
+        a.meeting
+            .record
+            .as_ref()
+            .is_some_and(|s| s.conversation_history.len() == 1)
+    });
+    assert!(w.shows("Cuatro años."));
+    w.app.end_session();
+    assert!(w.app.live.is_none() && w.app.view == View::Home);
+    let saved = w.saved_sessions();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].conversation_history[0].ai_response, "Cuatro años.");
+}
+
+#[test]
+fn ending_halfway_keeps_the_answer_being_written() {
+    let (gemini, google) = Gemini::new();
+    let mut w = Window::ready(google);
+    w.app.start_session();
+    let (mut ws, ..) = gemini.connect();
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
+    w.app.quick_ask("Resumir", "Resume");
+    assert_eq!(gemini.read(&mut ws)["realtimeInput"]["text"], "Resume");
+    gemini.say(
+        &mut ws,
+        json!({ "serverContent": { "outputTranscription": { "text": "A medias" } } }),
+    );
+    w.wait("el principio de la respuesta", |a| {
+        !a.meeting.answers.is_empty()
+    });
+    w.app.end_session();
+    let saved = w.saved_sessions();
+    assert_eq!(saved[0].conversation_history[0].ai_response, "A medias");
+}
+
+#[test]
+fn a_dropped_connection_comes_back_and_the_session_goes_on() {
+    let (gemini, google) = Gemini::new();
+    let mut w = Window::ready(google);
+    w.app.start_session();
+    let (ws, ..) = gemini.connect();
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
+    drop(ws);
+    w.wait("el aviso", |a| {
+        matches!(a.meeting.status, Status::Reconnecting { .. })
+    });
+    let (mut ws, key, _) = gemini.connect();
+    assert_eq!(key, "k-uno");
+    w.wait("la reconexión", |a| {
+        a.meeting.status == Status::Reconnected
+    });
+    gemini.answer(&mut ws, "¿Sigues ahí conmigo ahora?", "Aquí sigo.");
+    w.wait("la respuesta", |a| {
+        a.meeting
+            .answers
+            .current()
+            .is_some_and(|x| x.text == "Aquí sigo.")
+    });
+}
+
+#[test]
+fn a_spent_key_gives_way_to_the_next_one_and_says_so() {
+    let (gemini, google) = Gemini::new();
+    let mut w = Window::ready(google);
+    w.app.creds.extra = vec![settings::ExtraKey {
+        name: "Trabajo".into(),
+        api_key: "k-dos".into(),
+        model: String::new(),
+    }];
+    w.app.start_session();
+    let (mut ws, ..) = gemini.connect();
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
+    gemini
+        .rt
+        .block_on(refuse(&mut ws, "You exceeded your current quota"));
+    let (_ws, key, _) = gemini.connect();
+    assert_eq!(key, "k-dos");
+    w.wait("el cambio de clave", |a| {
+        a.meeting.key_in_use.as_deref() == Some("Trabajo")
+    });
+    assert!(w.shows("Trabajo"));
+}
+
+#[test]
+fn erasing_everything_leaves_nothing_on_disk_nor_on_screen() {
+    let (gemini, google) = Gemini::new();
+    let mut w = Window::ready(google);
+    w.app.start_session();
+    let (mut ws, ..) = gemini.connect();
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
+    gemini.answer(&mut ws, "¿Cuántos años tienes de experiencia?", "Cuatro.");
+    w.wait("la respuesta", |a| !a.meeting.answers.is_empty());
+    w.app.prefs.custom_prompt = "Mi currículum".into();
+    w.app.prefs_dirty = Some(Instant::now());
+    w.app.creds_dirty = Some(Instant::now());
+    let ctx = w.ctx.clone();
+    w.app.erase_all(&ctx);
+    for _ in 0..20 {
+        w.frame(Vec::new());
+        std::thread::sleep(Duration::from_millis(50)); // más que la pausa de guardado
+    }
+    assert!(w.saved_sessions().is_empty());
+    assert!(settings::load_credentials().api_key.is_empty());
+    assert!(settings::load_prefs().custom_prompt.is_empty());
+    assert!(w.app.meeting.answers.is_empty() && w.app.creds.api_key.is_empty());
+    let left: Vec<_> = walk(&w.data.dir);
+    assert!(left.iter().all(|t| !t.contains("k-uno")), "{left:?}");
+}
+
+/// El contenido de todos los archivos de la carpeta.
+fn walk(dir: &std::path::Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        if entry.path().is_dir() {
+            out.extend(walk(&entry.path()));
+        } else {
+            let bytes = std::fs::read(entry.path()).unwrap();
+            out.push(String::from_utf8_lossy(&bytes).into_owned());
+        }
+    }
+    out
+}
+
+#[test]
+fn testing_the_key_loads_the_models_and_remembers_it() {
+    let body = r#"{"models":[{"name":"models/gemini-9-flash-live","supportedGenerationMethods":["bidiGenerateContent"]},{"name":"models/gemini-9-flash","supportedGenerationMethods":["generateContent"]}]}"#;
+    let (http, _) = http_server(move |_| plain("200 OK", "application/json", body));
+    let mut w = Window::open(gemini::Endpoint { http, ..nowhere() });
+    w.app.config.onboarded = true;
+    w.app.creds.api_key = " k-uno ".into();
+    w.app.view = View::Connection;
+    w.click("Probar conexión");
+    w.wait("la lista de modelos", |a| a.test == TestState::Ok);
+    assert_eq!(w.app.models, ["gemini-9-flash-live"]);
+    assert_eq!(w.app.vision_models, ["gemini-9-flash"]);
+    assert_eq!(settings::load_credentials().api_key.trim(), "k-uno");
+    assert_eq!(models::load_models().unwrap().live, ["gemini-9-flash-live"]);
+}
+
+#[test]
+fn a_saved_session_is_found_opened_and_deleted() {
+    let mut w = Window::open_with(nowhere(), |_| {
+        let mut s = demo_sessions().remove(0);
+        s.session_id = "7".into();
+        history::save_session(&s);
+    });
+    w.app.config.onboarded = true;
+    w.click("Historial");
+    w.wait("el historial", |a| a.history.list.len() == 1);
+    w.app.history.selected = Some(0);
+    assert!(w.shows("Detalle de la sesión"));
+    w.app.history.selected = None;
+    w.app.history.confirm_row = Some("7".into());
+    w.click("Borrar");
+    assert!(w.app.history.list.is_empty() && w.saved_sessions().is_empty());
+}

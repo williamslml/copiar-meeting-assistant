@@ -9,7 +9,7 @@ Las reglas de seguridad de este proyecto.
 
 ## Entradas
 
-- Adjuntos: 30 MB por archivo como máximo, y se envían los primeros 60 000 caracteres (`src/attachments.rs`).
+- Adjuntos: 30 MB por archivo como máximo, y se envían los primeros 60 000 caracteres (`src/attachments/`).
 - Perfiles: se validan con `profiles::validate`.
 
 ## Acceso

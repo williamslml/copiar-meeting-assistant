@@ -210,7 +210,7 @@ mod tests {
     #[test]
     fn every_default_keybind_can_be_a_global_shortcut() {
         for s in &ALL {
-            assert!(keys::is_safe(s.combo), "{}: {}", s.key, s.combo);
+            assert!(global_key(s.combo).is_some(), "{}: {}", s.key, s.combo);
         }
     }
 }

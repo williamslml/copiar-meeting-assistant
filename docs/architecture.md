@@ -90,9 +90,11 @@ flowchart LR
   m_attachments --> m_store
   m_audio --> m_clock
   m_audio --> m_events
+  m_bench --> m_audio
   m_bench --> m_evals
   m_bench --> m_gemini
   m_bench --> m_service_errors
+  m_e2e --> m_audio
   m_e2e --> m_events
   m_e2e --> m_gemini
   m_e2e --> m_heard
@@ -112,6 +114,18 @@ flowchart LR
   m_events --> m_models
   m_events --> m_shortcuts
   m_events --> m_status
+  m_flow_tests --> m_app
+  m_flow_tests --> m_attachments
+  m_flow_tests --> m_dev
+  m_flow_tests --> m_gemini
+  m_flow_tests --> m_history
+  m_flow_tests --> m_i18n
+  m_flow_tests --> m_models
+  m_flow_tests --> m_profiles
+  m_flow_tests --> m_settings
+  m_flow_tests --> m_status
+  m_flow_tests --> m_system
+  m_flow_tests --> m_testing
   m_gemini --> m_events
   m_gemini --> m_heard
   m_gemini --> m_models
@@ -133,6 +147,7 @@ flowchart LR
   m_profiles --> m_prompts
   m_profiles --> m_store
   m_screen --> m_platform
+  m_secure --> m_clock
   m_settings --> m_i18n
   m_settings --> m_store
   m_shortcuts --> m_keys

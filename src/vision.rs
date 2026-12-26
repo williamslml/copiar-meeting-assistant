@@ -431,8 +431,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn nothing_is_captured_or_queued_while_the_session_is_not_connected() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let (ev_tx, ev_rx) = std::sync::mpsc::channel();
-        let em = Emitter::new(ev_tx, eframe::egui::Context::default());
+        let (em, ev_rx) = Emitter::for_test();
         let mode = Arc::new(AtomicU8::new(ScreenMode::Always.to_u8()));
         let ready = Arc::new(AtomicBool::new(false));
         let task = tokio::spawn(run(Watch {

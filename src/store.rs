@@ -57,14 +57,11 @@ pub fn history_lock() -> std::sync::MutexGuard<'static, ()> {
 
 /// Borra un archivo, insistiendo si otro programa lo retiene un momento. Si ya no estaba, también vale.
 pub fn remove_retrying(path: &Path) -> bool {
-    for _ in 0..10 {
-        match fs::remove_file(path) {
-            Ok(()) => return true,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
-        }
-    }
-    false
+    secure::insist(10, || match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => None,
+        _ => Some(()),
+    })
+    .is_some()
 }
 
 /// Borra la carpeta archivo por archivo, para que uno en uso no salve a los demás; `false` si algo quedó.
@@ -85,15 +82,7 @@ fn clear_dir(dir: &Path) -> bool {
 pub fn clear_all() -> bool {
     let _history = history_lock();
     let dir = config_dir();
-    let mut gone = false;
-    for _ in 0..5 {
-        gone = clear_dir(&dir) || !dir.exists();
-        if gone {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    gone
+    secure::insist(10, || (clear_dir(&dir) || !dir.exists()).then_some(())).is_some()
 }
 
 #[cfg(test)]

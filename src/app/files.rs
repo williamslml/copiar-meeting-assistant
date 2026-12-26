@@ -81,8 +81,7 @@ mod tests {
 
     #[test]
     fn reading_the_history_does_not_block_the_window() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let em = Emitter::new(tx, egui::Context::default());
+        let (em, rx) = Emitter::for_test();
         let (release, wait) = std::sync::mpsc::channel::<()>();
         read_history(em, 7, move || {
             // Si se leyera en este hilo, aquí se quedaría hasta agotar el plazo.

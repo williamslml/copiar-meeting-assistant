@@ -164,10 +164,8 @@ impl Turns {
             return self.finish();
         }
         // Turno en el que el modelo decidió callar: ni la frase ni la petición quedan pendientes.
-        if std::mem::take(&mut self.asked_over_speech) {
-            self.heard.clear();
-        } else {
-            self.heard.clear();
+        self.heard.clear();
+        if !std::mem::take(&mut self.asked_over_speech) {
             self.asked = None;
         }
         Vec::new()

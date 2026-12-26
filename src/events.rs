@@ -144,9 +144,9 @@ mod tests {
 
     #[test]
     fn events_of_a_closed_session_are_dropped() {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (em, rx) = Emitter::for_test();
         let current = Arc::new(AtomicU64::new(1));
-        let em = Emitter::new(tx, egui::Context::default()).for_session(current.clone(), 1);
+        let em = em.for_session(current.clone(), 1);
         em.status(Status::Listening);
         assert!(em.is_current());
         current.store(2, Ordering::SeqCst);

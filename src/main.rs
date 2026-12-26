@@ -49,9 +49,12 @@ use std::sync::Arc;
 fn main() -> eframe::Result {
     // Proceso hijo que solo lee un PDF (ver `attachments`): va antes de la instancia única.
     let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|a| a == attachments::PDF_CHILD_ARG) {
+    if args
+        .next()
+        .is_some_and(|a| a == attachments::pdf::CHILD_ARG)
+    {
         if let Some(path) = args.next() {
-            attachments::pdf_child(path.as_ref());
+            attachments::pdf::child(path.as_ref());
         }
         return Ok(());
     }
