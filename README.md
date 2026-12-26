@@ -14,24 +14,46 @@
 <img src="https://img.shields.io/badge/Licencia-MIT-22863A?style=for-the-badge" alt="Licencia MIT">
 </p>
 
-[Instalación](#instalación) · [Funcionamiento](#funcionamiento) · [Seguridad](#seguridad) · [Desarrollo](#desarrollo)
+[Qué resuelve](#qué-resuelve) · [Instalación](#instalación) · [Funcionamiento](#funcionamiento) · [Seguridad](#seguridad) · [Desarrollo](#desarrollo)
 
 </div>
 
 ---
 
+## Qué resuelve
+
+- **Elegir el modelo:** al probar tu conexión, la app prueba en vivo los modelos de Gemini que admite tu clave, con audio hablado e imagen, y recomienda el que oye, acierta más y responde antes. La prueba consume parte de tu cuota.
+- **Quedarte sin cuota en plena reunión:** cuando una clave agota su cuota, la sesión sigue con la siguiente que hayas guardado, hasta 5. Conserva los últimos turnos y lo oído hace poco, no la reunión entera.
+
+Las condiciones de Google piden no eludir sus límites: sumar cuentas puede considerarse eso y Google podría suspenderlas. Lee [Usar varias cuentas](docs/user-guide.md#usar-varias-cuentas) antes de agregar otra clave.
+
 ## Instalación
 
-Necesitas Windows 10 u 11, Rust estable, las herramientas de C++ de Visual Studio (MSVC) y una clave gratuita de [Google AI Studio](https://aistudio.google.com/apikey).
+Necesitas Windows 10 u 11 de 64 bits y una clave gratuita de [Google AI Studio](https://aistudio.google.com/apikey). No hay instalador ni hace falta otro programa.
+
+1. Abre la [última versión](https://github.com/williamslml/copiar-meeting-assistant/releases/latest) y descarga `copiar-rs.exe`, en **Assets**.
+2. Guárdalo en una carpeta tuya y ábrelo con doble clic.
+3. Elige el idioma y pulsa **Comenzar**.
+4. En **Conexión**, pega tu clave y pulsa **Probar conexión**.
+
+### Aviso de Windows
+
+El ejecutable no está firmado, así que Windows no puede comprobar quién lo publica y SmartScreen puede mostrar «Windows protegió su PC». Antes de seguir, comprueba que es el archivo publicado. En la carpeta donde lo guardaste, haz clic derecho en un espacio vacío, elige **Abrir en Terminal** (en Windows 10, `Mayús` + clic derecho y **Abrir la ventana de PowerShell aquí**) y ejecuta:
 
 ```powershell
-git clone https://github.com/williamslml/copiar-meeting-assistant.git
-cd copiar-meeting-assistant
-cargo build --release
-.\target\release\copiar-rs.exe
+Get-FileHash .\copiar-rs.exe
 ```
 
-La primera vez, pega tu clave en **Conexión** y pulsa *Probar conexión*. Puedes agregar las claves de hasta 4 cuentas más: la app pasa a la siguiente cuando una agota su cuota. Para actualizar, ejecuta `git pull` y vuelve a compilar.
+El resultado debe coincidir con el `sha256` que aparece junto al archivo en la página de la versión; no importan las mayúsculas. Si no coincide, bórralo. Si coincide y confías en este proyecto, pulsa **Más información** y **Ejecutar de todas formas**.
+
+Si Windows o tu organización lo bloquean sin darte esa opción, no desactives la protección: en ese equipo no podrás usar la app mientras no esté firmada o tu organización no la permita.
+
+### Actualizar
+
+1. Cierra copIAr: Windows no deja reemplazarlo mientras está abierto.
+2. Descarga `copiar-rs.exe` de la [última versión](https://github.com/williamslml/copiar-meeting-assistant/releases/latest) y reemplaza el anterior.
+
+Tus claves, perfiles e historial se conservan: están en `%APPDATA%\copiar-config`, no junto al ejecutable.
 
 ## Funcionamiento
 
@@ -64,7 +86,20 @@ El cifrado no protege de un programa que se ejecute con tu usuario. Los detalles
 | `assets/` | Recursos que se incluyen al compilar. |
 | `docs/` | Arquitectura, guías y especificación. |
 
-Pruebas:
+### Compilar
+
+Si prefieres compilar la app desde el código, necesitas además Rust estable y las herramientas de C++ de Visual Studio (MSVC):
+
+```powershell
+git clone https://github.com/williamslml/copiar-meeting-assistant.git
+cd copiar-meeting-assistant
+cargo build --release
+.\target\release\copiar-rs.exe
+```
+
+Para actualizar, ejecuta `git pull` y vuelve a compilar.
+
+### Probar
 
 ```powershell
 cargo test   # pruebas automáticas

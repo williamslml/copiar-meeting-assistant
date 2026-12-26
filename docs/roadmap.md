@@ -9,7 +9,6 @@ Un copiloto de IA para Windows que sigue la conversación en tiempo real y ayuda
 ## Now
 
 <!-- En qué se trabaja ahora, con el enlace a su issue y, si la tiene, a su especificación en docs/specs/. -->
-- **Ejecutable descargable:** cada versión publicada trae el `.exe`, y el README explica cómo instalarlo sin compilar y qué resuelve la app (prueba de modelos en vivo y cambio de clave al agotarse la cuota). Issue: [#14](https://github.com/williamslml/copiar-meeting-assistant/issues/14).
 - **Micrófono opcional:** apagado por defecto, para que la IA sepa también qué dijiste tú. Cambia la promesa de no abrir el micrófono: actualiza la guía de uso y `guidelines/security.md`. Issue: [#15](https://github.com/williamslml/copiar-meeting-assistant/issues/15).
 - **Aviso de versión nueva:** la app avisa cuando hay una versión más reciente. Issue: [#16](https://github.com/williamslml/copiar-meeting-assistant/issues/16).
 - **Etiqueta al reconectar:** el contexto se reenvía como "[Interviewer]" en cualquier perfil; debe corresponder al perfil de la sesión. Issue: [#17](https://github.com/williamslml/copiar-meeting-assistant/issues/17).
