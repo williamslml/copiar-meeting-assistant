@@ -1,13 +1,16 @@
 //! Banco de casos contra Gemini real, con el mismo código de sesión que usa la app.
 //! No se ejecuta solo: `COPIAR_E2E=<carpeta> cargo test live_cases -- --ignored --nocapture`.
 //! La carpeta lleva `casos.json` (y los audios e imágenes que cite); escribe `resultados.json`.
-//! Usa la clave y el modelo guardados en la configuración de la app (nunca se muestran).
+//! Usa la clave y el modelo guardados en la configuración de la app: solo los lee, y la clave nunca se muestra.
+mod relay;
 
+use self::relay::{Cut, Relay};
 use crate::events::{self, Cmd, Emitter, Ev};
 use crate::gemini::{self, Session, SessionParams};
 use crate::heard::SharedHeard;
 use crate::{
-    audio, i18n::Lang, models, profiles, prompts, service_errors, settings, status::Status,
+    audio, i18n::Lang, models, profiles, prompts, secure, service_errors, settings, status::Status,
+    store,
 };
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -36,7 +39,8 @@ struct Case {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Step {
-    /// "audio" (archivo WAV), "frame" (JPEG), "text" o "http" (petición por el respaldo, con `image` opcional).
+    /// "audio" (archivo WAV), "frame" (JPEG), "text", "http" (petición por el respaldo, con `image` opcional),
+    /// "corte" (se cae la red) o "sin_cuota" (la clave se agota y se pasa a otra).
     kind: String,
     value: String,
     image: String,
@@ -49,6 +53,9 @@ struct Turn {
     reply: String,
     seconds: f32,
     status: Vec<String>,
+    /// Lo que se le contó de la conversación a la conexión nueva.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    memory: String,
 }
 
 #[derive(Serialize)]
@@ -109,6 +116,7 @@ fn or(value: &str, default: &str) -> String {
 /// Silencio que espera la app antes de responder.
 const SILENCE_MS: u32 = 1200;
 const REPLY_LIMIT: Duration = Duration::from_secs(30);
+const RECONNECT_LIMIT: Duration = Duration::from_secs(30);
 
 /// Un caso en marcha: la sesión y lo que hace falta para enviarle cada paso como lo haría la app.
 struct Run<'a> {
@@ -121,6 +129,7 @@ struct Run<'a> {
     choice: String,
     em: Emitter,
     rx: Receiver<Ev>,
+    relay: Relay,
     session: Session,
 }
 
@@ -147,8 +156,17 @@ impl<'a> Run<'a> {
             &or(&case.tone, "default"),
             &or(&case.level, "standard"),
         ));
+        let relay = rt.block_on(Relay::start(gemini::Endpoint::google().live));
+        // La misma clave hace de repuesto: basta para pasar por el cambio.
+        let switches = case.steps.iter().any(|step| step.kind == "sin_cuota");
+        let spare = switches.then(|| gemini::Spare {
+            name: "Repuesto".into(),
+            api_key: key.to_string(),
+            model: model.to_string(),
+        });
         let params = SessionParams {
-            base_url: gemini::Endpoint::google().live,
+            base_url: relay.base.clone(),
+            other_side: prompts::other_side(&profile),
             api_key: key.to_string(),
             model: model.to_string(),
             system_prompt: system.clone(),
@@ -158,7 +176,7 @@ impl<'a> Run<'a> {
             saving,
             response_timeout: gemini::RESPONSE_TIMEOUT,
             min_rotate: gemini::MIN_ROTATE,
-            spares: Vec::new(),
+            spares: spare.into_iter().collect(),
         };
         let heard = SharedHeard::default();
         let session = Session::start(rt.handle(), em.clone(), params, !case.manual, heard);
@@ -171,6 +189,7 @@ impl<'a> Run<'a> {
             choice,
             em,
             rx,
+            relay,
             session,
         }
     }
@@ -227,6 +246,8 @@ impl<'a> Run<'a> {
             }
             "text" => self.ask(&mut turn, &step.value, &step.value),
             "http" => self.ask_http(&mut turn, step),
+            "corte" => self.reconnect(&mut turn, Cut::Network),
+            "sin_cuota" => self.reconnect(&mut turn, Cut::Quota),
             other => turn.status.push(format!("paso desconocido: {other}")),
         }
         Some(turn)
@@ -234,6 +255,28 @@ impl<'a> Run<'a> {
 
     fn send(&self, cmd: Cmd) {
         let _ = self.session.sender().send(cmd); // si la sesión terminó, el paso queda sin respuesta
+    }
+
+    /// Corta la conexión y espera a que la sesión vuelva sola.
+    fn reconnect(&self, turn: &mut Turn, how: Cut) {
+        let started = Instant::now();
+        self.relay.cut(how);
+        while started.elapsed() < RECONNECT_LIMIT {
+            match self.rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(Ev::Status(s)) => {
+                    turn.status.push(s.text(Lang::En));
+                    if s == Status::Reconnected {
+                        break;
+                    }
+                }
+                Ok(Ev::KeySwitched(name)) => turn.status.push(format!("clave: {name}")),
+                _ => {}
+            }
+        }
+        turn.seconds = started.elapsed().as_secs_f32();
+        let told = self.relay.instructions();
+        let memory = told.find("Session reconnected.").map(|at| &told[at..]);
+        turn.memory = memory.unwrap_or_default().to_string();
     }
 
     /// Igual que la app: bloques de 100 ms, un poco de silencio de cola y aviso de fin.
@@ -321,6 +364,13 @@ fn run_case(
     }
 }
 
+/// Lo guardado por la app de verdad. Solo se lee: ni se aparta un archivo dañado ni se escribe nada.
+fn saved<T: serde::de::DeserializeOwned + Default>(name: &str) -> T {
+    let var = std::env::var_os;
+    let dir = store::config_dir_in(var("APPDATA"), var("USERPROFILE"));
+    secure::peek_json(&dir.join(name)).unwrap_or_default()
+}
+
 #[test]
 #[ignore]
 fn live_cases() {
@@ -328,13 +378,13 @@ fn live_cases() {
         return;
     };
     let dir = std::path::PathBuf::from(dir);
-    let key = settings::load_credentials().api_key;
+    let key = saved::<settings::Credentials>("credentials.json").api_key;
     assert!(
         !key.trim().is_empty(),
         "no hay clave en la configuración indicada por APPDATA"
     );
     let model = std::env::var("COPIAR_E2E_MODEL")
-        .unwrap_or_else(|_| settings::load_config().gemini_live_model);
+        .unwrap_or_else(|_| saved::<settings::Config>("config.json").gemini_live_model);
     let only = std::env::var("COPIAR_E2E_ONLY").unwrap_or_default();
     let text = std::fs::read_to_string(
         dir.join(std::env::var("COPIAR_E2E_CASES").unwrap_or_else(|_| "casos.json".into())),

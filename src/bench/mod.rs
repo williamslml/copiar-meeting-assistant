@@ -232,6 +232,7 @@ async fn open(base: &str, api_key: &str, model: &str, t: &Timeouts) -> Result<Ws
         api_key: api_key.to_string(),
         model: model.to_string(),
         system_prompt: "Responde siempre en español, muy breve y directo.".into(),
+        other_side: None,
         language: "es-US".into(),
         google_search: false,
         silence_ms: 800,

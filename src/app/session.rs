@@ -77,6 +77,7 @@ impl App {
             api_key: key.to_string(),
             model: model.clone(),
             system_prompt: self.system_prompt(self.prefs.google_search_enabled),
+            other_side: prompts::other_side(&self.prefs.selected_profile),
             language: self.prefs.selected_language.clone(),
             google_search: self.prefs.google_search_enabled,
             silence_ms: self.prefs.reply_delay_ms,

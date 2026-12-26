@@ -323,6 +323,54 @@ async fn after_a_reconnection_the_memory_is_not_a_turn_to_answer() {
     session.close();
 }
 
+/// Las instrucciones con las que se abre una conexión.
+fn instructions(setup: &Value) -> &str {
+    let text = &setup["setup"]["systemInstruction"]["parts"][0]["text"];
+    text.as_str().expect("instrucciones")
+}
+
+#[tokio::test]
+async fn after_a_network_cut_the_context_names_the_other_side() {
+    for (other_side, label) in [
+        (Some("Prospect"), "[Prospect]"),
+        (None, "[Other person]"), // un perfil propio
+    ] {
+        let (listener, base) = local().await;
+        let params = SessionParams {
+            other_side,
+            ..SessionParams::sample(base)
+        };
+        let (session, rx) = start_params(params, SharedHeard::default());
+        session.set_realtime(true);
+        let mut first = connected(&listener, &rx).await;
+        hears(&mut first, &rx, "me parece muy caro").await;
+        say(&mut first, json!({ "serverContent": { "outputTranscription": { "text": "Hay plazos." }, "generationComplete": true, "turnComplete": true } })).await;
+        wait_for(&rx, |e| matches!(e, Ev::Turn { .. })).await;
+        drop(first);
+        let mut second = accept(&listener).await;
+        let setup = read(&mut second).await;
+        let instructions = instructions(&setup);
+        assert!(
+            instructions.contains(&format!(
+                "\n\n{label}: me parece muy caro\n[Your answer]: Hay plazos."
+            )),
+            "{instructions}"
+        );
+        assert!(!instructions.contains("Interviewer"));
+        session.close();
+    }
+}
+
+#[tokio::test]
+async fn a_cut_before_anything_was_said_adds_nothing_to_the_instructions() {
+    let (listener, base) = local().await;
+    let (session, rx) = start(base, false);
+    drop(connected(&listener, &rx).await);
+    let mut second = accept(&listener).await;
+    assert_eq!(instructions(&read(&mut second).await), "s");
+    session.close();
+}
+
 #[tokio::test]
 async fn a_request_the_model_leaves_unanswered_frees_the_capture_button() {
     let (listener, base) = local().await;

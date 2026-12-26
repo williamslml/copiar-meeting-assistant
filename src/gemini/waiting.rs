@@ -28,6 +28,8 @@ pub struct Request {
     /// Texto para el modelo.
     pub text: String,
     pub frame: Option<String>,
+    /// Es lo que dijo la otra persona, preguntado por escrito.
+    pub spoken: bool,
 }
 
 impl Waiting {
@@ -46,6 +48,7 @@ impl Waiting {
                     label,
                     text,
                     frame,
+                    spoken: false,
                 })
             }
             Cmd::Frame(b64) if !reconnecting => self.frame = Some(b64),
