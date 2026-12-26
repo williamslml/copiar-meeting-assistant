@@ -1,6 +1,14 @@
 //! Historial: la lista de sesiones, con su búsqueda.
-use crate::{app::App, history_text, ui::*};
+use crate::{
+    app::{App, HistoryScreen},
+    history_text,
+    ui::*,
+};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
+use std::time::Duration;
+
+/// Lo que se busca en cada fotograma: deja sitio para pintar a 60 por segundo.
+const SEARCH_BUDGET: Duration = Duration::from_millis(6);
 
 /// Lo que se pulsó en la fila de una sesión.
 enum RowAction {
@@ -21,21 +29,34 @@ impl App {
         self.page_title(ui, lang.tr("History"), None);
         let search = egui::TextEdit::singleline(&mut self.history.search)
             .hint_text(lang.tr("Search sessions..."));
-        ui.add(search.margin(field_margin()).desired_width(f32::INFINITY));
-        ui.add_space(10.0);
-        let query = self.history.search.to_lowercase();
-        let rows = history_text::matching(&self.history.list, &query, |s| {
+        let field = ui.add(search.margin(field_margin()).desired_width(f32::INFINITY));
+        let refocus = std::mem::take(&mut self.history.refocus);
+        if refocus && self.history.confirm_row.is_none() {
+            field.request_focus();
+        }
+        ui.add_space(6.0);
+        let HistoryScreen {
+            list,
+            search,
+            found,
+            ..
+        } = &mut self.history;
+        let ended = found.advance(list, search, SEARCH_BUDGET, |s| {
             let preview = history_text::preview(s, &self.profiles, lang);
             format!("{}\n{preview}", history_text::date(s.created_at, lang))
         });
-        if rows.is_empty() {
-            self.empty_history(ui);
+        if !ended {
+            ui.ctx().request_repaint(); // sigue en el próximo fotograma
+        }
+        if self.history.found.rows().is_empty() {
+            self.empty_history(ui, ended);
         }
         // Las acciones se aplican al terminar de pintar la lista.
         let mut done = None;
         scroll_flush(ui, self.win_right, "history_scroll", |ui| {
-            for i in rows {
-                if let Some(action) = self.session_row(ui, i) {
+            ui.add_space(4.0); // sitio para el aro de foco de la primera fila
+            for &i in self.history.found.rows() {
+                if let Some(action) = self.session_row(ui, i, refocus) {
                     done = Some((i, action));
                 }
                 ui.add_space(2.0);
@@ -46,16 +67,18 @@ impl App {
         }
     }
 
-    fn empty_history(&self, ui: &mut egui::Ui) {
+    fn empty_history(&self, ui: &mut egui::Ui, ended: bool) {
         let (pal, lang) = (self.pal, self.lang);
-        ui.add_space(30.0);
+        ui.add_space(34.0);
         ui.vertical_centered(|ui| {
             let icon = RichText::new(ICON_HISTORY).font(icon_font(34.0));
             ui.label(icon.color(pal.muted));
             ui.add_space(6.0);
             let text = if self.history.loading {
                 lang.tr("Loading...")
-            } else if self.history.list.is_empty() && self.history.search.is_empty() {
+            } else if !ended {
+                lang.tr("Searching...")
+            } else if self.history.list.is_empty() && self.history.search.trim().is_empty() {
                 lang.tr("No sessions yet. Start one from Get Started.")
             } else {
                 lang.tr("No matching sessions.")
@@ -66,6 +89,8 @@ impl App {
 
     fn apply_row_action(&mut self, ctx: &egui::Context, i: usize, action: RowAction) {
         let session = &self.history.list[i];
+        // Con el ratón, ningún control se queda el foco.
+        let by_keyboard = ctx.memory(|m| m.focused().is_some());
         match action {
             RowAction::Open => {
                 self.history.selected = Some(i);
@@ -76,17 +101,21 @@ impl App {
                 ctx.copy_text(history_text::markdown(session, &self.profiles, self.lang));
                 self.show_toast(self.lang.tr("Copied"));
             }
-            RowAction::AskDelete => self.history.confirm_row = Some(session.session_id.clone()),
+            RowAction::AskDelete => {
+                self.history.confirm_row = Some(session.session_id.clone());
+                self.history.refocus = by_keyboard;
+            }
             RowAction::Answer(answer) => {
                 if answer == Confirm::Delete {
                     self.delete_session(i);
                 }
                 self.history.confirm_row = None;
+                self.history.refocus = by_keyboard;
             }
         }
     }
 
-    fn session_row(&self, ui: &mut egui::Ui, i: usize) -> Option<RowAction> {
+    fn session_row(&self, ui: &mut egui::Ui, i: usize, refocus: bool) -> Option<RowAction> {
         let pal = self.pal;
         let size = Vec2::new(ui.available_width(), 60.0);
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
@@ -128,7 +157,8 @@ impl App {
         let at = Pos2::new(left, rect.min.y + 41.0 - preview.size().y / 2.0);
         ui.painter().galley(at, preview, pal.secondary);
         let action = if confirming {
-            self.row_confirmation(ui, rect).map(RowAction::Answer)
+            self.row_confirmation(ui, rect, refocus)
+                .map(RowAction::Answer)
         } else {
             self.row_buttons(ui, rect, &session.session_id)
         };
@@ -136,7 +166,7 @@ impl App {
         action.or((resp.clicked() && !confirming).then_some(RowAction::Open))
     }
 
-    fn row_confirmation(&self, ui: &mut egui::Ui, row: Rect) -> Option<Confirm> {
+    fn row_confirmation(&self, ui: &mut egui::Ui, row: Rect, refocus: bool) -> Option<Confirm> {
         let pal = self.pal;
         let mut answer = None;
         // En un Ui aparte: `put` sobre la lista subiría el cursor y pegaría la fila siguiente.
@@ -151,6 +181,9 @@ impl App {
                     .stroke(Stroke::new(1.0, pal.border))
                     .corner_radius(CONTROL_RADIUS),
             );
+            if refocus && choice == Confirm::Cancel {
+                resp.request_focus();
+            }
             focus_ring(&ui, &pal, &resp, resp.rect, CONTROL_RADIUS);
             if resp.clicked() {
                 answer = Some(choice);

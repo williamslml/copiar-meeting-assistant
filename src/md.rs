@@ -1,6 +1,7 @@
 //! Renderizado sencillo de Markdown (títulos, listas, negritas, código) para las respuestas.
 use crate::theme::Palette;
 use eframe::egui::{self, text::LayoutJob, Color32, FontId, TextFormat};
+use std::borrow::Cow;
 
 #[derive(Clone, Copy)]
 enum Span {
@@ -145,7 +146,10 @@ fn split_code(text: &str) -> Vec<(bool, &str)> {
 
 /// Quita los delimitadores de fórmulas que a veces manda el modelo (esta vista no dibuja LaTeX).
 /// El código se deja tal cual: ahí `$` y `\(` significan otra cosa.
-fn without_latex_marks(text: &str) -> String {
+pub fn without_latex_marks(text: &str) -> Cow<'_, str> {
+    if !text.contains(['$', '\\']) {
+        return Cow::Borrowed(text);
+    }
     let parts: Vec<(bool, String)> = split_code(text)
         .into_iter()
         .map(|(code, part)| {
@@ -178,7 +182,8 @@ fn without_latex_marks(text: &str) -> String {
                 part
             }
         })
-        .collect()
+        .collect::<String>()
+        .into()
 }
 
 fn code_block(ui: &mut egui::Ui, code: &str, size: f32, p: &Palette) {

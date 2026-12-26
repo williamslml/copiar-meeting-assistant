@@ -28,7 +28,7 @@ use crate::{
     events::{Emitter, Ev},
     gemini::Session,
     heard::SharedHeard,
-    history,
+    history, history_text,
     i18n::Lang,
     logo::Logo,
     models, profiles, settings, shortcuts,
@@ -157,8 +157,12 @@ pub struct HistoryScreen {
     pub selected: Option<usize>,
     pub tab: HistoryTab,
     pub search: String,
+    /// Lo encontrado con `search`; se empieza de nuevo cuando cambia `list`.
+    pub found: history_text::Search,
     /// Borrado por confirmar: una sesión de la lista (por id) o una reunión del detalle.
     pub confirm_row: Option<String>,
+    /// El control que se usó con el teclado va a desaparecer: el foco pasa a lo que lo sustituye.
+    pub refocus: bool,
     pub confirm_item: Option<(HistoryTab, usize)>,
 }
 

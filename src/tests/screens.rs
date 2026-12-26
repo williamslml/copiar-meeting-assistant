@@ -127,6 +127,24 @@ fn history_screens() -> Vec<Screen> {
             "3 mensajes · 1 de pantalla · Entrevista",
         ),
         (
+            "historial-buscar",
+            MIN_SIZE,
+            |a| {
+                history(a);
+                a.history.search = "EJERCICIO DE CODIGO".into();
+            },
+            "3 mensajes · 1 de pantalla · Entrevista",
+        ),
+        (
+            "historial-sin-resultados",
+            MIN_SIZE,
+            |a| {
+                history(a);
+                a.history.search = "zanahoria".into();
+            },
+            "No hay sesiones que coincidan.",
+        ),
+        (
             "historial-borrar",
             MIN_SIZE,
             |a| {

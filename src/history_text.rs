@@ -3,8 +3,10 @@ use crate::{
     clock,
     history::Session,
     i18n::{count, Lang},
+    md,
     profiles::{self, CustomProfile},
 };
+use std::time::{Duration, Instant};
 
 /// "14 nov 2023 · 17:13", en la hora del equipo.
 pub fn date(ms: u64, lang: Lang) -> String {
@@ -85,15 +87,114 @@ pub fn markdown(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
     out
 }
 
-/// Posiciones de las sesiones que coinciden con la búsqueda. Sin búsqueda no se describe ninguna.
-pub fn matching(
-    sessions: &[Session],
-    query: &str,
-    describe: impl Fn(&Session) -> String,
-) -> Vec<usize> {
-    (0..sessions.len())
-        .filter(|&i| query.is_empty() || describe(&sessions[i]).to_lowercase().contains(query))
-        .collect()
+/// El texto para comparar: en minúsculas y sin acentos ("Migración" y "migracion" son iguales).
+/// La ñ cuenta como n, así se encuentra también desde un teclado que no la tiene.
+pub fn folded(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii() {
+            out.push(c.to_ascii_lowercase());
+            continue;
+        }
+        for c in c.to_lowercase() {
+            out.push(match c {
+                '\u{300}'..='\u{36f}' => continue, // el acento escrito como carácter aparte
+                'à'..='å' => 'a',
+                'ç' => 'c',
+                'è'..='ë' => 'e',
+                'ì'..='ï' => 'i',
+                'ñ' => 'n',
+                'ò'..='ö' => 'o',
+                'ù'..='ü' => 'u',
+                'ý' | 'ÿ' => 'y',
+                other => other,
+            });
+        }
+    }
+    out
+}
+
+/// ¿Está `query`, ya pasada por `folded`, en el texto?
+fn contains(text: &str, query: &str) -> bool {
+    let text = folded(text);
+    if text.contains(query) {
+        return true;
+    }
+    // Las marcas de negrita, código y fórmulas no se ven: tampoco estorban al buscar una frase.
+    text.contains(['*', '`', '$', '\\'])
+        && md::without_latex_marks(&text)
+            .replace("**", "")
+            .replace('`', "")
+            .contains(query)
+}
+
+/// Lo que se habló y lo que se analizó de la pantalla, tal como se ve en el detalle de la sesión.
+fn said_or_seen(s: &Session, query: &str) -> bool {
+    let turns = s.conversation_history.iter();
+    let screens = s.screen_analysis_history.iter();
+    turns
+        .flat_map(|t| [&t.transcription, &t.ai_response])
+        .chain(screens.map(|a| &a.response))
+        .any(|text| contains(text, query))
+}
+
+/// Una búsqueda en el historial que avanza por partes: con miles de sesiones largas, leerlas todas
+/// de una vez trabaría la ventana. Si la lista cambia, se empieza otra (o se avisa con `removed`).
+#[derive(Default)]
+pub struct Search {
+    query: String,
+    /// La primera sesión sin mirar.
+    next: usize,
+    rows: Vec<usize>,
+}
+
+impl Search {
+    /// Posiciones de las sesiones que coinciden, entre las ya miradas.
+    pub fn rows(&self) -> &[usize] {
+        &self.rows
+    }
+
+    /// Sigue buscando `typed` durante `budget`, al menos en una sesión. Devuelve si ya terminó.
+    pub fn advance(
+        &mut self,
+        sessions: &[Session],
+        typed: &str,
+        budget: Duration,
+        describe: impl Fn(&Session) -> String,
+    ) -> bool {
+        let query = folded(typed.trim());
+        if query != self.query {
+            *self = Self {
+                query,
+                ..Default::default()
+            };
+        }
+        let started = Instant::now();
+        while let Some(session) = sessions.get(self.next) {
+            if self.query.is_empty()
+                || contains(&describe(session), &self.query)
+                || said_or_seen(session, &self.query)
+            {
+                self.rows.push(self.next);
+            }
+            self.next += 1;
+            if started.elapsed() >= budget {
+                break;
+            }
+        }
+        self.next >= sessions.len()
+    }
+
+    /// La sesión `i` ya no está en la lista: las siguientes suben un puesto.
+    pub fn removed(&mut self, i: usize) {
+        self.rows.retain(|&row| row != i);
+        for row in self.rows.iter_mut().filter(|row| **row > i) {
+            *row -= 1;
+        }
+        if i < self.next {
+            self.next -= 1;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -121,17 +222,145 @@ mod tests {
         assert!(date(noon, Lang::En).contains(" Nov 2023 · "));
     }
 
+    /// Una sesión en la que solo se oyó `heard`.
+    fn heard(heard: &str) -> Session {
+        let mut s = Session::default();
+        s.add_turn(heard, "");
+        s
+    }
+
+    /// La búsqueda completa, de una vez.
+    fn found(sessions: &[Session], typed: &str) -> Vec<usize> {
+        let mut search = Search::default();
+        assert!(search.advance(sessions, typed, Duration::MAX, |_| String::new()));
+        search.rows().to_vec()
+    }
+
     #[test]
-    fn the_history_is_only_described_when_searching() {
+    fn text_is_compared_without_case_or_accents() {
+        assert_eq!(folded("¿CUÁNTO cuesta?"), "¿cuanto cuesta?");
+        assert_eq!(folded("Pingüino ÀÉÎÕÚ Çà ÿ"), "pinguino aeiou ca y");
+        // La ñ, compuesta o con la tilde aparte, es una n.
+        assert_eq!(folded("Mañana MAN\u{303}ANA"), "manana manana");
+        assert_eq!(folded("日本 Привет 🙂"), "日本 привет 🙂");
+        assert_eq!(folded(""), "");
+    }
+
+    #[test]
+    fn what_was_heard_answered_or_seen_is_found_but_not_what_is_not_shown() {
+        let mut s = Session::new("sales", "mi contexto");
+        s.add_turn("la migración", "un presupuesto");
+        s.add_screen("petición".into(), "un diagrama", "modelo-x".into());
+        let sessions = [Session::default(), s];
+        for shown in ["migracion", "PRESUPUESTO", "Diagrama"] {
+            assert_eq!(found(&sessions, shown), [1], "{shown}");
+        }
+        for hidden in ["contexto", "petición", "modelo-x", "migración un"] {
+            assert!(found(&sessions, hidden).is_empty(), "{hidden}");
+        }
+    }
+
+    #[test]
+    fn special_characters_are_searched_as_they_are() {
+        let sessions = [heard(r"C++ a.b (x|y)* 100 % \d [z] $5 ^ ?"), heard("aXb 5")];
+        for typed in [
+            "c++", "a.b", "(x|y)*", "100 %", r"\d", "[z]", "$5", "^", "?",
+        ] {
+            assert_eq!(found(&sessions, typed), [0], "{typed}");
+        }
+        assert!(found(&sessions, ".*").is_empty());
+    }
+
+    #[test]
+    fn a_phrase_is_found_across_bold_and_code() {
+        let sessions = [heard("Baja un **30 %** con `caché` y 2**10")];
+        for typed in ["un 30 % con cache y", "**30 %**", "`caché`", "2**10"] {
+            assert_eq!(found(&sessions, typed), [0], "{typed}");
+        }
+    }
+
+    /// El detalle quita los delimitadores de fórmulas: la frase se busca como se lee, o como se guardó.
+    #[test]
+    fn a_phrase_is_found_across_formula_marks() {
+        let sessions = [
+            heard(r"La derivada de $x^2$ es **\(2x\)**"),
+            heard(r"Queda \[y = 3\] y $$z$$ al final"),
+        ];
+        for (typed, row) in [
+            ("la derivada de x^2 es 2x", 0),
+            ("$x^2$", 0),
+            (r"**\(2x\)**", 0),
+            ("queda y = 3 y z al final", 1),
+            (r"\[y = 3\] y $$z$$", 1),
+        ] {
+            assert_eq!(found(&sessions, typed), [row], "{typed}");
+        }
+        // Los precios y el código se ven con sus signos: sin ellos no es lo que se lee.
+        let sessions = [heard("De $200 a $50 con `echo $$ fin`")];
+        assert_eq!(found(&sessions, "de $200 a $50 con echo $$ fin"), [0]);
+        for typed in ["de 200 a 50", "echo  fin"] {
+            assert!(found(&sessions, typed).is_empty(), "{typed}");
+        }
+    }
+
+    #[test]
+    fn an_empty_search_finds_everything_and_spaces_around_do_not_count() {
+        let sessions = [heard("hola"), Session::default()];
+        assert_eq!(found(&sessions, ""), [0, 1]);
+        assert_eq!(found(&sessions, "  "), [0, 1]);
+        assert_eq!(found(&sessions, " hola "), [0]);
+        assert!(found(&[], "hola").is_empty());
+    }
+
+    #[test]
+    fn the_history_is_read_only_when_searching_and_only_once() {
         let sessions = vec![Session::default(); 10_000];
         let calls = std::cell::Cell::new(0);
         let describe = |_: &Session| {
             calls.set(calls.get() + 1);
             "12 Ene · Entrevista".to_string()
         };
-        assert_eq!(matching(&sessions, "", describe).len(), 10_000);
-        assert_eq!(calls.get(), 0);
-        assert_eq!(matching(&sessions, "entrevista", describe).len(), 10_000);
-        assert!(matching(&sessions, "ventas", describe).is_empty());
+        let mut search = Search::default();
+        assert!(search.advance(&sessions, "", Duration::MAX, describe));
+        assert_eq!((search.rows().len(), calls.get()), (10_000, 0));
+        for typed in ["entrevista", "ENTREVISTA", "entrevista "] {
+            assert!(search.advance(&sessions, typed, Duration::MAX, describe));
+            assert_eq!((search.rows().len(), calls.get()), (10_000, 10_000));
+        }
+        assert!(search.advance(&sessions, "ventas", Duration::MAX, describe));
+        assert!(search.rows().is_empty());
+    }
+
+    #[test]
+    fn a_long_search_goes_on_in_the_next_frames() {
+        let sessions = [heard("uno"), heard("dos"), heard("uno dos")];
+        let mut search = Search::default();
+        // Sin tiempo, cada fotograma mira una sola sesión.
+        let mut step = |typed| {
+            let ended = search.advance(&sessions, typed, Duration::ZERO, |_| String::new());
+            (ended, search.rows().to_vec())
+        };
+        assert_eq!(step("uno"), (false, vec![0]));
+        assert_eq!(step("uno"), (false, vec![0]));
+        assert_eq!(step("uno"), (true, vec![0, 2]));
+        // Al cambiar lo escrito a medias, se empieza de nuevo.
+        assert_eq!(step("dos"), (false, vec![]));
+        assert_eq!(step("dos"), (false, vec![1]));
+    }
+
+    #[test]
+    fn a_session_deleted_halfway_does_not_skip_or_repeat_any() {
+        // Se borra la sesión `gone` cuando ya se han mirado dos de cuatro.
+        for gone in 0..4 {
+            let mut sessions = vec![heard("a uno"), heard("dos"), heard("a tres"), heard("a")];
+            let mut search = Search::default();
+            for _ in 0..2 {
+                search.advance(&sessions, "a", Duration::ZERO, |_| String::new());
+            }
+            sessions.remove(gone);
+            search.removed(gone);
+            assert!(search.advance(&sessions, "a", Duration::MAX, |_| String::new()));
+            assert_eq!(search.rows(), found(&sessions, "a"), "borrada: {gone}");
+        }
     }
 }

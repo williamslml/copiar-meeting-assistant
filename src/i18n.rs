@@ -156,6 +156,7 @@ impl Lang {
             "Analyzing..." => "Analizando...",
             // Historial
             "Search sessions..." => "Buscar sesiones...",
+            "Searching..." => "Buscando...",
             "No matching sessions." => "No hay sesiones que coincidan.",
             "Session details" => "Detalle de la sesión",
             "Session" => "Sesión",
