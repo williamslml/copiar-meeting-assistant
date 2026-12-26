@@ -84,6 +84,12 @@ pub enum Ev {
         request: u64,
         found: Vec<history::Session>,
     },
+    /// Hay publicada una versión más nueva que la instalada ("1.2.3"). `erased` descarta la que se
+    /// preguntó antes de borrar todo.
+    NewVersion {
+        erased: u64,
+        version: String,
+    },
     /// "Salir" en la bandeja: se guarda lo que quede a medias y se cierra.
     Quit,
     /// Archivos adjuntos ya leídos. `erased` descarta los que se pidieron antes de borrar todo.

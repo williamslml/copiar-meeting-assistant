@@ -182,9 +182,8 @@ impl App {
             ui.add_space(6.0);
             let width = Some(ui.available_width());
             let label = lang.tr("Open Google AI Studio");
-            let clicked = button(ui, &pal, None, label, false, width).clicked();
-            if clicked && webbrowser::open(KEYS_PAGE).is_err() {
-                self.show_toast(KEYS_PAGE); // sin navegador que la abra, al menos se ve la dirección
+            if button(ui, &pal, None, label, false, width).clicked() {
+                self.open_page(KEYS_PAGE);
             }
         });
     }

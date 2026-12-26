@@ -67,6 +67,11 @@ impl App {
                 self.click_through = false;
                 platform::show_window();
             }
+            Ev::NewVersion { erased, version } => {
+                if erased == self.erase_no {
+                    self.newer = Some(version);
+                }
+            }
             Ev::Quit => {
                 self.end_session();
                 self.flush_prefs();

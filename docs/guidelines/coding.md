@@ -15,5 +15,5 @@ Las reglas de código de este proyecto. Mandan sobre las preferencias de cualqui
 
 ## Prohibido
 
-- Enviar datos a un servidor que no sea de Google: la aplicación no tiene servidor propio ni telemetría.
+- Conectar con un servidor que no sea de Google: la aplicación no tiene servidor propio ni telemetría. La única excepción es preguntar a GitHub cuál es la última versión publicada (`src/updates.rs`), sin enviar datos de la persona.
 - Guardar datos personales sin cifrar: usa `secure::save_json` con `private`.

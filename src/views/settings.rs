@@ -142,6 +142,18 @@ impl App {
     fn privacy_card(&mut self, ui: &mut egui::Ui) {
         let (pal, lang) = (self.pal, self.lang);
         card_title(ui, &pal, lang.tr("Privacy and data"));
+        self.toggle_row(
+            ui,
+            lang.tr("Announce new versions"),
+            Some(
+                lang.tr(
+                    "On opening, asks GitHub for the latest version. None of your data is sent.",
+                ),
+            ),
+            |p| &mut p.check_updates,
+        );
+        divider(ui, &pal);
+        ui.add_space(6.0);
         // En la ventana mínima los cuatro elementos no caben en una fila.
         ui.horizontal_wrapped(|ui| {
             let restore = lang.tr("Restore all settings");

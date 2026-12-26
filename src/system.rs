@@ -1,13 +1,15 @@
-//! Lo que la app toma de fuera: bandeja, atajos globales, audio, pantalla y el servicio de Google.
+//! Lo que la app toma de fuera: bandeja, atajos globales, audio, pantalla, navegador y los servicios de
+//! Google y de GitHub.
 use crate::{
     appicon,
     audio::{self, Capture},
+    dev::dev_var,
     events::{Cmd, Emitter, Ev},
     gemini::Endpoint,
     i18n::Lang,
     keys, platform, screen,
     shortcuts::{self, Action},
-    tray,
+    tray, updates,
 };
 use eframe::egui;
 use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -33,6 +35,10 @@ pub struct System {
     registered: Vec<HotKey>,
     shortcuts: Shortcuts,
     pub google: Endpoint,
+    /// Dónde se pregunta por la última versión publicada.
+    pub releases: String,
+    /// Abre una página en el navegador. Devuelve si se pudo.
+    pub browse: fn(&str) -> bool,
     pub listen: fn(UnboundedSender<Cmd>, u32) -> Capture,
     pub grab: screen::Grab,
 }
@@ -53,12 +59,14 @@ impl System {
             registered: Vec::new(),
             shortcuts,
             google: Endpoint::google(),
+            releases: dev_var("COPIAR_RELEASES").unwrap_or_else(|| updates::GITHUB.into()),
+            browse: |url| webbrowser::open(url).is_ok(),
             listen: audio::start,
             grab: screen::grab,
         }
     }
 
-    /// Sin bandeja, atajos, audio ni pantalla, y con un servidor propio en lugar de Google.
+    /// Sin bandeja, atajos, audio, pantalla, navegador ni GitHub, y con un servidor propio en lugar de Google.
     #[cfg(test)]
     pub fn fake(google: Endpoint) -> Self {
         Self {
@@ -67,6 +75,8 @@ impl System {
             registered: Vec::new(),
             shortcuts: Shortcuts::default(),
             google,
+            releases: "http://127.0.0.1:1".into(),
+            browse: |_| false,
             listen: |_, _| Capture::silent(),
             grab: || Ok(image::DynamicImage::new_rgb8(64, 36)),
         }

@@ -68,6 +68,15 @@ Al terminar, ves la conversación. Al volver, tu búsqueda sigue ahí.
 
 Al terminar, el perfil aparece en **Mis perfiles** y en **Comenzar**.
 
+### Descargar una versión nueva
+
+Cuando hay una versión más reciente, el menú lateral muestra **Versión … disponible**.
+
+1. Pulsa **Descargar**: se abre su página en el navegador.
+2. Sigue los pasos de [Actualizar](../README.md#actualizar).
+
+Con **Descartar**, el aviso no vuelve a salir hasta la siguiente versión. Para que la app no lo compruebe, desactiva **Avisar de versiones nuevas** en **Configuración**.
+
 ### Borrar tus datos
 
 1. Abre **Configuración**.

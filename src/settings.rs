@@ -88,6 +88,10 @@ pub struct Preferences {
     pub window_solidity: u8,
     pub app_icon: String,
     pub icon_target: String,
+    /// Al abrir la app, preguntar a GitHub si hay una versión más nueva.
+    pub check_updates: bool,
+    /// La última versión cuyo aviso se descartó.
+    pub dismissed_version: String,
     pub window_size: Option<[f32; 2]>,
     pub window_pos: Option<[f32; 2]>,
 }
@@ -115,6 +119,8 @@ impl Default for Preferences {
             window_solidity: 100,
             app_icon: "brand".into(),
             icon_target: "both".into(),
+            check_updates: true,
+            dismissed_version: String::new(),
             window_size: None,
             window_pos: None,
         }
@@ -140,11 +146,12 @@ pub fn save_credentials(c: &Credentials) {
 }
 
 /// "Restaurar todos los ajustes": vuelven los de fábrica, pero el idioma y lo que la persona
-/// escribió (sus instrucciones) no son ajustes y se conservan.
+/// escribió (sus instrucciones) o ya descartó (un aviso de versión) no son ajustes y se conservan.
 pub fn restored_prefs(old: &Preferences) -> Preferences {
     Preferences {
         custom_prompt: old.custom_prompt.clone(),
         ui_language: old.ui_language.clone(),
+        dismissed_version: old.dismissed_version.clone(),
         ..Default::default()
     }
 }
@@ -255,6 +262,7 @@ mod tests {
         assert_eq!(p.custom_prompt, "hola");
         assert_eq!(p.selected_profile, "interview");
         assert!(p.content_protection);
+        assert!(p.check_updates && p.dismissed_version.is_empty());
     }
 
     #[test]

@@ -40,6 +40,7 @@ mod theme;
 mod tray;
 mod turns;
 mod ui;
+mod updates;
 mod views;
 mod vision;
 
