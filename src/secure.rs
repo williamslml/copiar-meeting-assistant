@@ -21,6 +21,8 @@ fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
     let mut output = CRYPT_INTEGER_BLOB::default();
     // Sin cuadros de Windows: un byte dañado puede hacer que pida una contraseña y la app no arranque.
     let flags = CRYPTPROTECT_UI_FORBIDDEN;
+    // SAFETY: `input` apunta a `data`, que vive durante la llamada y no se modifica. Si sale bien,
+    // `output` describe memoria que reservó Windows: se copia y se libera una sola vez.
     unsafe {
         let done = if protect {
             CryptProtectData(
@@ -47,17 +49,42 @@ fn dpapi(data: &[u8], _protect: bool) -> Option<Vec<u8>> {
     Some(data.to_vec())
 }
 
-/// Escribe en un archivo temporal y lo pone en su sitio de golpe.
+/// Donde se escribe un archivo antes de ocupar su sitio.
+pub fn temporary(path: &Path) -> PathBuf {
+    path.with_extension("tmp")
+}
+
+/// Escribe en un archivo temporal y lo pone en su sitio de golpe. Si no puede, no deja el temporal.
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let temp = path.with_extension("tmp");
-    let mut file = std::fs::File::create(&temp)?;
+    let temp = temporary(path);
+    let written = write_synced(&temp, data).and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
+}
+
+/// Escribe y espera a que esté en el disco de verdad.
+fn write_synced(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
     std::io::Write::write_all(&mut file, data)?;
-    file.sync_all()?; // en el disco de verdad antes de ocupar el sitio del anterior
-    drop(file);
-    std::fs::rename(&temp, path)
+    file.sync_all()
+}
+
+/// Repite algo que falla mientras otro programa retiene un archivo, con una pausa entre intentos.
+pub fn insist<T>(times: u32, mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
+    for left in (0..times).rev() {
+        if let Some(done) = attempt() {
+            return Some(done);
+        }
+        if left > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+    None
 }
 
 static SAVE_FAILED: AtomicBool = AtomicBool::new(false);
@@ -69,14 +96,7 @@ pub fn take_save_failure() -> bool {
 
 /// Escribe de una pieza, insistiendo si otro programa retiene el archivo un momento.
 fn write_retrying(path: &Path, data: &[u8]) -> bool {
-    for _ in 0..10 {
-        if write_atomic(path, data).is_ok() {
-            return true;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    let _ = std::fs::remove_file(path.with_extension("tmp"));
-    false
+    insist(10, || write_atomic(path, data).ok()).is_some()
 }
 
 /// Guarda como JSON; con `private`, cifrado para que solo lo lea esta cuenta de Windows.
@@ -113,11 +133,7 @@ fn try_save<T: Serialize + ?Sized>(path: &Path, value: &T, private: bool) -> boo
 
 /// Aparta un archivo dañado sin dejarlo legible ni pisar uno apartado antes.
 fn set_aside(path: &Path, data: &[u8]) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let kept = path.with_extension(format!("{now}.dañado"));
+    let kept = path.with_extension(format!("{}.dañado", crate::clock::now_ms()));
     let sealed = if data.starts_with(MAGIC) {
         Some(data.to_vec())
     } else {
@@ -151,15 +167,15 @@ pub fn seal_existing(path: &Path) {
 /// tomarlo por inexistente haría arrancar de fábrica y pisar lo guardado.
 fn read_retrying(path: &Path) -> Option<Vec<u8>> {
     unread().retain(|p| p != path);
-    for _ in 0..20 {
-        match std::fs::read(path) {
-            Ok(data) => return Some(data),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
-        }
+    let read = insist(20, || match std::fs::read(path) {
+        Ok(data) => Some(Some(data)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(None),
+        Err(_) => None,
+    });
+    if read.is_none() {
+        unread().push(path.to_path_buf());
     }
-    unread().push(path.to_path_buf());
-    None
+    read.flatten()
 }
 
 /// Archivos que están ahí pero no se pudieron leer: no se escribe encima hasta que se lean.
@@ -171,30 +187,34 @@ fn unread() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
 /// Lee un JSON, cifrado o no. Si el archivo está dañado se conserva como `.dañado` en vez de pisarlo.
 pub fn load_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let data = read_retrying(path)?;
-    let plain = match data.strip_prefix(MAGIC) {
-        Some(sealed) => dpapi(sealed, false),
-        None => Some(data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&data).to_vec()),
-    };
-    let value = plain.and_then(|p| serde_json::from_slice(&p).ok());
+    let value = parsed(&data);
     if value.is_none() {
         set_aside(path, &data);
     }
     value
 }
 
+/// Lee un JSON, cifrado o no, sin tocar el archivo aunque esté dañado.
+pub fn peek_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
+    parsed(&read_retrying(path)?)
+}
+
+fn parsed<T: DeserializeOwned>(data: &[u8]) -> Option<T> {
+    let plain = match data.strip_prefix(MAGIC) {
+        Some(sealed) => dpapi(sealed, false),
+        None => Some(data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data).to_vec()),
+    };
+    plain.and_then(|p| serde_json::from_slice(&p).ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn temp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("copiar-secure-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        d.join(name)
-    }
+    use crate::testing::temp_file;
 
     #[test]
     fn private_files_are_unreadable_on_disk_and_come_back_intact() {
-        let p = temp("clave.json");
+        let p = temp_file("clave.json");
         save_json(&p, &vec!["clave-secreta".to_string()], true);
         let raw = std::fs::read(&p).unwrap();
         assert!(raw.starts_with(MAGIC));
@@ -207,7 +227,7 @@ mod tests {
 
     #[test]
     fn files_from_earlier_versions_are_encrypted_without_changing_them() {
-        let p = temp("historial.json");
+        let p = temp_file("historial.json");
         std::fs::write(&p, "[\"hola\"]").unwrap();
         seal_existing(&p);
         assert!(std::fs::read(&p).unwrap().starts_with(MAGIC));
@@ -222,7 +242,7 @@ mod tests {
     #[test]
     fn a_file_held_for_a_moment_is_not_taken_as_missing() {
         use std::os::windows::fs::OpenOptionsExt;
-        let p = temp("ocupado.json");
+        let p = temp_file("ocupado.json");
         std::fs::write(&p, "[\"a\"]").unwrap();
         let lock = std::fs::OpenOptions::new()
             .read(true)
@@ -259,8 +279,9 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_file_that_could_not_be_read_is_not_overwritten() {
+        let _data = crate::testing::app_data(); // el aviso de guardado fallido es de toda la app
         use std::os::windows::fs::OpenOptionsExt;
-        let p = temp("sin-leer.json");
+        let p = temp_file("sin-leer.json");
         assert!(save_json(&p, &"lo guardado", true));
         let lock = std::fs::OpenOptions::new()
             .read(true)
@@ -270,6 +291,7 @@ mod tests {
         assert_eq!(load_json::<String>(&p), None);
         drop(lock);
         assert!(!save_json(&p, &"de fábrica", true));
+        assert!(take_save_failure());
         assert_eq!(load_json::<String>(&p).as_deref(), Some("lo guardado"));
         assert!(save_json(&p, &"nuevo", true));
         // borrado mientras seguía sin leer ("Borrar todos los datos"): se puede volver a guardar
@@ -287,19 +309,20 @@ mod tests {
 
     #[test]
     fn a_save_that_fails_says_so_and_leaves_no_temporary_file() {
-        let p = temp("ocupado-por-carpeta.json");
+        let _data = crate::testing::app_data(); // el aviso de guardado fallido es de toda la app
+        let p = temp_file("ocupado-por-carpeta.json");
         std::fs::create_dir_all(&p).unwrap();
         assert!(!save_json(&p, &1, false));
         assert!(!p.with_extension("tmp").exists(), "quedó el temporal");
         assert!(take_save_failure());
-        assert!(save_json(&temp("sano.json"), &1, false));
+        assert!(save_json(&temp_file("sano.json"), &1, false));
     }
 
     #[cfg(windows)]
     #[test]
     fn a_save_waits_for_a_file_held_for_a_moment() {
         use std::os::windows::fs::OpenOptionsExt;
-        let p = temp("retenido.json");
+        let p = temp_file("retenido.json");
         std::fs::write(&p, "1").unwrap();
         let lock = std::fs::OpenOptions::new()
             .read(true)
@@ -317,13 +340,13 @@ mod tests {
 
     #[test]
     fn old_plain_files_still_load_and_damaged_ones_are_kept_aside() {
-        let old = temp("vieja.json");
+        let old = temp_file("vieja.json");
         std::fs::write(&old, "\u{feff}[\"a\"]").unwrap();
         assert_eq!(
             load_json::<Vec<String>>(&old).unwrap(),
             vec!["a".to_string()]
         );
-        let bad = temp("rota.json");
+        let bad = temp_file("rota.json");
         std::fs::write(&bad, "[\"a").unwrap();
         assert!(load_json::<Vec<String>>(&bad).is_none());
         assert!(!bad.exists());

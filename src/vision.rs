@@ -5,13 +5,14 @@
 //!   (diapositiva, código, documento) y otro cuando lo que se oye hace referencia a algo visible.
 //! - **Siempre:** fotogramas con más frecuencia, siempre que haya cambios.
 //! - **Nunca:** no se envía nada (salvo que el usuario pulse el botón de pantalla).
+use crate::i18n::Lang;
 use crate::{
-    core::{Emitter, Ev, SharedHeard},
-    gemini::Cmd,
+    events::{Cmd, Emitter, Ev},
+    heard::SharedHeard,
     screen,
 };
 use image::DynamicImage;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
@@ -48,6 +49,13 @@ impl ScreenMode {
             1 => Self::Always,
             2 => Self::Never,
             _ => Self::Auto,
+        }
+    }
+    pub fn label(self, lang: Lang) -> &'static str {
+        match self {
+            Self::Auto => lang.tr("Auto"),
+            Self::Always => lang.tr("Always"),
+            Self::Never => lang.tr("Never"),
         }
     }
     /// Siguiente modo al pulsar el botón de vista (Auto → Siempre → Nunca → Auto).
@@ -179,23 +187,42 @@ fn watching(mode: &AtomicU8, paused: &AtomicBool) -> Option<ScreenMode> {
     (m != ScreenMode::Never && !paused.load(Ordering::Relaxed)).then_some(m)
 }
 
+/// Lo que necesita saber quien vigila la pantalla de una sesión.
+pub struct Watch<G> {
+    pub tx: UnboundedSender<Cmd>,
+    pub heard: SharedHeard,
+    pub mode: Arc<AtomicU8>,
+    pub paused: Arc<AtomicBool>,
+    pub ready: Arc<AtomicBool>,
+    /// Cuántas conexiones lleva la sesión.
+    pub connections: Arc<AtomicU64>,
+    pub em: Emitter,
+    pub saving: bool,
+    /// La captura (`screen::grab`; las pruebas usan imágenes propias).
+    pub grab: G,
+}
+
 /// Tarea de fondo: vigila la pantalla y envía fotogramas a la sesión cuando la política lo indica.
-/// `grab` es la captura (`screen::grab`; las pruebas usan imágenes propias).
-#[allow(clippy::too_many_arguments)]
-pub async fn run(
-    tx: UnboundedSender<Cmd>,
-    heard: SharedHeard,
-    mode: Arc<AtomicU8>,
-    paused: Arc<AtomicBool>,
-    ready: Arc<AtomicBool>,
-    em: Emitter,
-    saving: bool,
-    grab: impl Fn() -> Result<DynamicImage, String> + Clone + Send + 'static,
-) {
+pub async fn run<G>(watch: Watch<G>)
+where
+    G: Fn() -> Result<DynamicImage, String> + Clone + Send + 'static,
+{
+    let Watch {
+        tx,
+        heard,
+        mode,
+        paused,
+        ready,
+        connections,
+        em,
+        saving,
+        grab,
+    } = watch;
     // Sin conexión no se mira: el fotograma se daría por enviado sin llegar y, al conectar, saldría uno
     // de antes aunque ya se hubiera elegido "Nunca" o pausado.
     let looking = || watching(&mode, &paused).filter(|_| ready.load(Ordering::Relaxed));
     let mut state = FrameState::default();
+    let mut connection = 0;
     // Espera inicial para no capturar mientras la sesión todavía se está conectando.
     tokio::time::sleep(Duration::from_secs(3)).await;
     loop {
@@ -203,6 +230,12 @@ pub async fn run(
             break;
         }
         if looking().is_some() {
+            // Una conexión nueva no ha visto la pantalla: se le envía aunque no haya cambiado.
+            let current = connections.load(Ordering::Relaxed);
+            if current != connection {
+                connection = current;
+                state = FrameState::default();
+            }
             // Si la captura falla (p. ej. escritorio protegido), se sigue solo con el audio sin molestar.
             let grab = grab.clone();
             let grabbed = tokio::task::spawn_blocking(move || {
@@ -260,14 +293,16 @@ mod tests {
 
     #[test]
     fn quick_buttons_decide_by_what_was_heard_not_by_their_instruction() {
-        // Las instrucciones reales de «Responder» y «Explicar» (views::QUICK_ACTIONS) nombran la pantalla:
-        for instruction in [
-            "Según lo que se ha hablado hasta ahora (y lo que se ve en pantalla solo si ayuda), dime exactamente qué debo responder. Sé breve y directo.",
-            "Based on what has been said so far (and the screen only if it helps), tell me exactly what I should reply. Be brief and direct.",
-            "Explica con palabras simples el último punto que se mencionó (usa la pantalla solo si ayuda).",
-            "Explain the last point that was mentioned in simple words (use the screen only if it helps).",
-        ] {
-            assert!(has_screen_cue(instruction), "{instruction}");
+        // Las instrucciones de «Responder» y «Explicar» nombran la pantalla:
+        for label in ["Reply", "Explain"] {
+            let action = crate::prompts::QUICK_ACTIONS
+                .iter()
+                .find(|a| a.label == label)
+                .unwrap();
+            assert!(
+                has_screen_cue(action.prompt("es")) && has_screen_cue(action.prompt("en")),
+                "{label}"
+            );
         }
         // Por eso un botón no pasa nada escrito y decide solo lo oído.
         let auto = ScreenMode::Auto;
@@ -408,20 +443,20 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn nothing_is_captured_or_queued_while_the_session_is_not_connected() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let (ev_tx, ev_rx) = std::sync::mpsc::channel();
-        let em = Emitter::new(ev_tx, eframe::egui::Context::default());
+        let (em, ev_rx) = Emitter::for_test();
         let mode = Arc::new(AtomicU8::new(ScreenMode::Always.to_u8()));
         let ready = Arc::new(AtomicBool::new(false));
-        let task = tokio::spawn(run(
+        let task = tokio::spawn(run(Watch {
             tx,
-            SharedHeard::default(),
+            heard: SharedHeard::default(),
             mode,
-            Arc::default(),
-            ready.clone(),
+            paused: Arc::default(),
+            ready: ready.clone(),
+            connections: Arc::default(),
             em,
-            false,
-            || Ok(DynamicImage::new_rgb8(64, 64)),
-        ));
+            saving: false,
+            grab: || Ok(DynamicImage::new_rgb8(64, 64)),
+        }));
         tokio::time::sleep(Duration::from_millis(3600)).await;
         assert!(rx.try_recv().is_err(), "sin conexión no sale nada");
         assert_eq!(ev_rx.try_iter().count(), 0, "ni se enciende la cámara");
@@ -429,6 +464,35 @@ mod tests {
         // Al conectar sale el fotograma inicial: no quedó dado por enviado.
         let sent = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await;
         assert!(matches!(sent, Ok(Some(Cmd::Frame(_)))));
+        task.abort();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_new_connection_gets_the_screen_again_even_if_it_did_not_change() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (em, _events) = Emitter::for_test();
+        let connections = Arc::new(AtomicU64::new(1));
+        let task = tokio::spawn(run(Watch {
+            tx,
+            heard: SharedHeard::default(),
+            mode: Arc::new(AtomicU8::new(ScreenMode::Auto.to_u8())),
+            paused: Arc::default(),
+            ready: Arc::new(AtomicBool::new(true)),
+            connections: connections.clone(),
+            em,
+            saving: true,
+            grab: || Ok(DynamicImage::new_rgb8(64, 64)),
+        }));
+        let mut next = async |within: u64| {
+            tokio::time::timeout(Duration::from_millis(within), rx.recv()).await
+        };
+        assert!(matches!(next(8000).await, Ok(Some(Cmd::Frame(_)))));
+        assert!(
+            next(4500).await.is_err(),
+            "una pantalla quieta no se repite"
+        );
+        connections.store(2, Ordering::Relaxed);
+        assert!(matches!(next(8000).await, Ok(Some(Cmd::Frame(_)))));
         task.abort();
     }
 

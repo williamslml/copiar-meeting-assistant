@@ -1,0 +1,169 @@
+//! Lo que se dicen la interfaz y los hilos de fondo: órdenes a la sesión y eventos de vuelta.
+use crate::{
+    attachments::Attachment, evals::Eval, history, models::ModelList, shortcuts::Action,
+    status::Status,
+};
+use eframe::egui;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::Arc;
+
+pub enum Cmd {
+    Audio(Vec<u8>),
+    /// El audio se detuvo (silencio o pausa): avisa al servidor para que cierre el turno.
+    AudioEnd,
+    /// Fotograma de la pantalla (JPEG en base64) como contexto visual de la sesión.
+    Frame(String),
+    /// Petición escrita o de un botón: `label` es lo que ve el usuario; `text`, lo que se envía al modelo.
+    Text {
+        id: u64,
+        label: String,
+        text: String,
+        /// Captura que acompaña a la petición (ya enviada como `Frame`): se guarda por si hay que repetirla.
+        frame: Option<String>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionEnd {
+    /// Ninguna clave tiene cuota, o Google no las acepta.
+    Quota,
+    Network,
+}
+
+pub enum Ev {
+    Status(Status),
+    /// Texto de una respuesta: el mismo `id` actualiza la misma tarjeta, uno nuevo agrega otra.
+    Response {
+        id: u64,
+        /// La petición a la que contesta; nada si nadie la pidió (respuesta automática).
+        request: Option<u64>,
+        text: String,
+    },
+    /// El usuario pidió recuperar el clic (desde la bandeja).
+    ClickThroughOff,
+    Turn {
+        /// Tarjeta con la respuesta.
+        id: u64,
+        transcription: String,
+        response: String,
+    },
+    Analysis {
+        /// Tarjeta con la respuesta.
+        id: u64,
+        /// Se envió una captura: va al historial de pantalla y no al de lo hablado.
+        with_screen: bool,
+        prompt: String,
+        response: String,
+        model: String,
+    },
+    /// Esa petición ya no va a recibir nada más.
+    AnalysisDone(u64),
+    /// Resultado de probar un modelo.
+    Eval(Eval),
+    EvalDone,
+    Models {
+        key: String,
+        found: Result<ModelList, String>,
+    },
+    Heard(String),
+    /// Se envió un fotograma de la pantalla a la sesión.
+    FrameSent,
+    /// La sesión terminó sin que la persona lo pidiera.
+    ReconnectFailed(SessionEnd),
+    Shortcut(Action),
+    /// La cuota de una clave se agotó y la sesión sigue con la clave de ese nombre.
+    KeySwitched(String),
+    /// Resultado de probar una clave de repuesto.
+    KeyTested {
+        key: String,
+        error: Option<String>,
+    },
+    /// Historial ya leído. `request` descarta una lectura que ya no interesa.
+    Sessions {
+        request: u64,
+        found: Vec<history::Session>,
+    },
+    /// "Salir" en la bandeja: se guarda lo que quede a medias y se cierra.
+    Quit,
+    /// Archivos adjuntos ya leídos. `erased` descarta los que se pidieron antes de borrar todo.
+    Attachments {
+        erased: u64,
+        found: Vec<Attachment>,
+        errors: String,
+    },
+}
+
+#[derive(Clone)]
+pub struct Emitter {
+    tx: Sender<Ev>,
+    ctx: egui::Context,
+    /// Sesión a la que pertenece: lo que llegue de una sesión ya cerrada se descarta.
+    scope: Option<(Arc<AtomicU64>, u64)>,
+}
+
+/// Identificador único para cada respuesta.
+pub fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+impl Emitter {
+    /// Uno suelto, con el sitio donde se leen sus eventos.
+    #[cfg(test)]
+    pub fn for_test() -> (Self, std::sync::mpsc::Receiver<Ev>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        (Self::new(tx, egui::Context::default()), rx)
+    }
+    pub fn new(tx: Sender<Ev>, ctx: egui::Context) -> Self {
+        Self {
+            tx,
+            ctx,
+            scope: None,
+        }
+    }
+    /// Emisor ligado a la sesión número `number`: deja de entregar cuando `current` cambia.
+    pub fn for_session(&self, current: Arc<AtomicU64>, number: u64) -> Self {
+        Self {
+            scope: Some((current, number)),
+            ..self.clone()
+        }
+    }
+    /// ¿Sigue abierta su sesión? Se pregunta antes de capturar o enviar algo en su nombre.
+    pub fn is_current(&self) -> bool {
+        self.scope
+            .as_ref()
+            .is_none_or(|(current, number)| current.load(Ordering::SeqCst) == *number)
+    }
+    pub fn emit(&self, ev: Ev) {
+        if !self.is_current() {
+            return;
+        }
+        let _ = self.tx.send(ev);
+        self.ctx.request_repaint();
+    }
+    pub fn status(&self, status: Status) {
+        self.emit(Ev::Status(status));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_of_a_closed_session_are_dropped() {
+        let (em, rx) = Emitter::for_test();
+        let current = Arc::new(AtomicU64::new(1));
+        let em = em.for_session(current.clone(), 1);
+        em.status(Status::Listening);
+        assert!(em.is_current());
+        current.store(2, Ordering::SeqCst);
+        assert!(
+            !em.is_current(),
+            "ya no se debe capturar ni enviar en su nombre"
+        );
+        em.status(Status::Closed);
+        assert_eq!(rx.try_iter().count(), 1);
+    }
+}

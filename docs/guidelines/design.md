@@ -22,7 +22,7 @@ Cómo es y cómo se comporta la interfaz para quien la usa. Manda sobre el crite
 
 ## Componentes
 
-- Los reutilizables (tarjetas, interruptores, tipografía) están en `src/ui.rs`; los colores, en `src/theme.rs`.
+- Los reutilizables (tarjetas, interruptores, tipografía) están en `src/ui/`; los colores, en `src/theme.rs`.
 - Fuentes del sistema: Segoe UI y Segoe Fluent Icons.
 
 ## Interacción

@@ -6,11 +6,41 @@ pub enum Lang {
 }
 
 impl Lang {
+    /// El de las preferencias. Sin reconocerlo, español.
+    pub fn from_key(key: &str) -> Self {
+        if key == "en" {
+            Self::En
+        } else {
+            Self::Es
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Es => "es",
+        }
+    }
+
     pub fn tr(self, s: &str) -> &str {
         if self == Lang::En {
             return s;
         }
         match s {
+            "character" => "carácter",
+            "characters" => "caracteres",
+            "message" => "mensaje",
+            "messages" => "mensajes",
+            "Connecting..." => "Conectando...",
+            "Live session connected" => "Sesión en vivo conectada",
+            "Listening..." => "Escuchando...",
+            "Reconnecting..." => "Reconectando...",
+            "Reconnected! Listening..." => "¡Reconectado! Escuchando...",
+            "Session closed" => "Sesión cerrada",
+            "Google Search is not available for your key; continuing without it" => {
+                "Tu clave no tiene búsqueda de Google; sigo sin ella"
+            }
+            "Message sent..." => "Mensaje enviado...",
             // Navegación y títulos
             "History" => "Historial",
             "Settings" => "Configuración",
@@ -22,6 +52,18 @@ impl Lang {
             "Screen: sent only when it helps" => "Pantalla: la envía solo cuando ayuda",
             "Screen: always sent when it changes" => "Pantalla: se envía siempre que cambia",
             "Screen: not sent (audio only)" => "Pantalla: no se envía (solo audio)",
+            "Conversation" => "Conversación",
+            "{n} screen" => "{n} de pantalla",
+            "{total} characters: only the first {max} are sent" => {
+                "{total} caracteres: solo se enviarán los primeros {max}"
+            }
+            "{total} of {max} characters will be sent" => "Se enviarán {total} de {max} caracteres",
+            // Acciones rápidas
+            "Reply" => "Responder",
+            "Summarize" => "Resumir",
+            "Explain" => "Explicar",
+            "Shorten" => "Acortar",
+            "Questions" => "Preguntas",
             // Bienvenida
             "Your real-time AI copilot that listens, watches and gives you clarity and instant answers, adapting to any situation." => {
                 "Tu copiloto de IA en tiempo real que escucha, observa y te ofrece claridad y respuestas al momento, adaptándose a cualquier situación."
@@ -125,9 +167,6 @@ impl Lang {
             // Ajustes
             "Capture" => "Captura",
             "Image quality" => "Calidad de imagen",
-            "High quality" => "Alta calidad",
-            "Medium quality" => "Calidad media",
-            "Low quality" => "Baja calidad",
             "Language" => "Idioma",
             "App language" => "Idioma de la app",
             "Meeting language" => "Idioma de la reunión",
@@ -278,58 +317,42 @@ impl Lang {
             _ => s,
         }
     }
+}
 
-    /// Traduce textos de estado que llegan en tiempo de ejecución (y pueden llevar datos).
-    pub fn tr_dyn(self, s: &str) -> String {
-        if self == Lang::En {
-            return s.to_string();
-        }
-        let exact = match s {
-            "Connecting..." => "Conectando...",
-            "Live session connected" => "Sesión en vivo conectada",
-            "Listening..." => "Escuchando...",
-            "Reconnected! Listening..." => "¡Reconectado! Escuchando...",
-            "Session closed" => "Sesión cerrada",
-            "Google Search is not available for your key; continuing without it" => {
-                "Tu clave no tiene búsqueda de Google; sigo sin ella"
-            }
-            "Message sent..." => "Mensaje enviado...",
-            _ => "",
-        };
-        if !exact.is_empty() {
-            return exact.to_string();
-        }
-        if let Some(rest) = s.strip_prefix("Error: ") {
-            return format!("Error: {}", self.tr(rest));
-        }
-        if let Some(rest) = s.strip_prefix("Reconnecting... (") {
-            return format!("Reconectando... ({rest}");
-        }
-        s.to_string()
-    }
+/// "1 mensaje", "3 mensajes": una cantidad con su palabra, en singular o en plural.
+pub fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Extrae los textos literales de las llamadas `.tr("...")` y `self.t("...")` de un archivo fuente.
+    /// Extrae los textos literales de las llamadas `.tr("...")` de un archivo fuente.
     fn literals(src: &str) -> Vec<String> {
         let mut out = Vec::new();
-        for pat in [".tr(\"", "self.t(\""] {
-            let mut rest = src;
-            while let Some(i) = rest.find(pat) {
-                let s = &rest[i + pat.len()..];
-                let mut end = 0;
-                let b = s.as_bytes();
-                while end < b.len() && !(b[end] == b'"' && (end == 0 || b[end - 1] != b'\\')) {
-                    end += 1;
-                }
-                out.push(s[..end].replace("\\\"", "\""));
-                rest = &s[end..];
+        for call in src.split(".tr(").skip(1) {
+            // rustfmt puede dejar el texto en la línea siguiente.
+            let Some(s) = call.trim_start().strip_prefix('"') else {
+                continue;
+            };
+            let b = s.as_bytes();
+            let mut end = 0;
+            while end < b.len() && !(b[end] == b'"' && (end == 0 || b[end - 1] != b'\\')) {
+                end += 1;
             }
+            out.push(s[..end].replace("\\\"", "\""));
         }
         out
+    }
+
+    #[test]
+    fn a_single_item_is_not_called_in_plural() {
+        let characters = |lang: Lang, n| count(n, lang.tr("character"), lang.tr("characters"));
+        assert_eq!(characters(Lang::Es, 1), "1 carácter");
+        assert_eq!(characters(Lang::En, 1), "1 character");
+        assert_eq!(characters(Lang::Es, 0), "0 caracteres");
+        assert_eq!(characters(Lang::En, 2), "2 characters");
     }
 
     #[test]
@@ -344,26 +367,21 @@ mod tests {
 
     #[test]
     fn every_ui_string_has_a_spanish_translation() {
-        let sources = [
-            include_str!("views.rs"),
-            include_str!("app.rs"),
-            include_str!("ui.rs"),
-            include_str!("tray.rs"),
-            include_str!("appicon.rs"),
-            include_str!("profiles.rs"),
-        ];
+        let sources = sources(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src"
+        )));
         let mut missing = Vec::new();
         let total: usize = sources.iter().map(|s| literals(s).len()).sum();
         assert!(
             total > 80,
             "el lector de textos no encontró suficientes llamadas ({total})"
         );
-        for src in sources {
+        for src in &sources {
             for key in literals(src) {
-                // `tr` exige &'static str; se compara contra la tabla con una copia filtrada.
-                let es = tr_owned(&key);
+                let es = Lang::Es.tr(&key);
                 // "Auto" se escribe igual en los dos idiomas.
-                if key != "Auto" && es.as_deref().is_none_or(|v| v == key) {
+                if key != "Auto" && es == key {
                     missing.push(key);
                 }
             }
@@ -376,11 +394,11 @@ mod tests {
     #[test]
     fn profiles_themes_and_lists_are_translated() {
         let mut names: Vec<&str> = crate::prompts::PROFILES.iter().map(|p| p.label).collect();
+        names.extend(crate::prompts::PROFILES.iter().map(|p| p.about));
+        names.extend(crate::prompts::QUICK_ACTIONS.iter().map(|a| a.label));
         names.extend(crate::theme::THEMES.iter().map(|(_, n)| *n));
+        names.extend(crate::shortcuts::ALL.iter().map(|s| s.label));
         names.extend([
-            "High quality",
-            "Medium quality",
-            "Low quality",
             "Get started",
             "Connection",
             "History",
@@ -392,19 +410,8 @@ mod tests {
     }
 
     #[test]
-    fn dynamic_status_is_translated() {
-        assert_eq!(Lang::Es.tr_dyn("Listening..."), "Escuchando...");
-        assert_eq!(
-            Lang::Es.tr_dyn("Reconnecting... (1/3)"),
-            "Reconectando... (1/3)"
-        );
-        assert_eq!(Lang::En.tr_dyn("Listening..."), "Listening...");
-        assert_eq!(Lang::Es.tr_dyn("Error: x"), "Error: x");
-    }
-
-    #[test]
     fn service_errors_are_translated() {
-        use crate::gemini::{error_advice, CUT_NOTE, NO_COMPATIBLE_MODEL};
+        use crate::{gemini::CUT_NOTE, models::NO_COMPATIBLE_MODEL, service_errors::error_advice};
         let mut keys = vec![CUT_NOTE, NO_COMPATIBLE_MODEL];
         keys.extend(
             [
@@ -420,16 +427,20 @@ mod tests {
         );
         for key in keys {
             assert_ne!(Lang::Es.tr(key), key, "sin traducir");
-            assert_eq!(
-                Lang::Es.tr_dyn(&format!("Error: {key}")),
-                format!("Error: {}", Lang::Es.tr(key))
-            );
         }
     }
 
-    /// Busca una clave en la tabla aunque no sea `'static` (solo para pruebas).
-    fn tr_owned(key: &str) -> Option<String> {
-        let leaked: &'static str = Box::leak(key.to_string().into_boxed_str());
-        Some(Lang::Es.tr(leaked).to_string())
+    /// El código de toda la app: un archivo nuevo también se revisa.
+    fn sources(dir: &std::path::Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                found.extend(sources(&path));
+            } else if path.file_name().is_some_and(|name| name != "i18n.rs") {
+                found.push(std::fs::read_to_string(&path).unwrap());
+            }
+        }
+        found
     }
 }

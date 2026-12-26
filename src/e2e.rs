@@ -3,13 +3,16 @@
 //! La carpeta lleva `casos.json` (y los audios e imágenes que cite); escribe `resultados.json`.
 //! Usa la clave y el modelo guardados en la configuración de la app (nunca se muestran).
 
-use crate::core::{Emitter, Ev, SharedHeard};
-use crate::gemini::{self, Cmd, Session, SessionParams};
-use crate::{profiles, prompts, store};
+use crate::events::{self, Cmd, Emitter, Ev};
+use crate::gemini::{self, Session, SessionParams};
+use crate::heard::SharedHeard;
+use crate::{
+    audio, i18n::Lang, models, profiles, prompts, service_errors, settings, status::Status,
+};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 #[derive(Deserialize, Default)]
@@ -71,7 +74,7 @@ fn wait_reply(rx: &Receiver<Ev>, turn: &mut Turn, timeout: Duration, quick: bool
             }
             Ok(Ev::Heard(h)) => turn.heard = h,
             Ok(Ev::Status(s)) => {
-                if s == "Listening..." {
+                if s == Status::Listening {
                     turn.status.push(format!(
                         "turno cerrado a los {:.1}s",
                         started.elapsed().as_secs_f32()
@@ -80,7 +83,7 @@ fn wait_reply(rx: &Receiver<Ev>, turn: &mut Turn, timeout: Duration, quick: bool
                         return;
                     }
                 }
-                turn.status.push(s);
+                turn.status.push(s.text(Lang::En));
             }
             _ => {}
         }
@@ -91,17 +94,206 @@ fn wait_reply(rx: &Receiver<Ev>, turn: &mut Turn, timeout: Duration, quick: bool
 }
 
 fn pcm(path: &Path) -> Vec<u8> {
-    let bytes = std::fs::read(path).expect("audio del caso");
-    let start = bytes
-        .windows(4)
-        .position(|w| w == b"data")
-        .expect("WAV sin datos")
-        + 8;
-    bytes[start..].to_vec()
+    let wav = std::fs::read(path).expect("audio del caso");
+    audio::wav_samples(&wav).expect("WAV sin datos").to_vec()
 }
 
 fn jpeg_b64(path: &Path) -> String {
     base64::engine::general_purpose::STANDARD.encode(std::fs::read(path).expect("imagen del caso"))
+}
+
+fn or(value: &str, default: &str) -> String {
+    if value.is_empty() { default } else { value }.to_string()
+}
+
+/// Silencio que espera la app antes de responder.
+const SILENCE_MS: u32 = 1200;
+const REPLY_LIMIT: Duration = Duration::from_secs(30);
+
+/// Un caso en marcha: la sesión y lo que hace falta para enviarle cada paso como lo haría la app.
+struct Run<'a> {
+    rt: &'a tokio::runtime::Runtime,
+    dir: &'a Path,
+    key: &'a str,
+    system: String,
+    /// Idioma de la reunión y el elegido para las respuestas.
+    meeting: String,
+    choice: String,
+    em: Emitter,
+    rx: Receiver<Ev>,
+    session: Session,
+}
+
+impl<'a> Run<'a> {
+    fn start(
+        rt: &'a tokio::runtime::Runtime,
+        dir: &'a Path,
+        case: &Case,
+        key: &'a str,
+        model: &str,
+    ) -> Self {
+        let (em, rx) = Emitter::for_test();
+        let saving = case.saving.unwrap_or(true);
+        let meeting = or(&case.meeting, "es-US");
+        let choice = or(&case.language, "auto");
+        let profile = or(&case.profile, "interview");
+        let mut system = profiles::system_prompt(&[], &profile, &case.context, case.search);
+        if saving {
+            system = prompts::without_examples(&system);
+        }
+        system.push_str(&prompts::style_rules(
+            &or(&case.length, "short"),
+            prompts::answer_language(&meeting, &choice),
+            &or(&case.tone, "default"),
+            &or(&case.level, "standard"),
+        ));
+        let params = SessionParams {
+            base_url: gemini::Endpoint::google().live,
+            api_key: key.to_string(),
+            model: model.to_string(),
+            system_prompt: system.clone(),
+            language: meeting.clone(),
+            google_search: case.search,
+            silence_ms: SILENCE_MS,
+            saving,
+            response_timeout: gemini::RESPONSE_TIMEOUT,
+            min_rotate: gemini::MIN_ROTATE,
+            spares: Vec::new(),
+        };
+        let heard = SharedHeard::default();
+        let session = Session::start(rt.handle(), em.clone(), params, !case.manual, heard);
+        Self {
+            rt,
+            dir,
+            key,
+            system,
+            meeting,
+            choice,
+            em,
+            rx,
+            session,
+        }
+    }
+
+    fn connects(&self) -> bool {
+        let started = Instant::now();
+        while !self.session.is_ready() && started.elapsed() < Duration::from_secs(12) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        self.session.is_ready()
+    }
+
+    /// Los estados que dejó una conexión que no llegó a servir.
+    fn failed_connection(&self) -> Turn {
+        let status = self.rx.try_iter().filter_map(|ev| match ev {
+            Ev::Status(s) => Some(s.text(Lang::En)),
+            _ => None,
+        });
+        Turn {
+            step: "conexión".into(),
+            status: status.collect(),
+            ..Default::default()
+        }
+    }
+
+    /// Hace un paso y recoge su respuesta. Una captura suelta no espera ninguna.
+    fn play(&self, step: &Step) -> Option<Turn> {
+        let mut turn = Turn {
+            step: format!("{} {}", step.kind, step.value),
+            ..Default::default()
+        };
+        while self.rx.try_recv().is_ok() {}
+        match step.kind.as_str() {
+            "frame" => {
+                self.send(Cmd::Frame(jpeg_b64(&self.dir.join(&step.value))));
+                std::thread::sleep(gemini::FRAME_SETTLE);
+                return None;
+            }
+            "audio" | "audio_rapido" => {
+                self.speak(&step.value);
+                let quick = step.kind == "audio_rapido";
+                wait_reply(&self.rx, &mut turn, REPLY_LIMIT, quick);
+            }
+            // Exactamente lo que envía el botón de la cámara.
+            "camara" => {
+                let request = prompts::screenshot_request(&self.meeting, &self.choice);
+                self.ask(&mut turn, "Pantalla", &request);
+            }
+            // Un botón rápido, con el mismo texto que envía la app.
+            "boton" => {
+                let button = &prompts::QUICK_ACTIONS[step.value.parse::<usize>().unwrap_or(0)];
+                let language = prompts::answer_language(&self.meeting, &self.choice);
+                self.ask(&mut turn, button.label, button.prompt(language));
+            }
+            "text" => self.ask(&mut turn, &step.value, &step.value),
+            "http" => self.ask_http(&mut turn, step),
+            other => turn.status.push(format!("paso desconocido: {other}")),
+        }
+        Some(turn)
+    }
+
+    fn send(&self, cmd: Cmd) {
+        let _ = self.session.sender().send(cmd); // si la sesión terminó, el paso queda sin respuesta
+    }
+
+    /// Igual que la app: bloques de 100 ms, un poco de silencio de cola y aviso de fin.
+    fn speak(&self, file: &str) {
+        let mut data = pcm(&self.dir.join(file));
+        data.extend(std::iter::repeat_n(
+            0u8,
+            4800 * audio::hangover_chunks(SILENCE_MS) as usize,
+        ));
+        for chunk in data.chunks(4800) {
+            self.send(Cmd::Audio(chunk.to_vec()));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        self.send(Cmd::AudioEnd);
+    }
+
+    fn ask(&self, turn: &mut Turn, label: &str, text: &str) {
+        self.send(Cmd::Text {
+            id: events::next_id(),
+            label: label.into(),
+            text: text.into(),
+            frame: None,
+        });
+        wait_reply(&self.rx, turn, REPLY_LIMIT, false);
+    }
+
+    /// La petición por el respaldo, con hasta tres modelos de imagen.
+    fn ask_http(&self, turn: &mut Turn, step: &Step) {
+        let started = Instant::now();
+        let google = gemini::Endpoint::google();
+        let found = self.rt.block_on(gemini::list_models(&google, self.key));
+        let candidates = found.map(|l| models::vision_candidates(&l.vision));
+        let request = gemini::Analysis {
+            id: events::next_id(),
+            prompt: step.value.clone(),
+            system: Some(self.system.clone()),
+            jpeg_b64: (!step.image.is_empty()).then(|| jpeg_b64(&self.dir.join(&step.image))),
+            cut_note: "[cortada]".into(),
+        };
+        let keys = [self.key.to_string()];
+        for vision in candidates.unwrap_or_default().into_iter().take(3) {
+            turn.status.push(format!("modelo de imagen: {vision}"));
+            let model = [vision];
+            let answer = gemini::analyze(&google, &keys, &model, &request, &self.em);
+            match self.rt.block_on(answer) {
+                Ok((text, _)) => {
+                    turn.reply = text;
+                    break;
+                }
+                Err(e) => {
+                    let short: String = e.chars().take(120).collect();
+                    turn.status.push(format!("Error: {short}"));
+                    if !service_errors::is_transient(&e) {
+                        break;
+                    }
+                }
+            }
+        }
+        turn.seconds = started.elapsed().as_secs_f32();
+    }
 }
 
 fn run_case(
@@ -111,182 +303,22 @@ fn run_case(
     key: &str,
     model: &str,
 ) -> CaseResult {
-    let (tx, rx) = channel();
-    let em = Emitter::new(tx, eframe::egui::Context::default());
-    let or = |v: &str, d: &str| {
-        if v.is_empty() {
-            d.to_string()
-        } else {
-            v.to_string()
-        }
+    let run = Run::start(rt, dir, case, key, model);
+    let connected = run.connects();
+    let turns = if connected {
+        case.steps
+            .iter()
+            .filter_map(|step| run.play(step))
+            .collect()
+    } else {
+        vec![run.failed_connection()]
     };
-    let saving = case.saving.unwrap_or(true);
-    let meeting = or(&case.meeting, "es-US");
-    let choice = or(&case.language, "auto");
-    let language = prompts::answer_language(&meeting, &choice);
-    let mut system = profiles::system_prompt(
-        &[],
-        &or(&case.profile, "interview"),
-        &case.context,
-        case.search,
-    );
-    if saving {
-        system = prompts::without_examples(&system);
-    }
-    system.push_str(&prompts::style_rules(
-        &or(&case.length, "short"),
-        language,
-        &or(&case.tone, "default"),
-        &or(&case.level, "standard"),
-    ));
-    let params = SessionParams {
-        base_url: gemini::live_base(),
-        api_key: key.to_string(),
-        model: model.to_string(),
-        system_prompt: system.clone(),
-        language: meeting.clone(),
-        google_search: case.search,
-        silence_ms: 1200,
-        saving,
-        response_timeout: gemini::RESPONSE_TIMEOUT,
-        spares: Vec::new(),
-    };
-    let session = Session::start(
-        rt.handle(),
-        em.clone(),
-        params,
-        !case.manual,
-        SharedHeard::default(),
-    );
-    let started = Instant::now();
-    while !session.is_ready() && started.elapsed() < Duration::from_secs(12) {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let mut result = CaseResult {
+    run.session.close();
+    CaseResult {
         name: case.name.clone(),
-        connected: session.is_ready(),
-        turns: Vec::new(),
-    };
-    if !result.connected {
-        let mut status = Vec::new();
-        while let Ok(ev) = rx.try_recv() {
-            if let Ev::Status(s) = ev {
-                status.push(s);
-            }
-        }
-        result.turns.push(Turn {
-            step: "conexión".into(),
-            status,
-            ..Default::default()
-        });
-        session.close();
-        return result;
+        connected,
+        turns,
     }
-    let send = session.sender();
-    for step in &case.steps {
-        let mut turn = Turn {
-            step: format!("{} {}", step.kind, step.value),
-            ..Default::default()
-        };
-        while rx.try_recv().is_ok() {}
-        match step.kind.as_str() {
-            "frame" => {
-                let _ = send.send(Cmd::Frame(jpeg_b64(&dir.join(&step.value))));
-                std::thread::sleep(gemini::FRAME_SETTLE);
-                continue;
-            }
-            "audio" | "audio_rapido" => {
-                // Igual que la app: bloques de 100 ms, un poco de silencio de cola y aviso de fin.
-                let mut data = pcm(&dir.join(&step.value));
-                data.extend(std::iter::repeat_n(0u8, 4800 * 9));
-                for chunk in data.chunks(4800) {
-                    let _ = send.send(Cmd::Audio(chunk.to_vec()));
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                let _ = send.send(Cmd::AudioEnd);
-                wait_reply(
-                    &rx,
-                    &mut turn,
-                    Duration::from_secs(30),
-                    step.kind == "audio_rapido",
-                );
-            }
-            "camara" => {
-                // Exactamente lo que envía el botón de la cámara.
-                let request = prompts::screenshot_request(&meeting, &choice);
-                let _ = send.send(Cmd::Text {
-                    label: "Pantalla".into(),
-                    text: request,
-                    frame: None,
-                });
-                wait_reply(&rx, &mut turn, Duration::from_secs(30), false);
-            }
-            "boton" => {
-                // Un botón rápido, con el mismo texto que envía la app.
-                let q = &crate::views::QUICK_ACTIONS[step.value.parse::<usize>().unwrap_or(0)];
-                let (label, text) = if language == "es" {
-                    (q.0, q.2)
-                } else {
-                    (q.1, q.3)
-                };
-                let _ = send.send(Cmd::Text {
-                    label: label.into(),
-                    text: text.into(),
-                    frame: None,
-                });
-                wait_reply(&rx, &mut turn, Duration::from_secs(30), false);
-            }
-            "text" => {
-                let _ = send.send(Cmd::Text {
-                    label: step.value.clone(),
-                    text: step.value.clone(),
-                    frame: None,
-                });
-                wait_reply(&rx, &mut turn, Duration::from_secs(30), false);
-            }
-            "http" => {
-                let image = (!step.image.is_empty()).then(|| jpeg_b64(&dir.join(&step.image)));
-                let t0 = Instant::now();
-                let candidates = rt
-                    .block_on(gemini::list_models(key))
-                    .map(|l| gemini::vision_candidates(&l.vision))
-                    .unwrap_or_default();
-                for vision in candidates.into_iter().take(3) {
-                    turn.status.push(format!("modelo de imagen: {vision}"));
-                    match rt.block_on(gemini::analyze_any(
-                        &[key.to_string()],
-                        std::slice::from_ref(&vision),
-                        image.clone(),
-                        Some(&system),
-                        &step.value,
-                        "[cortada]",
-                        crate::core::next_id(),
-                        &em,
-                    )) {
-                        Ok((t, _)) => {
-                            turn.reply = t;
-                            break;
-                        }
-                        Err(e) => {
-                            let retry = gemini::is_transient(&e);
-                            turn.status.push(format!(
-                                "Error: {}",
-                                e.chars().take(120).collect::<String>()
-                            ));
-                            if !retry {
-                                break;
-                            }
-                        }
-                    }
-                }
-                turn.seconds = t0.elapsed().as_secs_f32();
-            }
-            other => turn.status.push(format!("paso desconocido: {other}")),
-        }
-        result.turns.push(turn);
-    }
-    session.close();
-    result
 }
 
 #[test]
@@ -296,13 +328,13 @@ fn live_cases() {
         return;
     };
     let dir = std::path::PathBuf::from(dir);
-    let key = store::load_credentials().api_key;
+    let key = settings::load_credentials().api_key;
     assert!(
         !key.trim().is_empty(),
         "no hay clave en la configuración indicada por APPDATA"
     );
     let model = std::env::var("COPIAR_E2E_MODEL")
-        .unwrap_or_else(|_| store::load_config().gemini_live_model);
+        .unwrap_or_else(|_| settings::load_config().gemini_live_model);
     let only = std::env::var("COPIAR_E2E_ONLY").unwrap_or_default();
     let text = std::fs::read_to_string(
         dir.join(std::env::var("COPIAR_E2E_CASES").unwrap_or_else(|_| "casos.json".into())),

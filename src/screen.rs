@@ -13,9 +13,8 @@ const FINE: (u32, u32) = (64, 36);
 const FINE_STEP: u8 = 8;
 const FINE_CELLS: usize = 96;
 
-pub struct Shot {
-    pub jpeg_b64: String,
-}
+/// De dónde sale la imagen: `grab`, salvo en las pruebas.
+pub type Grab = fn() -> Result<DynamicImage, String>;
 
 /// Huella de una imagen: el dibujo (cada celda de 8x8 por encima o por debajo del promedio) y el
 /// brillo medio. Sin el brillo, un negro liso y un blanco liso parecerían la misma pantalla.
@@ -101,15 +100,8 @@ pub fn encode(img: &DynamicImage, max_width: u32, quality: u8) -> Result<String,
     Ok(base64::engine::general_purpose::STANDARD.encode(out))
 }
 
-/// Captura reducida (la que pide la persona en la sesión en vivo).
-pub fn capture(max_width: u32, quality: u8) -> Result<Shot, String> {
-    Ok(Shot {
-        jpeg_b64: encode(&grab()?, max_width, quality)?,
-    })
-}
-
 /// Calidad JPEG de lo que la persona pide analizar, según Ajustes.
-pub fn quality_of(pref: &str) -> u8 {
+fn quality_of(pref: &str) -> u8 {
     match pref {
         "high" => 85,
         "low" => 40,
@@ -117,9 +109,13 @@ pub fn quality_of(pref: &str) -> u8 {
     }
 }
 
-/// Captura para el análisis detallado (respaldo por HTTP), con la calidad elegida en Ajustes.
-pub fn capture_jpeg_b64(quality: &str) -> Result<String, String> {
-    encode(&grab()?, 1280, quality_of(quality))
+/// Ancho de lo que se envía a la sesión en vivo y de lo que se analiza con detalle por HTTP.
+pub const LIVE_WIDTH: u32 = 1024;
+pub const DETAIL_WIDTH: u32 = 1280;
+
+/// Captura lo que la persona pide analizar, con la calidad elegida en Ajustes.
+pub fn capture(grab: Grab, width: u32, quality: &str) -> Result<String, String> {
+    encode(&grab()?, width, quality_of(quality))
 }
 
 #[cfg(test)]

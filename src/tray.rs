@@ -24,19 +24,19 @@ pub fn set_lang(lang: Lang) {
 }
 
 /// Icono de la bandeja ya con el dibujo elegido.
-pub fn icon_for(style: appicon::Style) -> Icon {
-    Icon::from_rgba(appicon::rgba(style, 32), 32, 32).expect("icono de bandeja")
+pub fn icon_for(style: appicon::Style) -> Option<Icon> {
+    Icon::from_rgba(appicon::rgba(style, 32), 32, 32).ok()
 }
 
-/// Crea el icono de la bandeja del sistema con solo la opción "Salir".
-pub fn create(lang: Lang, style: appicon::Style) -> (TrayIcon, MenuId) {
+/// Crea el icono de la bandeja del sistema con solo la opción "Salir". Nada si Windows no lo permite.
+pub fn create(lang: Lang, style: appicon::Style) -> Option<(TrayIcon, MenuId)> {
     let quit = MenuItem::new(lang.tr("Quit"), true, None);
     let quit_id = quit.id().clone();
     let menu = Menu::new();
-    menu.append(&quit).expect("menú de bandeja");
+    menu.append(&quit).ok()?;
+    let tray = TrayIcon::new(attributes(lang, style, Some(Box::new(menu)))).ok()?;
     remember_quit(quit);
-    let tray = TrayIcon::new(attributes(lang, style, Some(Box::new(menu)))).expect("bandeja");
-    (tray, quit_id)
+    Some((tray, quit_id))
 }
 
 fn attributes(
@@ -47,7 +47,7 @@ fn attributes(
     TrayIconAttributes {
         menu,
         tooltip: Some(style.label(lang).to_string()),
-        icon: Some(icon_for(style)),
+        icon: icon_for(style),
         // El clic izquierdo recupera la ventana: si además abriera el menú, "Salir" quedaría bajo el cursor.
         menu_on_left_click: false,
         ..Default::default()

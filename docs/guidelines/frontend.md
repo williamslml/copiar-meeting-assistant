@@ -4,12 +4,12 @@ Cómo se construye la interfaz de este proyecto.
 
 ## Componentes
 
-- Interfaz con `egui` y `eframe`. Las pantallas están en `src/views.rs` y lo compartido en `src/ui.rs`.
+- Interfaz con `egui` y `eframe`. Cada pantalla tiene su archivo en `src/views/`; lo que usan varias está en `src/ui/`.
 
 ## Estado
 
-- El estado vive en `App` (`src/app.rs`).
-- Los hilos de fondo avisan a la interfaz con los eventos `Ev` de `src/core.rs`.
+- El estado vive en `App` (`src/app/`), que no pinta nada: las pantallas leen ese estado y llaman a sus métodos.
+- Los hilos de fondo avisan a la interfaz con los eventos `Ev` de `src/events.rs`.
 
 ## Pantallas
 

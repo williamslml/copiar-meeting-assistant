@@ -2,7 +2,7 @@
 //!
 //! Se leen en el momento desde los programas reales de Windows (Explorador, Configuración,
 //! Bloc de notas…), así que son exactamente los del sistema y no se distribuye ningún archivo.
-use crate::{brand, i18n::Lang};
+use crate::{brand, i18n::Lang, settings::Preferences};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -123,7 +123,7 @@ pub fn available() -> &'static [Style] {
 }
 
 /// Icono y nombre que corresponden a cada lugar según lo elegido en Ajustes.
-pub fn effective(style: Style, target: Target) -> (Style, Style) {
+fn effective(style: Style, target: Target) -> (Style, Style) {
     let taskbar = if target == Target::Tray {
         Style::Brand
     } else {
@@ -137,16 +137,36 @@ pub fn effective(style: Style, target: Target) -> (Style, Style) {
     (taskbar, tray)
 }
 
+/// Lo mismo, según las preferencias guardadas: (barra de tareas, bandeja).
+pub fn shown(prefs: &Preferences) -> (Style, Style) {
+    effective(
+        Style::from_key(&prefs.app_icon),
+        Target::from_key(&prefs.icon_target),
+    )
+}
+
 /// Imagen RGBA cuadrada del icono (si no se puede leer el del sistema, la de la marca).
 pub fn rgba(style: Style, size: u32) -> Vec<u8> {
     system_icon(style, size).unwrap_or_else(|| brand_icon(size))
 }
 
 fn brand_icon(size: u32) -> Vec<u8> {
+    // Va dentro del programa: un archivo dañado lo detectan las pruebas, no quien usa la app.
     let img = image::load_from_memory(include_bytes!("../assets/icon-256.png"))
         .expect("icono válido")
         .into_rgba8();
-    image::imageops::resize(&img, size, size, image::imageops::FilterType::Lanczos3).into_raw()
+    resized(&img, size)
+}
+
+fn resized(img: &image::RgbaImage, size: u32) -> Vec<u8> {
+    image::imageops::resize(img, size, size, image::imageops::FilterType::Lanczos3).into_raw()
+}
+
+/// Entre RGBA (la app) y BGRA (Windows) solo cambian de sitio el rojo y el azul.
+pub fn swap_red_and_blue(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
 }
 
 /// Lee (y guarda en memoria) el icono real de un programa de Windows.
@@ -168,96 +188,117 @@ fn system_icon(style: Style, size: u32) -> Option<Vec<u8>> {
     loaded
 }
 
+/// Un icono de Windows, que hay que liberar.
+#[cfg(windows)]
+struct Icon(windows::Win32::UI::WindowsAndMessaging::HICON);
+
+#[cfg(windows)]
+impl Drop for Icon {
+    fn drop(&mut self) {
+        // SAFETY: lo creó `load_icon` y solo se libera aquí.
+        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::DestroyIcon(self.0) };
+    }
+}
+
+/// Un dibujo de Windows, que hay que liberar.
+#[cfg(windows)]
+struct Bitmap(windows::Win32::Graphics::Gdi::HBITMAP);
+
+#[cfg(windows)]
+impl Drop for Bitmap {
+    fn drop(&mut self) {
+        use windows::Win32::Graphics::Gdi::{DeleteObject, HGDIOBJ};
+        // SAFETY: es una copia que `GetIconInfo` entregó a `pixels_of`, y solo se libera aquí.
+        let _ = unsafe { DeleteObject(HGDIOBJ(self.0 .0)) };
+    }
+}
+
+/// El icono de un programa, como lo dibuja Windows a ese tamaño.
 #[cfg(windows)]
 fn extract(path: &str, size: u32) -> Option<Vec<u8>> {
-    use std::ffi::c_void;
-    use windows::Win32::Graphics::Gdi::{
-        DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO,
-        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        DestroyIcon, GetIconInfo, PrivateExtractIconsW, HICON, ICONINFO,
-    };
-
-    let mut name = [0u16; 260];
-    for (i, c) in path.encode_utf16().take(259).enumerate() {
-        name[i] = c;
+    let icon = load_icon(path, size)?;
+    let (width, height, mut pixels) = pixels_of(&icon)?;
+    // Si el icono no trae transparencia, se deja opaco.
+    let has_alpha = pixels.chunks(4).any(|p| p[3] != 0);
+    swap_red_and_blue(&mut pixels);
+    if !has_alpha {
+        pixels.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
     }
+    let img = image::RgbaImage::from_raw(width, height, pixels)?;
+    if (width, height) == (size, size) {
+        return Some(img.into_raw());
+    }
+    Some(resized(&img, size))
+}
+
+#[cfg(windows)]
+fn load_icon(path: &str, size: u32) -> Option<Icon> {
+    use windows::Win32::UI::WindowsAndMessaging::{PrivateExtractIconsW, HICON};
+    let mut name = [0u16; 260];
+    for (slot, unit) in name.iter_mut().take(259).zip(path.encode_utf16()) {
+        *slot = unit;
+    }
+    let mut icons = [HICON::default()];
+    let side = size as i32;
+    // SAFETY: `name` acaba en cero y `icons` tiene sitio para el único icono que se pide.
+    let found = unsafe { PrivateExtractIconsW(&name, 0, side, side, Some(&mut icons), None, 0) };
+    (found != 0 && found != u32::MAX && !icons[0].is_invalid()).then_some(Icon(icons[0]))
+}
+
+/// Ancho, alto y puntos (BGRA, de arriba abajo) de un icono.
+#[cfg(windows)]
+fn pixels_of(icon: &Icon) -> Option<(u32, u32, Vec<u8>)> {
+    use windows::Win32::Graphics::Gdi::{
+        GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+        DIB_RGB_COLORS, HGDIOBJ,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
+
+    let mut info = ICONINFO::default();
+    // SAFETY: el icono sigue vivo e `info` es local.
+    unsafe { GetIconInfo(icon.0, &mut info) }.ok()?;
+    let (color, _mask) = (Bitmap(info.hbmColor), Bitmap(info.hbmMask));
+    let mut bitmap = BITMAP::default();
+    // SAFETY: se escribe en `bitmap`, y se dice su tamaño.
     unsafe {
-        let mut icons = [HICON::default()];
-        let found = PrivateExtractIconsW(
-            &name,
-            0,
-            size as i32,
-            size as i32,
-            Some(&mut icons),
-            None,
-            0,
-        );
-        let hicon = icons[0];
-        if found == 0 || found == u32::MAX || hicon.is_invalid() {
-            return None;
-        }
-        let mut info = ICONINFO::default();
-        if GetIconInfo(hicon, &mut info).is_err() {
-            let _ = DestroyIcon(hicon);
-            return None;
-        }
-        let mut bm = BITMAP::default();
         GetObjectW(
-            HGDIOBJ(info.hbmColor.0),
+            HGDIOBJ(color.0 .0),
             std::mem::size_of::<BITMAP>() as i32,
-            Some(&mut bm as *mut _ as *mut c_void),
+            Some(std::ptr::from_mut(&mut bitmap).cast()),
         );
-        let (w, h) = (bm.bmWidth, bm.bmHeight);
-        let mut pixels = vec![0u8; (w.max(0) * h.max(0) * 4) as usize];
-        let mut header = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h, // de arriba abajo
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
+    }
+    let width = u32::try_from(bitmap.bmWidth).ok().filter(|w| *w > 0)?;
+    let height = u32::try_from(bitmap.bmHeight).ok().filter(|h| *h > 0)?;
+    let mut pixels = vec![0u8; (width * height * 4) as usize];
+    let mut header = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: bitmap.bmWidth,
+            biHeight: -bitmap.bmHeight, // de arriba abajo
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
             ..Default::default()
-        };
-        let hdc = GetDC(None);
+        },
+        ..Default::default()
+    };
+    // SAFETY: `pixels` tiene los bytes de `height` filas de `width` puntos de 32 bits, que es lo que
+    // pide `header`. El contexto de pantalla se devuelve aquí mismo.
+    let lines = unsafe {
+        let screen = GetDC(None);
         let lines = GetDIBits(
-            hdc,
-            info.hbmColor,
+            screen,
+            color.0,
             0,
-            h as u32,
-            Some(pixels.as_mut_ptr() as *mut c_void),
+            height,
+            Some(pixels.as_mut_ptr().cast()),
             &mut header,
             DIB_RGB_COLORS,
         );
-        ReleaseDC(None, hdc);
-        let _ = DeleteObject(HGDIOBJ(info.hbmColor.0));
-        let _ = DeleteObject(HGDIOBJ(info.hbmMask.0));
-        let _ = DestroyIcon(hicon);
-        if lines == 0 || w <= 0 || h <= 0 {
-            return None;
-        }
-        // BGRA → RGBA. Si el icono no trae transparencia, se deja opaco.
-        let has_alpha = pixels.chunks(4).any(|p| p[3] != 0);
-        for p in pixels.chunks_mut(4) {
-            p.swap(0, 2);
-            if !has_alpha {
-                p[3] = 255;
-            }
-        }
-        let img = image::RgbaImage::from_raw(w as u32, h as u32, pixels)?;
-        if w as u32 == size && h as u32 == size {
-            Some(img.into_raw())
-        } else {
-            Some(
-                image::imageops::resize(&img, size, size, image::imageops::FilterType::Lanczos3)
-                    .into_raw(),
-            )
-        }
-    }
+        ReleaseDC(None, screen);
+        lines
+    };
+    (lines != 0).then_some((width, height, pixels))
 }
 
 #[cfg(not(windows))]

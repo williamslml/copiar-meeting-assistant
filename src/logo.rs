@@ -13,7 +13,7 @@ pub struct Logo {
     light: Vec<Rect>, // trazo oscuro, para fondo claro
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     Full,
     Wordmark,
@@ -45,6 +45,12 @@ fn parse(svg: &str) -> Vec<Rect> {
     rects
 }
 
+fn selected(rects: &[Rect], part: Part) -> impl Iterator<Item = &Rect> {
+    rects
+        .iter()
+        .filter(move |r| part == Part::Full || r.min.y >= WORDMARK_FROM_Y)
+}
+
 impl Logo {
     pub fn load() -> Self {
         Self {
@@ -53,20 +59,19 @@ impl Logo {
         }
     }
 
-    fn selected(&self, part: Part) -> impl Iterator<Item = &Rect> {
-        self.rects.iter().filter(move |r| match part {
-            Part::Full => true,
-            Part::Wordmark => r.min.y >= WORDMARK_FROM_Y,
-        })
-    }
-
-    pub fn bounds(&self, part: Part) -> Rect {
-        let mut it = self.selected(part);
+    fn bounds(&self, part: Part) -> Rect {
+        let mut it = selected(&self.rects, part);
         let first = it.next().copied().unwrap_or(Rect::ZERO);
         it.fold(first, |acc, r| acc.union(*r))
     }
 
-    /// Dibuja el logo ajustado al ancho dado, centrado en `center_x`. Devuelve el alto usado.
+    /// Alto que ocupa con ese ancho.
+    pub fn height(&self, part: Part, width: f32) -> f32 {
+        let b = self.bounds(part);
+        b.height() * width / b.width()
+    }
+
+    /// Dibuja el logo ajustado al ancho dado, con el borde superior centrado en `top_center`.
     pub fn paint(
         &self,
         painter: &Painter,
@@ -74,7 +79,7 @@ impl Logo {
         width: f32,
         part: Part,
         color: Color32,
-    ) -> f32 {
+    ) {
         let b = self.bounds(part);
         let scale = width / b.width();
         let origin = Pos2::new(top_center.x - width / 2.0, top_center.y);
@@ -82,11 +87,7 @@ impl Logo {
         // Con tinta oscura (tema claro) se usa el dibujo hecho para fondo claro.
         let dark_ink = u32::from(color.r()) + u32::from(color.g()) + u32::from(color.b()) < 384;
         let rects = if dark_ink { &self.light } else { &self.rects };
-        let shown = rects.iter().filter(|r| match part {
-            Part::Full => true,
-            Part::Wordmark => r.min.y >= WORDMARK_FROM_Y,
-        });
-        for r in shown {
+        for r in selected(rects, part) {
             let min = origin + (r.min - b.min) * scale;
             let max = origin + (r.max - b.min) * scale;
             // alinear a píxeles físicos para que los bordes queden nítidos
@@ -100,7 +101,6 @@ impl Logo {
             );
             painter.rect_filled(rr, 0.0, color);
         }
-        b.height() * scale
     }
 }
 

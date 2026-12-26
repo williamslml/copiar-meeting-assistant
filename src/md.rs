@@ -73,7 +73,6 @@ fn inline(job: &mut LayoutJob, text: &str, size: f32, p: &Palette, base: Color32
     let bold = TextFormat {
         font_id: FontId::proportional(size),
         color: p.accent,
-        underline: egui::Stroke::NONE,
         ..Default::default()
     };
     let code = TextFormat {

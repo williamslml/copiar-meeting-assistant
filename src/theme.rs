@@ -1,6 +1,6 @@
 use eframe::egui::{self, Color32};
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct Palette {
     pub bg: Color32,
     pub text: Color32,
@@ -16,6 +16,11 @@ pub struct Palette {
     pub amber: Color32,
 }
 
+/// Redondeo de los controles.
+pub const CONTROL_RADIUS: f32 = 8.0;
+/// Redondeo de las tarjetas y las ventanas que se abren dentro.
+pub const CARD_RADIUS: f32 = 12.0;
+
 pub const THEMES: [(&str, &str); 2] = [("dark", "Dark"), ("light", "Light")];
 
 fn hex(s: &str) -> Color32 {
@@ -23,7 +28,8 @@ fn hex(s: &str) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+/// Color intermedio: con `t` en 0 es `a` y en 1, `b`.
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t) as u8;
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
@@ -71,14 +77,18 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     // El texto de ayuda de los campos: el gris propio de egui no llega a 4,5:1 en el tema claro.
     v.weak_text_color = Some(p.muted);
     v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, p.border);
-    v.widgets.inactive.bg_fill = p.elevated;
     v.widgets.inactive.weak_bg_fill = p.elevated;
-    v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, p.border);
     v.widgets.hovered.bg_fill = p.hover;
     v.widgets.hovered.weak_bg_fill = p.hover;
     v.widgets.active.bg_fill = p.hover;
     v.widgets.active.weak_bg_fill = p.hover;
     v.selection.bg_fill = mix(p.bg, p.accent, 0.5);
+    // Con el tema fijado, egui no pasa a sus colores de fábrica cuando Windows usa el contrario.
+    ctx.set_theme(if p.light {
+        egui::Theme::Light
+    } else {
+        egui::Theme::Dark
+    });
     ctx.set_visuals(v);
 }
 

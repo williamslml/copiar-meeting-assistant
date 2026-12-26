@@ -1,0 +1,302 @@
+//! Una sesión en vivo: se conecta, vuelve a conectar tras un corte y cambia de clave si hace falta.
+use super::connection::{serve, Outcome};
+use super::keyring::{Keys, Spare, QUOTA_PAUSE, REFUSED_PAUSE};
+use super::waiting::Waiting;
+use crate::events::{Cmd, Emitter, Ev, SessionEnd};
+use crate::heard::SharedHeard;
+use crate::service_errors::{error_advice, is_quota_error, is_refused, is_search_error};
+use crate::status::Status;
+use crate::turns::{should_show, Turns};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+
+pub const MAX_RECONNECTS: u32 = 3;
+const RETRY_PAUSE: Duration = Duration::from_secs(2);
+/// Una conexión que aguantó esto se considera buena: el siguiente corte vuelve a tener todos los reintentos.
+const STABLE_AFTER: Duration = Duration::from_secs(60);
+/// Un aviso de cierre antes de esto no es la rotación normal de Google: cuenta como un corte.
+pub const MIN_ROTATE: Duration = Duration::from_secs(10);
+
+#[derive(Clone)]
+pub struct SessionParams {
+    /// Dirección del servicio (la de Google; las pruebas usan un servidor local).
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+    pub system_prompt: String,
+    pub language: String,
+    pub google_search: bool,
+    /// Silencio (ms) que se espera tras la voz antes de responder.
+    pub silence_ms: u32,
+    /// Modo ahorro: limita la memoria de la conversación.
+    pub saving: bool,
+    /// Tiempo máximo sin que el servidor conteste una petición o acepte datos.
+    pub response_timeout: Duration,
+    /// Lo mínimo que dura una conexión para renovarla sin contar un corte (`MIN_ROTATE`).
+    pub min_rotate: Duration,
+    /// Otras claves, por orden, para cuando la cuota de la actual se agote.
+    pub spares: Vec<Spare>,
+}
+
+#[derive(Clone)]
+pub struct Session {
+    key: Arc<Mutex<String>>,
+    tx: UnboundedSender<Cmd>,
+    realtime: Arc<AtomicBool>,
+    ready: Arc<AtomicBool>,
+    connections: Arc<AtomicU64>,
+    task: tokio::task::AbortHandle,
+}
+
+/// Reintentos ya gastados antes de decidir sobre un corte. Google cierra las conexiones largas cada pocos
+/// minutos, así que solo cuentan los cortes seguidos; si no, una reunión larga acabaría cerrándose.
+fn attempts_after(attempts: u32, was_ready: bool, lasted: Duration) -> u32 {
+    if was_ready && lasted >= STABLE_AFTER {
+        0
+    } else {
+        attempts
+    }
+}
+
+/// ¿Se abre otra conexión al momento, sin pausa ni gastar un reintento?
+fn rotates(was_ready: bool, lasted: Duration, least: Duration) -> bool {
+    was_ready && lasted >= least
+}
+
+impl Session {
+    pub fn start(
+        rt: &tokio::runtime::Handle,
+        em: Emitter,
+        params: SessionParams,
+        realtime: bool,
+        heard: SharedHeard,
+    ) -> Self {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let state = State {
+            keys: Keys::new(&params),
+            key: Arc::new(Mutex::new(params.api_key.clone())),
+            params,
+            em,
+            realtime: Arc::new(AtomicBool::new(realtime)),
+            ready: Arc::default(),
+            connections: Arc::default(),
+            heard,
+            history: Vec::new(),
+            waiting: Waiting::default(),
+            reconnecting: false,
+            attempts: 0,
+        };
+        Self {
+            key: state.key.clone(),
+            tx,
+            realtime: state.realtime.clone(),
+            ready: state.ready.clone(),
+            connections: state.connections.clone(),
+            task: rt.spawn(state.run(rx)).abort_handle(),
+        }
+    }
+    /// ¿La sesión está conectada y lista para recibir audio, imágenes y mensajes?
+    pub fn is_ready(&self) -> bool {
+        self.ready.load(Ordering::Relaxed)
+    }
+    /// Activa o desactiva las respuestas automáticas (sin escribir ni pulsar botones).
+    pub fn set_realtime(&self, on: bool) {
+        self.realtime.store(on, Ordering::Relaxed);
+    }
+    /// La clave con la que está conectada o conectando la sesión.
+    pub fn active_key(&self) -> String {
+        self.key.lock().map(|k| k.clone()).unwrap_or_default()
+    }
+    /// El mismo indicador de `is_ready`, para quien vigila en segundo plano.
+    pub fn ready_handle(&self) -> Arc<AtomicBool> {
+        self.ready.clone()
+    }
+    /// Cuántas conexiones se han abierto: una nueva no ha visto nada de lo enviado a la anterior.
+    pub fn connections_handle(&self) -> Arc<AtomicU64> {
+        self.connections.clone()
+    }
+    pub fn sender(&self) -> UnboundedSender<Cmd> {
+        self.tx.clone()
+    }
+    /// Cierra ya: aunque esté conectando o esperando para reintentar.
+    pub fn close(&self) {
+        self.task.abort();
+    }
+}
+
+/// Lo que dura toda la sesión, conexión tras conexión.
+pub struct State {
+    pub params: SessionParams,
+    pub em: Emitter,
+    pub realtime: Arc<AtomicBool>,
+    pub ready: Arc<AtomicBool>,
+    pub connections: Arc<AtomicU64>,
+    pub heard: SharedHeard,
+    /// Preguntas y respuestas terminadas, para contárselas a la conexión siguiente.
+    pub history: Vec<(String, String)>,
+    pub waiting: Waiting,
+    pub reconnecting: bool,
+    keys: Keys,
+    /// La clave en uso, a la vista de la app.
+    key: Arc<Mutex<String>>,
+    /// Reintentos gastados en los cortes seguidos.
+    attempts: u32,
+}
+
+/// Qué se hace después de una conexión que terminó.
+enum Next {
+    Connect,
+    /// Otra conexión, tras una pausa.
+    Retry,
+    End,
+}
+
+impl State {
+    async fn run(mut self, mut rx: UnboundedReceiver<Cmd>) {
+        loop {
+            let started = tokio::time::Instant::now();
+            let mut turns = Turns::default();
+            let outcome = serve(&mut self, &mut rx, &mut turns).await;
+            // Si se cortó a media respuesta, lo que ya se vio se guarda.
+            self.deliver(turns.interrupted());
+            // Y lo que se estaba oyendo pasa a la memoria: la conexión siguiente lo pisaría.
+            if let Ok(mut h) = self.heard.lock() {
+                h.finish_turn();
+            }
+            match self.after(outcome, &turns, started.elapsed()) {
+                Next::Connect => {}
+                Next::Retry => tokio::time::sleep(RETRY_PAUSE).await,
+                Next::End => return,
+            }
+        }
+    }
+
+    fn after(&mut self, outcome: Outcome, turns: &Turns, lasted: Duration) -> Next {
+        let was_ready = self.ready.swap(false, Ordering::Relaxed);
+        self.keys.connected[self.keys.active] |= was_ready;
+        self.attempts = attempts_after(self.attempts, was_ready, lasted);
+        let error = match outcome {
+            Outcome::UserClosed => {
+                self.em.status(Status::Closed);
+                return Next::End;
+            }
+            Outcome::Rotate if rotates(was_ready, lasted, self.params.min_rotate) => {
+                self.reconnecting = true;
+                return Next::Connect;
+            }
+            Outcome::Rotate => "el servidor pidió cerrar la conexión nada más abrirla".into(),
+            Outcome::Dropped(e) | Outcome::NeverConnected(e) => e,
+        };
+        // La búsqueda de Google tiene su propia cuota: sin ella se sigue, en vez de quedarse sin sesión.
+        if self.params.google_search && !was_ready && is_search_error(&error) {
+            self.params.google_search = false;
+            self.params.system_prompt.push_str("\n\nWeb search is NOT available in this session: for recent events, say that your information may be out of date instead of stating it as current.");
+            self.waiting.no_search = true;
+            return Next::Connect;
+        }
+        // Sin cuota se pasa a la siguiente clave; una de repuesto que no sirve se salta.
+        let spare = self.keys.active != 0;
+        let spent = is_quota_error(&error);
+        let refused = spare && !was_ready && is_refused(&error);
+        // La que nunca conectó, agotados los reintentos, tampoco sirve. Se aparta para toda la sesión:
+        // con la red caída no se dan vueltas entre claves.
+        let exhausted = self.attempts >= MAX_RECONNECTS;
+        let mute = spare && !self.keys.connected[self.keys.active] && exhausted;
+        if spent || refused || mute {
+            let pause = if spent { QUOTA_PAUSE } else { REFUSED_PAUSE };
+            if self.switch_key(pause, turns) {
+                return Next::Connect;
+            }
+            return self.end(if spent || refused {
+                SessionEnd::Quota
+            } else {
+                SessionEnd::Network
+            });
+        }
+        if !was_ready && !self.reconnecting {
+            self.em.status(Status::Error(error_advice(&error)));
+            return Next::End;
+        }
+        if exhausted {
+            return self.end(SessionEnd::Network);
+        }
+        self.attempts += 1;
+        self.reconnecting = true;
+        let (n, max) = (self.attempts, MAX_RECONNECTS);
+        self.em.status(Status::Reconnecting { attempt: n, max });
+        Next::Retry
+    }
+
+    fn end(&self, why: SessionEnd) -> Next {
+        self.em.emit(Ev::ReconnectFailed(why));
+        self.em.status(Status::Closed);
+        Next::End
+    }
+
+    /// Aparta la clave en uso y sigue con otra; `false` si no queda ninguna.
+    fn switch_key(&mut self, pause: Duration, turns: &Turns) -> bool {
+        let Some(name) = self.keys.switch(&mut self.params, pause) else {
+            return false;
+        };
+        // Lo que se preguntó de viva voz y quedó sin respuesta pasa a la conexión siguiente.
+        let said = turns.pending_speech();
+        // Un ruido suelto no es una pregunta: el mismo filtro que las respuestas automáticas.
+        if self.waiting.request.is_none()
+            && should_show(false, self.realtime.load(Ordering::Relaxed), &said)
+        {
+            self.waiting.carried = Some(said);
+        }
+        if let Ok(mut key) = self.key.lock() {
+            key.clone_from(&self.params.api_key);
+        }
+        self.em.emit(Ev::KeySwitched(name));
+        self.waiting.no_search = false;
+        self.waiting.switching = true;
+        self.reconnecting = true;
+        self.attempts = 0;
+        true
+    }
+}
+
+#[cfg(test)]
+impl SessionParams {
+    /// Una sesión cualquiera contra `base_url`.
+    pub fn sample(base_url: String) -> Self {
+        Self {
+            base_url,
+            api_key: "k-uno".into(),
+            model: "m".into(),
+            system_prompt: "s".into(),
+            language: "es-US".into(),
+            google_search: false,
+            silence_ms: 1200,
+            saving: false,
+            response_timeout: super::RESPONSE_TIMEOUT,
+            min_rotate: MIN_ROTATE,
+            spares: Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_meeting_does_not_run_out_of_reconnections() {
+        // tras una conexión estable, los reintentos vuelven a empezar
+        assert_eq!(attempts_after(3, true, Duration::from_secs(600)), 0);
+        // cortes seguidos o sin llegar a conectar siguen contando
+        assert_eq!(attempts_after(2, true, Duration::from_secs(5)), 2);
+        assert_eq!(attempts_after(2, false, Duration::from_secs(600)), 2);
+    }
+
+    #[test]
+    fn only_a_long_lived_connection_rotates_for_free() {
+        assert!(rotates(true, Duration::from_secs(600), MIN_ROTATE));
+        assert!(!rotates(true, Duration::from_secs(1), MIN_ROTATE));
+        assert!(!rotates(false, Duration::from_secs(600), MIN_ROTATE));
+    }
+}
