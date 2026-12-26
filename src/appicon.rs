@@ -2,7 +2,7 @@
 //!
 //! Se leen en el momento desde los programas reales de Windows (Explorador, Configuración,
 //! Bloc de notas…), así que son exactamente los del sistema y no se distribuye ningún archivo.
-use crate::{brand, i18n::Lang};
+use crate::{brand, i18n::Lang, settings::Preferences};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -123,7 +123,7 @@ pub fn available() -> &'static [Style] {
 }
 
 /// Icono y nombre que corresponden a cada lugar según lo elegido en Ajustes.
-pub fn effective(style: Style, target: Target) -> (Style, Style) {
+fn effective(style: Style, target: Target) -> (Style, Style) {
     let taskbar = if target == Target::Tray {
         Style::Brand
     } else {
@@ -135,6 +135,14 @@ pub fn effective(style: Style, target: Target) -> (Style, Style) {
         style
     };
     (taskbar, tray)
+}
+
+/// Lo mismo, según las preferencias guardadas: (barra de tareas, bandeja).
+pub fn shown(prefs: &Preferences) -> (Style, Style) {
+    effective(
+        Style::from_key(&prefs.app_icon),
+        Target::from_key(&prefs.icon_target),
+    )
 }
 
 /// Imagen RGBA cuadrada del icono (si no se puede leer el del sistema, la de la marca).

@@ -18,9 +18,11 @@ flowchart LR
   m_e2e["e2e"]
   m_evals["evals"]
   m_events["events"]
+  m_flow_tests["flow_tests"]
   m_gemini["gemini"]
   m_heard["heard"]
   m_history["history"]
+  m_history_text["history_text"]
   m_i18n["i18n"]
   m_keys["keys"]
   m_logo["logo"]
@@ -34,6 +36,7 @@ flowchart LR
   m_service_errors["service_errors"]
   m_settings["settings"]
   m_shortcuts["shortcuts"]
+  m_status["status"]
   m_store["store"]
   m_system["system"]
   m_testing["testing"]
@@ -64,6 +67,7 @@ flowchart LR
   m_app --> m_heard
   m_app --> m_history
   m_app --> m_i18n
+  m_app --> m_keys
   m_app --> m_logo
   m_app --> m_models
   m_app --> m_platform
@@ -74,6 +78,7 @@ flowchart LR
   m_app --> m_service_errors
   m_app --> m_settings
   m_app --> m_shortcuts
+  m_app --> m_status
   m_app --> m_store
   m_app --> m_system
   m_app --> m_theme
@@ -81,6 +86,7 @@ flowchart LR
   m_app --> m_vision
   m_appicon --> m_brand
   m_appicon --> m_i18n
+  m_appicon --> m_settings
   m_attachments --> m_store
   m_audio --> m_clock
   m_audio --> m_events
@@ -90,12 +96,13 @@ flowchart LR
   m_e2e --> m_events
   m_e2e --> m_gemini
   m_e2e --> m_heard
+  m_e2e --> m_i18n
   m_e2e --> m_models
   m_e2e --> m_profiles
   m_e2e --> m_prompts
   m_e2e --> m_service_errors
   m_e2e --> m_settings
-  m_e2e --> m_views
+  m_e2e --> m_status
   m_evals --> m_dev
   m_evals --> m_service_errors
   m_evals --> m_store
@@ -104,13 +111,19 @@ flowchart LR
   m_events --> m_history
   m_events --> m_models
   m_events --> m_shortcuts
+  m_events --> m_status
   m_gemini --> m_events
   m_gemini --> m_heard
   m_gemini --> m_models
   m_gemini --> m_service_errors
+  m_gemini --> m_status
   m_gemini --> m_turns
+  m_history --> m_clock
   m_history --> m_secure
   m_history --> m_store
+  m_history_text --> m_history
+  m_history_text --> m_i18n
+  m_history_text --> m_profiles
   m_md --> m_theme
   m_models --> m_store
   m_platform --> m_appicon
@@ -120,10 +133,12 @@ flowchart LR
   m_profiles --> m_prompts
   m_profiles --> m_store
   m_screen --> m_platform
+  m_settings --> m_i18n
   m_settings --> m_store
   m_shortcuts --> m_keys
   m_shortcuts --> m_secure
   m_shortcuts --> m_store
+  m_status --> m_i18n
   m_store --> m_brand
   m_store --> m_secure
   m_store --> m_testing
@@ -140,6 +155,7 @@ flowchart LR
   m_tray --> m_appicon
   m_tray --> m_i18n
   m_turns --> m_events
+  m_ui --> m_i18n
   m_ui --> m_theme
   m_views --> m_app
   m_views --> m_appicon
@@ -149,6 +165,7 @@ flowchart LR
   m_views --> m_dev
   m_views --> m_evals
   m_views --> m_history
+  m_views --> m_history_text
   m_views --> m_i18n
   m_views --> m_keys
   m_views --> m_logo
@@ -158,20 +175,22 @@ flowchart LR
   m_views --> m_prompts
   m_views --> m_settings
   m_views --> m_shortcuts
+  m_views --> m_status
   m_views --> m_theme
   m_views --> m_ui
   m_views --> m_vision
   m_vision --> m_events
   m_vision --> m_heard
+  m_vision --> m_i18n
   m_vision --> m_screen
 ```
 
 | Módulo | Responsabilidad |
 |---|---|
 | `main` | Arranque y ventana |
-| `app` | Estado, sesión, atajos globales y eventos |
-| `views` | Pantallas |
-| `ui` | Componentes y tipografía |
+| `app` | Estado y reglas: sesión, preguntas, conexión, guardado y ventana. No pinta |
+| `views` | Pantallas, una por archivo, y la ventana de la reunión en `live/` |
+| `ui` | Componentes compartidos, iconos y tipografía |
 | `theme` | Colores de los temas |
 | `md` | Markdown de las respuestas |
 | `logo` | Dibujo del logotipo |
@@ -180,6 +199,7 @@ flowchart LR
 | `i18n` | Traducción inglés y español |
 | `keys` | Atajos de texto a teclas |
 | `shortcuts` | Atajos globales: acciones, combinaciones de fábrica y elegidas |
+| `status` | En qué está la sesión y cómo se cuenta |
 | `events` | Órdenes a la sesión y eventos de los hilos de fondo |
 | `heard` | Memoria de lo oído en la reunión |
 | `gemini` | Cliente de Gemini Live y de imágenes |
@@ -195,7 +215,9 @@ flowchart LR
 | `store` | Carpeta de datos: leer, escribir y borrar |
 | `settings` | Ajustes, claves y estado de la app |
 | `history` | Historial de sesiones |
+| `history_text` | El historial en palabras: fechas, resumen, búsqueda y texto para copiar |
 | `system` | Bandeja, atajos globales, audio, pantalla y servicio de Google que usa la app |
+| `flow_tests` | Pruebas de los flujos y las pantallas completas |
 | `testing` | Carpetas, datos y servidores simulados para las pruebas |
 | `secure` | Escritura segura y cifrado |
 | `attachments` | Archivos adjuntos |

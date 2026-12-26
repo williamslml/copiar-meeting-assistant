@@ -131,9 +131,9 @@ async fn a_spent_key_does_not_claim_there_is_no_google_search() {
     let claimed = std::cell::Cell::new(false);
     wait_for(&rx, |e| {
         if let Ev::Status(s) = e {
-            claimed.set(claimed.get() || s.starts_with("Google Search is not available"));
+            claimed.set(claimed.get() || *s == Status::NoSearch);
         }
-        matches!(e, Ev::Status(s) if s == "Reconnected! Listening...")
+        matches!(e, Ev::Status(Status::Reconnected))
     })
     .await;
     assert!(!claimed.get(), "avisó de la búsqueda sin motivo");
@@ -156,11 +156,7 @@ async fn a_noise_heard_before_the_switch_is_not_asked_again() {
     read(&mut second).await;
     say(&mut second, json!({ "setupComplete": {} })).await;
     // Lo primero que llega es lo que se pide ahora, no el ruido.
-    wait_for(
-        &rx,
-        |e| matches!(e, Ev::Status(s) if s == "Reconnected! Listening..."),
-    )
-    .await;
+    wait_for(&rx, |e| matches!(e, Ev::Status(Status::Reconnected))).await;
     let _ = session.sender().send(Cmd::Text {
         label: "x".into(),
         text: "siguiente".into(),
@@ -186,11 +182,7 @@ async fn a_rejected_spare_key_is_skipped() {
     assert!(uri.ends_with("key=k-tres"), "{uri}");
     read(&mut third).await;
     say(&mut third, json!({ "setupComplete": {} })).await;
-    wait_for(
-        &rx,
-        |e| matches!(e, Ev::Status(s) if s == "Live session connected"),
-    )
-    .await;
+    wait_for(&rx, |e| matches!(e, Ev::Status(Status::Connected))).await;
     session.close();
 }
 

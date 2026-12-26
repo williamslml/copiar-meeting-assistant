@@ -1,0 +1,235 @@
+//! Empezar y terminar una sesión, y lo que de ella queda en el historial.
+use super::{connection::spares, *};
+use crate::{
+    events::next_id,
+    gemini::{self, SessionParams},
+    prompts, vision,
+};
+use std::sync::atomic::Ordering;
+
+impl App {
+    pub fn start_session(&mut self) {
+        if self.creds.api_key.trim().is_empty() {
+            self.warn_missing_key();
+            self.view = View::Connection;
+            return;
+        }
+        if self.config.gemini_live_model.is_empty() {
+            self.view = View::Connection; // aún no se ha cargado la lista de modelos
+            return;
+        }
+        settings::save_credentials(&self.creds);
+        self.end_session();
+        self.forget_evaluation(); // las pruebas de modelos gastarían la cuota que necesita la reunión
+        self.stop_audio_test();
+        let em = self.session_emitter();
+        self.meeting = Meeting {
+            status: Status::Connecting,
+            record: Some(history::Session::new(
+                &self.prefs.selected_profile,
+                &self.prefs.custom_prompt,
+            )),
+            ..Default::default()
+        };
+        let session = Session::start(
+            self.rt.handle(),
+            em.clone(),
+            self.session_params(),
+            self.prefs.realtime,
+            self.meeting.heard_log.clone(),
+        );
+        let (capture, problem) = (self.system.listen)(session.sender(), self.prefs.reply_delay_ms);
+        if problem.is_some() {
+            self.show_toast(self.lang.tr("Could not open the audio output; retrying"));
+        }
+        self.watch_screen(&session, &capture, em);
+        self.record(|_| {});
+        self.live = Some(Live {
+            session,
+            capture,
+            started: Instant::now(),
+        });
+        self.view = View::Assistant;
+        self.register_hotkeys();
+    }
+
+    fn session_params(&self) -> SessionParams {
+        let key = self.creds.api_key.trim();
+        let model = &self.config.gemini_live_model;
+        SessionParams {
+            base_url: self.system.google.live.clone(),
+            saving: self.prefs.saving_mode,
+            response_timeout: gemini::RESPONSE_TIMEOUT,
+            spares: spares(&self.creds.extra, key, model, self.lang),
+            api_key: key.to_string(),
+            model: model.clone(),
+            system_prompt: self.system_prompt(self.prefs.google_search_enabled),
+            language: self.prefs.selected_language.clone(),
+            google_search: self.prefs.google_search_enabled,
+            silence_ms: self.prefs.reply_delay_ms,
+        }
+    }
+
+    /// Vigila la pantalla y envía fotogramas a la sesión cuando conviene (según el modo elegido).
+    fn watch_screen(&self, session: &Session, capture: &Capture, em: Emitter) {
+        self.screen_mode.store(
+            ScreenMode::from_pref(&self.prefs.screen_mode).to_u8(),
+            Ordering::Relaxed,
+        );
+        self.rt.spawn(vision::run(vision::Watch {
+            tx: session.sender(),
+            heard: self.meeting.heard_log.clone(),
+            mode: self.screen_mode.clone(),
+            paused: capture.paused_handle(),
+            ready: session.ready_handle(),
+            em,
+            saving: self.prefs.saving_mode,
+            grab: self.system.grab,
+        }));
+    }
+
+    /// Modo de simulación: muestra la ventana de sesión con datos de ejemplo, sin clave ni conexión.
+    pub fn start_simulation(&mut self) {
+        let (question, answer) = match self.lang {
+            Lang::Es => (
+                "Cuéntame sobre tu experiencia con proyectos en la nube.",
+                "**Resumen breve**\n\n- Trabajé 4 años migrando aplicaciones a la nube\n- Reduje los costos de infraestructura en un **30 %**\n- Lideré un equipo de 5 personas\n\nPuedo dar un ejemplo concreto si lo desean.",
+            ),
+            Lang::En => (
+                "Tell me about your experience with cloud projects.",
+                "**Short answer**\n\n- I spent 4 years migrating applications to the cloud\n- I cut infrastructure costs by **30%**\n- I led a team of 5 people\n\nI can give a concrete example if you like.",
+            ),
+        };
+        self.meeting = Meeting {
+            simulated: Some(Instant::now()),
+            ..Default::default()
+        };
+        self.meeting.answers.put(next_id(), question, answer.into());
+        self.view = View::Assistant;
+    }
+
+    pub(super) fn simulated_reply(&mut self, what: &str) {
+        let text = match self.lang {
+            Lang::Es => {
+                format!("**Respuesta simulada**\n\nAquí aparecería la respuesta a «{what}».")
+            }
+            Lang::En => {
+                format!("**Simulated reply**\n\nThe answer to “{what}” would appear here.")
+            }
+        };
+        self.meeting.answers.put(next_id(), what, text);
+        self.meeting.answers.last();
+    }
+
+    pub fn end_session(&mut self) {
+        self.session_no.fetch_add(1, Ordering::SeqCst);
+        self.click_through = false;
+        if let Some((question, answer)) = self.meeting.partial() {
+            self.record(|s| s.add_turn(&question, &answer));
+        }
+        self.meeting = Meeting::default();
+        if let Some(live) = self.live.take() {
+            live.capture.stop();
+            live.session.close();
+        }
+        self.view = View::Home;
+        self.register_hotkeys();
+    }
+
+    /// Anota algo en la sesión en curso y la guarda.
+    pub(super) fn record(&mut self, note: impl FnOnce(&mut history::Session)) {
+        if let Some(session) = &mut self.meeting.record {
+            note(session);
+            history::save_session(session);
+        }
+    }
+
+    /// Respuestas automáticas: sin escribir ni pulsar botones, responde cuando la otra persona termina de hablar.
+    pub fn toggle_realtime(&mut self) {
+        self.prefs.realtime = !self.prefs.realtime;
+        settings::save_prefs(&self.prefs);
+        if let Some(live) = &self.live {
+            live.session.set_realtime(self.prefs.realtime);
+        }
+        let msg = if self.prefs.realtime {
+            self.lang.tr("Automatic answers on")
+        } else {
+            self.lang.tr("Automatic answers off")
+        };
+        self.show_toast(msg);
+    }
+
+    /// Cambia el modo de pantalla (Auto → Siempre → Nunca) durante la sesión.
+    pub fn cycle_screen_mode(&mut self) {
+        let next = ScreenMode::from_pref(&self.prefs.screen_mode).next();
+        self.set_screen_mode(next);
+        let name = next.label(self.lang);
+        self.show_toast(&format!("{}: {name}", self.lang.tr("Screen context")));
+    }
+
+    pub fn set_screen_mode(&mut self, mode: ScreenMode) {
+        self.prefs.screen_mode = mode.as_pref().to_string();
+        settings::save_prefs(&self.prefs);
+        self.screen_mode
+            .store(mode.to_u8(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Reglas de estilo elegidas en el paso 1 (tipo, idioma, tono y nivel).
+    pub(super) fn style_rules(&self) -> String {
+        prompts::style_rules(
+            &self.prefs.reply_length,
+            prompts::answer_language(&self.prefs.selected_language, &self.prefs.answer_language),
+            &self.prefs.tone,
+            &self.prefs.level,
+        )
+    }
+
+    /// Instrucciones completas para el modelo: perfil, contexto del usuario, adjuntos, ahorro y estilo.
+    pub(super) fn system_prompt(&self, search: bool) -> String {
+        let context = format!(
+            "{}{}",
+            self.prefs.custom_prompt,
+            attachments::prompt_section(&self.attachments)
+        );
+        let mut prompt = profiles::system_prompt(
+            &self.profiles,
+            &self.prefs.selected_profile,
+            &context,
+            search,
+        );
+        if self.prefs.saving_mode {
+            prompt = prompts::without_examples(&prompt);
+        }
+        prompt.push_str(&self.style_rules());
+        prompt
+    }
+
+    pub(super) fn session_emitter(&self) -> Emitter {
+        self.em.for_session(
+            self.session_no.clone(),
+            self.session_no.load(Ordering::SeqCst),
+        )
+    }
+}
+
+impl Meeting {
+    /// La respuesta que se estaba escribiendo y aún no está en el historial.
+    fn partial(&self) -> Option<(String, String)> {
+        let answer = self.answers.get(self.unsaved?)?;
+        Some((answer.question.clone(), answer.text.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_answer_being_written_is_kept_when_the_session_ends() {
+        let mut meeting = Meeting::default();
+        meeting.answers.put(7, "¿Qué?", "Es que…".into());
+        assert_eq!(meeting.partial(), None, "ya guardada");
+        meeting.unsaved = Some(7);
+        assert_eq!(meeting.partial(), Some(("¿Qué?".into(), "Es que…".into())));
+    }
+}

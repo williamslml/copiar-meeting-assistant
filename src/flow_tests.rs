@@ -1,8 +1,12 @@
 //! Los flujos principales sobre la app entera, sin ventana, bandeja, atajos, audio ni pantalla reales.
-use super::*;
 use crate::testing::{accept_at, app_data, http_server, plain, read, refuse, say, AppData, Server};
-use eframe::egui::{Event, FullOutput, PointerButton, RawInput, Shape};
+use crate::{
+    app::*, attachments, gemini, history, i18n::Lang, models, profiles, settings, status::Status,
+    system::System,
+};
+use eframe::egui::{self, Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape, Vec2};
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 
 const SMALLEST: Vec2 = Vec2::new(800.0, 460.0);
 const SESSION: Vec2 = Vec2::new(420.0, 340.0);
@@ -104,8 +108,8 @@ impl Window {
         while !done(&self.app) {
             assert!(
                 started.elapsed() < Duration::from_secs(15),
-                "no llegó: {what} (estado: {})",
-                self.app.status
+                "no llegó: {what} (estado: {:?})",
+                self.app.meeting.status
             );
             self.frame(Vec::new());
             std::thread::sleep(Duration::from_millis(10));
@@ -236,8 +240,8 @@ type Screen = (&'static str, Vec2, fn(&mut App), &'static str);
 /// Deja cada pantalla lista para verla, siempre con los mismos datos.
 fn screens() -> Vec<Screen> {
     fn history(app: &mut App) {
-        app.sessions = demo_sessions();
-        for (i, s) in app.sessions.iter_mut().enumerate() {
+        app.history.list = demo_sessions();
+        for (i, s) in app.history.list.iter_mut().enumerate() {
             s.created_at = 1_700_000_000_000 + i as u64 * 86_400_000;
             for t in &mut s.conversation_history {
                 t.timestamp = s.created_at;
@@ -254,10 +258,9 @@ fn screens() -> Vec<Screen> {
         app.config.gemini_live_model = "modelo-a".into();
     }
     fn live(app: &mut App) {
-        app.status = "Listening...".into();
-        app.questions = vec!["¿Qué experiencia tienes?".into(), "¿Y en la nube?".into()];
-        app.responses = vec!["Primera".into(), "**Resumen**\n\n- Uno\n- `dos`".into()];
-        app.cur = 1;
+        let answers = &mut app.meeting.answers;
+        answers.put(1, "¿Qué experiencia tienes?", "Primera".into());
+        answers.put(2, "¿Y en la nube?", "**Resumen**\n\n- Uno\n- `dos`".into());
         app.view = View::Assistant;
     }
     vec![
@@ -296,7 +299,7 @@ fn screens() -> Vec<Screen> {
             Vec2::new(1000.0, 640.0),
             |a| {
                 connected(a);
-                a.step = 1;
+                a.home.step = 1;
                 a.attachments = vec![attachments::Attachment {
                     name: "curriculum.pdf".into(),
                     text: "Hola".into(),
@@ -325,8 +328,8 @@ fn screens() -> Vec<Screen> {
                     },
                     Default::default(),
                 ];
-                a.open_key = Some(0);
-                a.evaluating = Some((3, 12));
+                a.keys.open = Some(0);
+                a.evals.progress = Some((3, 12));
             },
             "Trabajo",
         ),
@@ -347,7 +350,7 @@ fn screens() -> Vec<Screen> {
             SMALLEST,
             |a| {
                 history(a);
-                a.confirm_delete_row = Some("1".into());
+                a.history.confirm_row = Some("1".into());
             },
             "Borrar",
         ),
@@ -356,7 +359,7 @@ fn screens() -> Vec<Screen> {
             Vec2::new(1000.0, 640.0),
             |a| {
                 history(a);
-                a.selected_session = Some(0);
+                a.history.selected = Some(0);
             },
             "Conversación (3)",
         ),
@@ -365,9 +368,9 @@ fn screens() -> Vec<Screen> {
             Vec2::new(1000.0, 640.0),
             |a| {
                 history(a);
-                a.selected_session = Some(0);
-                a.hist_tab = 1;
-                a.confirm_delete_item = Some((1, 0));
+                a.history.selected = Some(0);
+                a.history.tab = HistoryTab::Screen;
+                a.history.confirm_item = Some((HistoryTab::Screen, 0));
             },
             "Pantalla (1)",
         ),
@@ -388,7 +391,7 @@ fn screens() -> Vec<Screen> {
                         instructions: "En inglés".into(),
                     },
                 ];
-                a.confirm_delete_profile = Some("2".into());
+                a.profile.confirm_delete = Some("2".into());
             },
             "Soporte",
         ),
@@ -397,8 +400,12 @@ fn screens() -> Vec<Screen> {
             Vec2::new(1000.0, 900.0),
             |a| {
                 a.view = View::Profiles;
-                a.profile_edit = Some((None, "Nuevo".into(), "Hola".into()));
-                a.profile_error = Some("Write the instructions.");
+                a.profile.form = Some(ProfileForm {
+                    id: None,
+                    name: "Nuevo".into(),
+                    instructions: "Hola".into(),
+                });
+                a.profile.error = Some("Write the instructions.");
             },
             "Guardar",
         ),
@@ -445,10 +452,9 @@ fn screens() -> Vec<Screen> {
             SESSION,
             |a| {
                 live(a);
-                a.responses.clear();
-                a.questions.clear();
+                a.meeting.answers = Answers::default();
                 a.click_through = true;
-                a.status = "Error: Something went wrong. Try again.".into();
+                a.meeting.status = Status::Error("Something went wrong. Try again.");
             },
             "Error: Algo salió mal",
         ),
@@ -500,7 +506,7 @@ fn the_menu_opens_each_screen() {
         ("Comenzar", "Idioma de la reunión"),
     ] {
         w.click(entry);
-        w.wait("el historial", |a| !a.history_loading);
+        w.wait("el historial", |a| !a.history.loading);
         assert!(w.shows(title), "{entry}: no se ve «{title}»");
     }
 }
@@ -512,14 +518,15 @@ fn a_session_is_heard_answered_saved_and_ended() {
     w.click("Iniciar ahora");
     let (mut ws, key, _) = gemini.connect();
     assert_eq!(key, "k-uno");
-    w.wait("la conexión", |a| a.status == "Live session connected");
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
     gemini.answer(
         &mut ws,
         "¿Cuántos años tienes de experiencia?",
         "Cuatro años.",
     );
     w.wait("la respuesta guardada", |a| {
-        a.current_session
+        a.meeting
+            .record
             .as_ref()
             .is_some_and(|s| s.conversation_history.len() == 1)
     });
@@ -537,14 +544,16 @@ fn ending_halfway_keeps_the_answer_being_written() {
     let mut w = Window::ready(google);
     w.app.start_session();
     let (mut ws, ..) = gemini.connect();
-    w.wait("la conexión", |a| a.status == "Live session connected");
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
     w.app.quick_ask("Resumir", "Resume");
     assert_eq!(gemini.read(&mut ws)["realtimeInput"]["text"], "Resume");
     gemini.say(
         &mut ws,
         json!({ "serverContent": { "outputTranscription": { "text": "A medias" } } }),
     );
-    w.wait("el principio de la respuesta", |a| !a.responses.is_empty());
+    w.wait("el principio de la respuesta", |a| {
+        !a.meeting.answers.is_empty()
+    });
     w.app.end_session();
     let saved = w.saved_sessions();
     assert_eq!(saved[0].conversation_history[0].ai_response, "A medias");
@@ -556,16 +565,23 @@ fn a_dropped_connection_comes_back_and_the_session_goes_on() {
     let mut w = Window::ready(google);
     w.app.start_session();
     let (ws, ..) = gemini.connect();
-    w.wait("la conexión", |a| a.status == "Live session connected");
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
     drop(ws);
-    w.wait("el aviso", |a| a.status.starts_with("Reconnecting"));
+    w.wait("el aviso", |a| {
+        matches!(a.meeting.status, Status::Reconnecting { .. })
+    });
     let (mut ws, key, _) = gemini.connect();
     assert_eq!(key, "k-uno");
     w.wait("la reconexión", |a| {
-        a.status == "Reconnected! Listening..."
+        a.meeting.status == Status::Reconnected
     });
     gemini.answer(&mut ws, "¿Sigues ahí conmigo ahora?", "Aquí sigo.");
-    w.wait("la respuesta", |a| a.responses == ["Aquí sigo."]);
+    w.wait("la respuesta", |a| {
+        a.meeting
+            .answers
+            .current()
+            .is_some_and(|x| x.text == "Aquí sigo.")
+    });
 }
 
 #[test]
@@ -579,14 +595,14 @@ fn a_spent_key_gives_way_to_the_next_one_and_says_so() {
     }];
     w.app.start_session();
     let (mut ws, ..) = gemini.connect();
-    w.wait("la conexión", |a| a.status == "Live session connected");
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
     gemini
         .rt
         .block_on(refuse(&mut ws, "You exceeded your current quota"));
     let (_ws, key, _) = gemini.connect();
     assert_eq!(key, "k-dos");
     w.wait("el cambio de clave", |a| {
-        a.key_in_use.as_deref() == Some("Trabajo")
+        a.meeting.key_in_use.as_deref() == Some("Trabajo")
     });
     assert!(w.shows("Trabajo"));
 }
@@ -597,9 +613,9 @@ fn erasing_everything_leaves_nothing_on_disk_nor_on_screen() {
     let mut w = Window::ready(google);
     w.app.start_session();
     let (mut ws, ..) = gemini.connect();
-    w.wait("la conexión", |a| a.status == "Live session connected");
+    w.wait("la conexión", |a| a.meeting.status == Status::Connected);
     gemini.answer(&mut ws, "¿Cuántos años tienes de experiencia?", "Cuatro.");
-    w.wait("la respuesta", |a| !a.responses.is_empty());
+    w.wait("la respuesta", |a| !a.meeting.answers.is_empty());
     w.app.prefs.custom_prompt = "Mi currículum".into();
     w.app.prefs_dirty = Some(Instant::now());
     w.app.creds_dirty = Some(Instant::now());
@@ -612,7 +628,7 @@ fn erasing_everything_leaves_nothing_on_disk_nor_on_screen() {
     assert!(w.saved_sessions().is_empty());
     assert!(settings::load_credentials().api_key.is_empty());
     assert!(settings::load_prefs().custom_prompt.is_empty());
-    assert!(w.app.responses.is_empty() && w.app.creds.api_key.is_empty());
+    assert!(w.app.meeting.answers.is_empty() && w.app.creds.api_key.is_empty());
     let left: Vec<_> = walk(&w.data.dir);
     assert!(left.iter().all(|t| !t.contains("k-uno")), "{left:?}");
 }
@@ -642,7 +658,7 @@ fn testing_the_key_loads_the_models_and_remembers_it() {
     w.click("Probar conexión");
     w.wait("la lista de modelos", |a| a.test == TestState::Ok);
     assert_eq!(w.app.models, ["gemini-9-flash-live"]);
-    assert_eq!(w.app.vision_model.as_deref(), Some("gemini-9-flash"));
+    assert_eq!(w.app.vision_models, ["gemini-9-flash"]);
     assert_eq!(settings::load_credentials().api_key.trim(), "k-uno");
     assert_eq!(models::load_models().unwrap().live, ["gemini-9-flash-live"]);
 }
@@ -656,11 +672,11 @@ fn a_saved_session_is_found_opened_and_deleted() {
     });
     w.app.config.onboarded = true;
     w.click("Historial");
-    w.wait("el historial", |a| a.sessions.len() == 1);
-    w.app.selected_session = Some(0);
+    w.wait("el historial", |a| a.history.list.len() == 1);
+    w.app.history.selected = Some(0);
     assert!(w.shows("Detalle de la sesión"));
-    w.app.selected_session = None;
-    w.app.confirm_delete_row = Some("7".into());
+    w.app.history.selected = None;
+    w.app.history.confirm_row = Some("7".into());
     w.click("Borrar");
-    assert!(w.app.sessions.is_empty() && w.saved_sessions().is_empty());
+    assert!(w.app.history.list.is_empty() && w.saved_sessions().is_empty());
 }

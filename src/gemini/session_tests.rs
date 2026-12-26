@@ -4,6 +4,7 @@ mod switching;
 use super::{session::*, *};
 use crate::events::{Cmd, Emitter, Ev, SessionEnd};
 use crate::heard::SharedHeard;
+use crate::status::Status;
 use crate::testing::{accept, accept_at, read, refuse, say, Server};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -61,11 +62,7 @@ async fn a_request_lost_in_a_cut_is_sent_again_and_answered() {
     let mut first = accept(&listener).await;
     read(&mut first).await; // configuración
     say(&mut first, json!({ "setupComplete": {} })).await;
-    wait_for(
-        &rx,
-        |e| matches!(e, Ev::Status(s) if s == "Live session connected"),
-    )
-    .await;
+    wait_for(&rx, |e| matches!(e, Ev::Status(Status::Connected))).await;
     let _ = session.sender().send(Cmd::Text {
         label: "Resumir".into(),
         text: "resume".into(),
@@ -93,11 +90,7 @@ async fn connected(listener: &tokio::net::TcpListener, rx: &Receiver<Ev>) -> Ser
     let mut ws = accept(listener).await;
     read(&mut ws).await;
     say(&mut ws, json!({ "setupComplete": {} })).await;
-    wait_for(
-        rx,
-        |e| matches!(e, Ev::Status(s) if s == "Live session connected"),
-    )
-    .await;
+    wait_for(rx, |e| matches!(e, Ev::Status(Status::Connected))).await;
     ws
 }
 
@@ -193,20 +186,15 @@ async fn an_automatic_screenshot_is_not_kept_for_after_a_reconnection() {
     let (listener, base) = local().await;
     let (session, rx) = start(base, false);
     drop(connected(&listener, &rx).await);
-    wait_for(
-        &rx,
-        |e| matches!(e, Ev::Status(s) if s.starts_with("Reconnecting")),
-    )
+    wait_for(&rx, |e| {
+        matches!(e, Ev::Status(Status::Reconnecting { .. }))
+    })
     .await;
     let _ = session.sender().send(Cmd::Frame("vieja".into()));
     let mut second = accept(&listener).await;
     read(&mut second).await;
     say(&mut second, json!({ "setupComplete": {} })).await;
-    wait_for(
-        &rx,
-        |e| matches!(e, Ev::Status(s) if s == "Reconnected! Listening..."),
-    )
-    .await;
+    wait_for(&rx, |e| matches!(e, Ev::Status(Status::Reconnected))).await;
     let _ = session.sender().send(Cmd::Text {
         label: "x".into(),
         text: "t".into(),
@@ -276,7 +264,7 @@ async fn the_next_question_is_remembered_only_once() {
         json!({ "serverContent": { "turnComplete": true } }),
     )
     .await;
-    wait_for(&rx, |e| matches!(e, Ev::Status(s) if s == "Listening...")).await;
+    wait_for(&rx, |e| matches!(e, Ev::Status(Status::Listening))).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(heard.lock().unwrap().transcript(1000), "primera\nsegunda");
     session.close();
@@ -380,11 +368,7 @@ async fn without_search_quota_the_session_goes_on_without_search() {
     let mut second = accept(&listener).await;
     assert!(read(&mut second).await["setup"].get("tools").is_none());
     say(&mut second, json!({ "setupComplete": {} })).await;
-    wait_for(
-        &rx,
-        |e| matches!(e, Ev::Status(s) if s == "Live session connected"),
-    )
-    .await;
+    wait_for(&rx, |e| matches!(e, Ev::Status(Status::Connected))).await;
     session.close();
 }
 
@@ -399,11 +383,7 @@ async fn a_go_away_notice_opens_a_new_connection_without_failing() {
     let mut second = accept(&listener).await;
     read(&mut second).await;
     say(&mut second, json!({ "setupComplete": {} })).await;
-    wait_for(
-        &rx,
-        |e| matches!(e, Ev::Status(s) if s == "Reconnected! Listening..."),
-    )
-    .await;
+    wait_for(&rx, |e| matches!(e, Ev::Status(Status::Reconnected))).await;
     session.close();
 }
 
@@ -418,14 +398,13 @@ async fn a_failed_first_connection_says_what_to_do_not_the_raw_error() {
         json!({ "error": { "message": "API key not valid. {code: 400}" } }),
     )
     .await;
-    let status = wait_for(
-        &rx,
-        |e| matches!(e, Ev::Status(s) if s.starts_with("Error")),
-    )
-    .await;
-    assert!(
-        matches!(status, Ev::Status(s) if s == "Error: The key was rejected. Check it in Connection.")
-    );
+    let status = wait_for(&rx, |e| matches!(e, Ev::Status(Status::Error(_)))).await;
+    assert!(matches!(
+        status,
+        Ev::Status(Status::Error(
+            "The key was rejected. Check it in Connection."
+        ))
+    ));
     session.close();
 }
 

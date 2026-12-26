@@ -6,7 +6,7 @@
 use crate::events::{self, Cmd, Emitter, Ev};
 use crate::gemini::{self, Session, SessionParams};
 use crate::heard::SharedHeard;
-use crate::{models, profiles, prompts, service_errors, settings};
+use crate::{i18n::Lang, models, profiles, prompts, service_errors, settings, status::Status};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -72,7 +72,7 @@ fn wait_reply(rx: &Receiver<Ev>, turn: &mut Turn, timeout: Duration, quick: bool
             }
             Ok(Ev::Heard(h)) => turn.heard = h,
             Ok(Ev::Status(s)) => {
-                if s == "Listening..." {
+                if s == Status::Listening {
                     turn.status.push(format!(
                         "turno cerrado a los {:.1}s",
                         started.elapsed().as_secs_f32()
@@ -81,7 +81,7 @@ fn wait_reply(rx: &Receiver<Ev>, turn: &mut Turn, timeout: Duration, quick: bool
                         return;
                     }
                 }
-                turn.status.push(s);
+                turn.status.push(s.text(Lang::En));
             }
             _ => {}
         }
@@ -172,7 +172,7 @@ fn run_case(
         let mut status = Vec::new();
         while let Ok(ev) = rx.try_recv() {
             if let Ev::Status(s) = ev {
-                status.push(s);
+                status.push(s.text(Lang::En));
             }
         }
         result.turns.push(Turn {
@@ -224,15 +224,10 @@ fn run_case(
             }
             "boton" => {
                 // Un botón rápido, con el mismo texto que envía la app.
-                let q = &crate::views::QUICK_ACTIONS[step.value.parse::<usize>().unwrap_or(0)];
-                let (label, text) = if language == "es" {
-                    (q.0, q.2)
-                } else {
-                    (q.1, q.3)
-                };
+                let q = &crate::prompts::QUICK_ACTIONS[step.value.parse::<usize>().unwrap_or(0)];
                 let _ = send.send(Cmd::Text {
-                    label: label.into(),
-                    text: text.into(),
+                    label: q.label.into(),
+                    text: q.prompt(language).into(),
                     frame: None,
                 });
                 wait_reply(&rx, &mut turn, Duration::from_secs(30), false);

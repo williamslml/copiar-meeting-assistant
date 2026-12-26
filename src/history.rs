@@ -1,5 +1,5 @@
 //! Historial de sesiones: un archivo cifrado por sesión.
-use crate::{secure, store};
+use crate::{clock::now_ms, secure, store};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,6 +31,39 @@ pub struct Session {
     pub custom_prompt: Option<String>,
     pub conversation_history: Vec<Turn>,
     pub screen_analysis_history: Vec<ScreenAnalysis>,
+}
+
+impl Session {
+    pub fn new(profile: &str, custom_prompt: &str) -> Self {
+        let now = now_ms();
+        Self {
+            session_id: now.to_string(),
+            created_at: now,
+            last_updated: now,
+            profile: Some(profile.to_string()),
+            custom_prompt: Some(custom_prompt.to_string()),
+            ..Default::default()
+        }
+    }
+
+    pub fn add_turn(&mut self, heard: &str, answer: &str) {
+        self.last_updated = now_ms();
+        self.conversation_history.push(Turn {
+            timestamp: self.last_updated,
+            transcription: heard.trim().into(),
+            ai_response: answer.trim().into(),
+        });
+    }
+
+    pub fn add_screen(&mut self, prompt: String, response: &str, model: String) {
+        self.last_updated = now_ms();
+        self.screen_analysis_history.push(ScreenAnalysis {
+            timestamp: self.last_updated,
+            prompt,
+            response: response.trim().into(),
+            model,
+        });
+    }
 }
 
 fn history_dir() -> PathBuf {

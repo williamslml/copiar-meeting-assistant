@@ -7,6 +7,7 @@ use super::{
 };
 use crate::events::{Cmd, Ev};
 use crate::service_errors::{error_advice, is_quota_error, scrub};
+use crate::status::Status;
 use crate::turns::{Out, Turns};
 use futures_util::{
     stream::{SplitSink, SplitStream},
@@ -249,11 +250,11 @@ impl Connection<'_> {
         self.state.ready.store(true, Ordering::Relaxed);
         let em = &self.state.em;
         if std::mem::take(&mut self.state.waiting.no_search) {
-            em.status("Google Search is not available for your key; continuing without it");
+            em.status(Status::NoSearch);
         }
-        em.status("Live session connected");
+        em.status(Status::Connected);
         if self.state.reconnecting {
-            em.status("Reconnected! Listening...");
+            em.status(Status::Reconnected);
         }
         let context = self.state.waiting.frame.take();
         let request = self.state.waiting.request.clone();
@@ -283,9 +284,7 @@ impl Connection<'_> {
         if !self.ready || (is_quota_error(message) && !self.state.params.spares.is_empty()) {
             return Err(self.lost(message));
         }
-        self.state
-            .em
-            .status(format!("Error: {}", error_advice(message)));
+        self.state.em.status(Status::Error(error_advice(message)));
         Ok(())
     }
 
@@ -322,7 +321,7 @@ impl Connection<'_> {
             if self.turns.idle() && self.state.waiting.request.take().is_some() {
                 self.state.em.emit(Ev::AnalysisDone);
             }
-            self.state.em.status("Listening...");
+            self.state.em.status(Status::Listening);
         }
         self.remember_consumed(&before);
         self.state.deliver(out);

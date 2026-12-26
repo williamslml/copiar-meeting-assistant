@@ -5,6 +5,7 @@
 //!   (diapositiva, código, documento) y otro cuando lo que se oye hace referencia a algo visible.
 //! - **Siempre:** fotogramas con más frecuencia, siempre que haya cambios.
 //! - **Nunca:** no se envía nada (salvo que el usuario pulse el botón de pantalla).
+use crate::i18n::Lang;
 use crate::{
     events::{Cmd, Emitter, Ev},
     heard::SharedHeard,
@@ -48,6 +49,13 @@ impl ScreenMode {
             1 => Self::Always,
             2 => Self::Never,
             _ => Self::Auto,
+        }
+    }
+    pub fn label(self, lang: Lang) -> &'static str {
+        match self {
+            Self::Auto => lang.tr("Auto"),
+            Self::Always => lang.tr("Always"),
+            Self::Never => lang.tr("Never"),
         }
     }
     /// Siguiente modo al pulsar el botón de vista (Auto → Siempre → Nunca → Auto).
@@ -179,19 +187,34 @@ fn watching(mode: &AtomicU8, paused: &AtomicBool) -> Option<ScreenMode> {
     (m != ScreenMode::Never && !paused.load(Ordering::Relaxed)).then_some(m)
 }
 
+/// Lo que necesita saber quien vigila la pantalla de una sesión.
+pub struct Watch<G> {
+    pub tx: UnboundedSender<Cmd>,
+    pub heard: SharedHeard,
+    pub mode: Arc<AtomicU8>,
+    pub paused: Arc<AtomicBool>,
+    pub ready: Arc<AtomicBool>,
+    pub em: Emitter,
+    pub saving: bool,
+    /// La captura (`screen::grab`; las pruebas usan imágenes propias).
+    pub grab: G,
+}
+
 /// Tarea de fondo: vigila la pantalla y envía fotogramas a la sesión cuando la política lo indica.
-/// `grab` es la captura (`screen::grab`; las pruebas usan imágenes propias).
-#[allow(clippy::too_many_arguments)]
-pub async fn run(
-    tx: UnboundedSender<Cmd>,
-    heard: SharedHeard,
-    mode: Arc<AtomicU8>,
-    paused: Arc<AtomicBool>,
-    ready: Arc<AtomicBool>,
-    em: Emitter,
-    saving: bool,
-    grab: impl Fn() -> Result<DynamicImage, String> + Clone + Send + 'static,
-) {
+pub async fn run<G>(watch: Watch<G>)
+where
+    G: Fn() -> Result<DynamicImage, String> + Clone + Send + 'static,
+{
+    let Watch {
+        tx,
+        heard,
+        mode,
+        paused,
+        ready,
+        em,
+        saving,
+        grab,
+    } = watch;
     // Sin conexión no se mira: el fotograma se daría por enviado sin llegar y, al conectar, saldría uno
     // de antes aunque ya se hubiera elegido "Nunca" o pausado.
     let looking = || watching(&mode, &paused).filter(|_| ready.load(Ordering::Relaxed));
@@ -260,7 +283,7 @@ mod tests {
 
     #[test]
     fn quick_buttons_decide_by_what_was_heard_not_by_their_instruction() {
-        // Las instrucciones reales de «Responder» y «Explicar» (views::QUICK_ACTIONS) nombran la pantalla:
+        // Las instrucciones reales de «Responder» y «Explicar» (prompts::QUICK_ACTIONS) nombran la pantalla:
         for instruction in [
             "Según lo que se ha hablado hasta ahora (y lo que se ve en pantalla solo si ayuda), dime exactamente qué debo responder. Sé breve y directo.",
             "Based on what has been said so far (and the screen only if it helps), tell me exactly what I should reply. Be brief and direct.",
@@ -412,16 +435,16 @@ mod tests {
         let em = Emitter::new(ev_tx, eframe::egui::Context::default());
         let mode = Arc::new(AtomicU8::new(ScreenMode::Always.to_u8()));
         let ready = Arc::new(AtomicBool::new(false));
-        let task = tokio::spawn(run(
+        let task = tokio::spawn(run(Watch {
             tx,
-            SharedHeard::default(),
+            heard: SharedHeard::default(),
             mode,
-            Arc::default(),
-            ready.clone(),
+            paused: Arc::default(),
+            ready: ready.clone(),
             em,
-            false,
-            || Ok(DynamicImage::new_rgb8(64, 64)),
-        ));
+            saving: false,
+            grab: || Ok(DynamicImage::new_rgb8(64, 64)),
+        }));
         tokio::time::sleep(Duration::from_millis(3600)).await;
         assert!(rx.try_recv().is_err(), "sin conexión no sale nada");
         assert_eq!(ev_rx.try_iter().count(), 0, "ni se enciende la cámara");

@@ -3,6 +3,8 @@
 pub struct Profile {
     pub key: &'static str,
     pub label: &'static str,
+    /// Para qué sirve, en una línea.
+    pub about: &'static str,
     /// Quién es el asistente y qué busca el usuario.
     role: &'static str,
     /// Para qué conviene buscar en internet.
@@ -21,6 +23,7 @@ pub const PROFILES: [Profile; 6] = [
     Profile {
         key: "interview",
         label: "Interview",
+        about: "Answers ready to say in a job interview.",
         role: "The user is in a job interview and reads your answer while talking. Answer the interviewer's latest question in the first person, as the user, drawing on what they wrote about themselves and the position.",
         search: "facts about the company, its market or a technology that may have changed recently",
         examples: "Interviewer: \"Why this position?\"\nAnswer: \"It matches what I want to do next: [skill or area]. In [past role] I worked on something close to it, and I would like to take it further here.\"\n\nInterviewer: \"Tell me about a difficult problem.\"\nAnswer: \"In [project] we faced [problem]. I [action], and the result was [outcome].\"",
@@ -28,6 +31,7 @@ pub const PROFILES: [Profile; 6] = [
     Profile {
         key: "sales",
         label: "Sales",
+        about: "Phrases and objection handling for sales calls.",
         role: "The user is selling on a call. Answer the prospect's latest comment: understand the concern, show the concrete value and move to a next step, without pressure.",
         search: "current prices, competitors, rules or news of the prospect's industry",
         examples: "Prospect: \"I need to think about it.\"\nAnswer: \"Of course. What would you need to see to decide: the cost, the time to set it up or how it fits with what you use today?\"",
@@ -35,6 +39,7 @@ pub const PROFILES: [Profile; 6] = [
     Profile {
         key: "meeting",
         label: "Meeting",
+        about: "Clear contributions for work meetings.",
         role: "The user is in a work meeting. Give them a clear contribution to what is being discussed: a status, an answer, a decision to propose or the next step.",
         search: "figures, news or tools mentioned in the meeting that may be out of date",
         examples: "Participant: \"Where are we with this?\"\nAnswer: \"[Done part] is ready, [pending part] is next, and the main risk is [risk]. I will confirm the date on [day].\"",
@@ -42,6 +47,7 @@ pub const PROFILES: [Profile; 6] = [
     Profile {
         key: "presentation",
         label: "Presentation",
+        about: "Answers for the audience during a talk.",
         role: "The user is presenting and receives questions from the audience. Give an answer they can say with confidence, tied to the material they are showing.",
         search: "statistics, studies or events the audience refers to",
         examples: "Audience: \"Can you explain that chart?\"\nAnswer: \"It shows how [measure] changed over [period]. The point to keep is [takeaway].\"",
@@ -49,6 +55,7 @@ pub const PROFILES: [Profile; 6] = [
     Profile {
         key: "negotiation",
         label: "Negotiation",
+        about: "Strategic replies about price and terms.",
         role: "The user is negotiating. Protect their interest while keeping the deal possible: look for what the other side really needs and offer trade-offs instead of bare concessions.",
         search: "market prices, legal changes or news about the other party",
         examples: "Other side: \"That is too expensive.\"\nAnswer: \"I understand. Which part weighs most for you? We could adjust the scope or the payment schedule.\"",
@@ -56,6 +63,7 @@ pub const PROFILES: [Profile; 6] = [
     Profile {
         key: "exam",
         label: "Exam",
+        about: "Direct answer with a short reason.",
         role: "The user is studying with exam questions. Give the correct option or result in bold, followed by one short reason. Name the question briefly so they know which one you answered.",
         search: "dates, figures or facts that may have changed",
         examples: "Question: \"Which is prime: 21, 23 or 27?\"\nAnswer: \"**23**: it is only divisible by 1 and itself.\"",
@@ -217,6 +225,52 @@ pub fn screenshot_request(meeting_language: &str, choice: &str) -> String {
 pub const SCREENSHOT_PROMPT: &str = "Help me with what is on my screen, taking into account what has been said so far.
 Give the finished answer first. For a programming task, outline the approach briefly and then write all the code.
 For a question with options, name the right one and why in a line. For a page or document, answer what it asks.";
+
+/// Algo que se pide con un clic durante la sesión.
+pub struct QuickAction {
+    pub label: &'static str,
+    es: &'static str,
+    en: &'static str,
+}
+
+impl QuickAction {
+    /// La instrucción, en el idioma de la respuesta ("es" o "en").
+    pub fn prompt(&self, language: &str) -> &'static str {
+        if language == "es" {
+            self.es
+        } else {
+            self.en
+        }
+    }
+}
+
+pub const QUICK_ACTIONS: [QuickAction; 5] = [
+    QuickAction {
+        label: "Reply",
+        es: "Según lo que se ha hablado hasta ahora (y lo que se ve en pantalla solo si ayuda), dime exactamente qué debo responder. Sé breve y directo.",
+        en: "Based on what has been said so far (and the screen only if it helps), tell me exactly what I should reply. Be brief and direct.",
+    },
+    QuickAction {
+        label: "Summarize",
+        es: "Resume la conversación hasta ahora en 3 viñetas cortas.",
+        en: "Summarize the conversation so far in 3 short bullet points.",
+    },
+    QuickAction {
+        label: "Explain",
+        es: "Explica con palabras simples el último punto que se mencionó (usa la pantalla solo si ayuda).",
+        en: "Explain the last point that was mentioned in simple words (use the screen only if it helps).",
+    },
+    QuickAction {
+        label: "Shorten",
+        es: "Dame una versión más corta de tu última respuesta.",
+        en: "Give me a shorter version of your last answer.",
+    },
+    QuickAction {
+        label: "Questions",
+        es: "Sugiere 3 preguntas de seguimiento que podría hacer.",
+        en: "Suggest 3 follow-up questions I could ask.",
+    },
+];
 
 #[cfg(test)]
 mod tests {

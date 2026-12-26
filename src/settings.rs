@@ -1,5 +1,5 @@
 //! Ajustes, claves y estado de la app: qué se guarda y con qué valores empieza.
-use crate::store;
+use crate::{i18n::Lang, store};
 use serde::{Deserialize, Serialize};
 
 /// Claves en total: la principal y las de repuesto.
@@ -44,6 +44,16 @@ pub struct ExtraKey {
     pub api_key: String,
     /// Vacío: el mismo modelo que la principal.
     pub model: String,
+}
+
+impl ExtraKey {
+    /// Cómo se la llama: su nombre o, sin él, su número de cuenta (la principal es la 1).
+    pub fn title(&self, position: usize, lang: Lang) -> String {
+        match self.name.trim() {
+            "" => format!("{} #{}", lang.tr("Account"), position + 2),
+            name => name.to_string(),
+        }
+    }
 }
 
 /// Convierte la posición del deslizador (0 = muy transparente, 100 = sólida) en opacidad real.

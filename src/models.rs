@@ -24,11 +24,6 @@ fn is_stable(name: &str) -> bool {
     !name.contains("preview") && !name.contains("exp")
 }
 
-/// Modelo para analizar capturas, elegido de la lista de Google: completo (no "lite"), estable y lo más nuevo posible.
-pub fn pick_vision_model(vision: &[String]) -> Option<String> {
-    vision_candidates(vision).into_iter().next()
-}
-
 /// Los modelos para capturas, del preferido al último recurso.
 pub fn vision_candidates(vision: &[String]) -> Vec<String> {
     let mut list = vision.to_vec();
@@ -41,6 +36,13 @@ pub fn vision_candidates(vision: &[String]) -> Vec<String> {
         ))
     });
     list
+}
+
+/// Pone delante el modelo que acaba de funcionar: la próxima vez se prueba primero.
+pub fn prefer(candidates: &mut [String], model: &str) {
+    if let Some(i) = candidates.iter().position(|m| m == model) {
+        candidates[..=i].rotate_right(1);
+    }
 }
 
 /// Elección provisional mientras no hay pruebas (no se muestra como recomendado), sin nombres fijos: de la lista de Google se prefiere la familia Flash
@@ -138,11 +140,13 @@ mod tests {
             "gemini-3.0-flash-preview",
         ]);
         assert_eq!(
-            pick_vision_model(&list).as_deref(),
+            vision_candidates(&list).first().map(String::as_str),
             Some("gemini-2.5-flash")
         );
         assert_eq!(
-            pick_vision_model(&v(&["gemini-3.0-flash-preview"])).as_deref(),
+            vision_candidates(&v(&["gemini-3.0-flash-preview"]))
+                .first()
+                .map(String::as_str),
             Some("gemini-3.0-flash-preview")
         );
     }

@@ -12,9 +12,12 @@ mod dev;
 mod e2e;
 mod evals;
 mod events;
+#[cfg(test)]
+mod flow_tests;
 mod gemini;
 mod heard;
 mod history;
+mod history_text;
 mod i18n;
 mod keys;
 mod logo;
@@ -28,6 +31,7 @@ mod secure;
 mod service_errors;
 mod settings;
 mod shortcuts;
+mod status;
 mod store;
 mod system;
 #[cfg(test)]
@@ -57,15 +61,8 @@ fn main() -> eframe::Result {
     // Recupera el tamaño y la posición de la última vez (si son razonables).
     let prefs = settings::load_prefs();
     // Icono y nombre de la ventana según lo elegido en Ajustes.
-    let lang = if prefs.ui_language == "en" {
-        i18n::Lang::En
-    } else {
-        i18n::Lang::Es
-    };
-    let (taskbar, _) = appicon::effective(
-        appicon::Style::from_key(&prefs.app_icon),
-        appicon::Target::from_key(&prefs.icon_target),
-    );
+    let lang = i18n::Lang::from_key(&prefs.ui_language);
+    let (taskbar, _) = appicon::shown(&prefs);
     let icon = egui::IconData {
         rgba: appicon::rgba(taskbar, 64),
         width: 64,

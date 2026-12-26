@@ -85,7 +85,6 @@ pub fn validate(
     editing: Option<&str>,
     name: &str,
     instructions: &str,
-    _lang: Lang,
 ) -> Result<(), &'static str> {
     let name = name.trim();
     if name.is_empty() || instructions.trim().is_empty() {
@@ -148,18 +147,18 @@ mod tests {
 
     #[test]
     fn a_built_in_name_is_taken_in_both_languages() {
-        assert!(validate(&[], None, "entrevista", "x", Lang::En).is_err());
-        assert!(validate(&[], None, "Interview", "x", Lang::Es).is_err());
+        assert!(validate(&[], None, "entrevista", "x").is_err());
+        assert!(validate(&[], None, "Interview", "x").is_err());
     }
 
     #[test]
     fn validation_rejects_empty_and_repeated_names() {
         let list = sample();
-        assert!(validate(&list, None, "  ", "x", Lang::Es).is_err());
-        assert!(validate(&list, None, "Nuevo", " ", Lang::Es).is_err());
-        assert!(validate(&list, None, "soporte", "x", Lang::Es).is_err());
-        assert!(validate(&list, None, "Entrevista", "x", Lang::Es).is_err());
-        assert!(validate(&list, Some("1"), "Soporte", "x", Lang::Es).is_ok());
+        assert!(validate(&list, None, "  ", "x").is_err());
+        assert!(validate(&list, None, "Nuevo", " ").is_err());
+        assert!(validate(&list, None, "soporte", "x").is_err());
+        assert!(validate(&list, None, "Entrevista", "x").is_err());
+        assert!(validate(&list, Some("1"), "Soporte", "x").is_ok());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use eframe::egui::{self, Color32};
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct Palette {
     pub bg: Color32,
     pub text: Color32,
@@ -23,7 +23,8 @@ fn hex(s: &str) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+/// Color intermedio: con `t` en 0 es `a` y en 1, `b`.
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t) as u8;
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }

@@ -5,6 +5,7 @@ use super::waiting::{Request, Waiting};
 use crate::events::{Cmd, Emitter, Ev, SessionEnd};
 use crate::heard::SharedHeard;
 use crate::service_errors::{error_advice, is_quota_error, is_refused, is_search_error};
+use crate::status::Status;
 use crate::turns::{should_show, Turns};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -169,7 +170,7 @@ impl State {
         self.attempts = attempts_after(self.attempts, was_ready, lasted);
         let error = match outcome {
             Outcome::UserClosed => {
-                self.em.status("Session closed");
+                self.em.status(Status::Closed);
                 return Next::End;
             }
             Outcome::Rotate if rotates(was_ready, lasted) => {
@@ -206,7 +207,7 @@ impl State {
             });
         }
         if !was_ready && !self.reconnecting {
-            self.em.status(format!("Error: {}", error_advice(&error)));
+            self.em.status(Status::Error(error_advice(&error)));
             return Next::End;
         }
         if exhausted {
@@ -215,13 +216,13 @@ impl State {
         self.attempts += 1;
         self.reconnecting = true;
         let (n, max) = (self.attempts, MAX_RECONNECTS);
-        self.em.status(format!("Reconnecting... ({n}/{max})"));
+        self.em.status(Status::Reconnecting { attempt: n, max });
         Next::Retry
     }
 
     fn end(&self, why: SessionEnd) -> Next {
         self.em.emit(Ev::ReconnectFailed(why));
-        self.em.status("Session closed");
+        self.em.status(Status::Closed);
         Next::End
     }
 

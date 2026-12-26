@@ -1,5 +1,8 @@
 //! Lo que se dicen la interfaz y los hilos de fondo: órdenes a la sesión y eventos de vuelta.
-use crate::{attachments::Attachment, evals::Eval, history, models::ModelList, shortcuts::Action};
+use crate::{
+    attachments::Attachment, evals::Eval, history, models::ModelList, shortcuts::Action,
+    status::Status,
+};
 use eframe::egui;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
@@ -29,7 +32,7 @@ pub enum SessionEnd {
 }
 
 pub enum Ev {
-    Status(String),
+    Status(Status),
     /// Texto de una respuesta: el mismo `id` actualiza la misma tarjeta, uno nuevo agrega otra.
     Response {
         id: u64,
@@ -130,8 +133,8 @@ impl Emitter {
         let _ = self.tx.send(ev);
         self.ctx.request_repaint();
     }
-    pub fn status(&self, s: impl Into<String>) {
-        self.emit(Ev::Status(s.into()));
+    pub fn status(&self, status: Status) {
+        self.emit(Ev::Status(status));
     }
 }
 
@@ -144,14 +147,14 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let current = Arc::new(AtomicU64::new(1));
         let em = Emitter::new(tx, egui::Context::default()).for_session(current.clone(), 1);
-        em.status("a");
+        em.status(Status::Listening);
         assert!(em.is_current());
         current.store(2, Ordering::SeqCst);
         assert!(
             !em.is_current(),
             "ya no se debe capturar ni enviar en su nombre"
         );
-        em.status("tarde");
+        em.status(Status::Closed);
         assert_eq!(rx.try_iter().count(), 1);
     }
 }
