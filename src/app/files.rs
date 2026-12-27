@@ -17,6 +17,23 @@ impl App {
         );
     }
 
+    /// Pregunta con `choose` qué archivos adjuntar, sin detener la ventana.
+    pub fn choose_files(
+        &mut self,
+        choose: impl FnOnce() -> Option<Vec<std::path::PathBuf>> + Send + 'static,
+    ) {
+        let open = self.files.choosing.as_ref();
+        if open.is_some_and(|dialog| !dialog.is_finished()) {
+            return; // un doble clic no abre dos diálogos
+        }
+        let (em, erased) = (self.em.clone(), self.erase_no);
+        self.files.choosing = Some(std::thread::spawn(move || {
+            if let Some(paths) = choose() {
+                em.emit(Ev::FilesChosen { erased, paths });
+            }
+        }));
+    }
+
     pub fn add_attachment_paths(&mut self, paths: Vec<std::path::PathBuf>) {
         if paths.is_empty() {
             return;
@@ -107,6 +124,38 @@ mod tests {
             Ev::Sessions { request, found } => assert_eq!((request, found.len()), (7, 1)),
             _ => panic!("se esperaba el historial"),
         }
+    }
+
+    #[test]
+    fn the_window_goes_on_while_files_are_chosen_and_only_one_dialog_opens() {
+        let data = crate::testing::app_data();
+        let google = crate::gemini::Endpoint::google();
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, |_, _, _, _| System::fake(google)).unwrap();
+        let file = data.dir.join("nota.txt");
+        std::fs::write(&file, "hola").unwrap();
+        let (answer, wait) = std::sync::mpsc::channel();
+        // Si se eligiera en este hilo, aquí se quedaría hasta agotar el plazo.
+        app.choose_files(move || wait.recv_timeout(Duration::from_secs(5)).unwrap());
+        app.choose_files(|| panic!("se abrió un segundo diálogo"));
+        assert!(app.attachments.is_empty());
+        answer.send(Some(vec![file.clone()])).unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        while app.attachments.is_empty() {
+            assert!(Instant::now() < until, "no se adjuntó lo elegido");
+            app.tick(&ctx);
+        }
+        assert_eq!(app.attachments[0].name, "nota.txt");
+        // Lo elegido antes de borrar todos los datos ya no se adjunta.
+        app.erase_all(&ctx);
+        app.handle_event(
+            &ctx,
+            Ev::FilesChosen {
+                erased: app.erase_no - 1,
+                paths: vec![file],
+            },
+        );
+        assert_eq!(app.files.reading, 0);
     }
 
     #[test]

@@ -655,10 +655,8 @@ impl State {
                     request,
                     said,
                 } => {
-                    if let Ok(mut h) = self.heard.lock() {
-                        h.answered(&said);
-                    }
-                    let heard = !said.is_empty();
+                    let at = self.heard.lock().ok().and_then(|mut h| h.answered(&said));
+                    let heard = (!said.is_empty()).then_some(at.unwrap_or_default());
                     if rehearsing {
                         let (said, reply) = (said.clone(), answer.clone());
                         self.em.emit(Ev::Exchange { said, reply });

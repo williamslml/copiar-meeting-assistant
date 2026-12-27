@@ -28,14 +28,11 @@ impl eframe::App for App {
         platform::remember_window(frame);
         if std::mem::take(&mut self.files.pick) {
             // Con dueño, el diálogo sale delante de la app (que está siempre visible) y no detrás.
-            if let Some(paths) = rfd::FileDialog::new()
+            let dialog = rfd::FileDialog::new()
                 .add_filter("PDF, MD, DOCX, TXT", &["pdf", "md", "docx", "txt"])
                 .add_filter("*", &["*"])
-                .set_parent(&*frame)
-                .pick_files()
-            {
-                self.add_attachment_paths(paths);
-            }
+                .set_parent(&*frame);
+            self.choose_files(|| dialog.pick_files());
         }
         self.paint(ui);
         if self.export_asked() {

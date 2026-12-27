@@ -64,8 +64,8 @@ pub enum Ev {
         id: u64,
         transcription: String,
         response: String,
-        /// Si se oyó algo, o `transcription` es solo lo que se pidió.
-        heard: bool,
+        /// Cuándo se oyó la pregunta; nada si `transcription` es solo lo que se pidió.
+        heard: Option<u64>,
     },
     /// En una práctica: lo que dijo la persona, si algo, y lo que le dijo la IA, si se llegó a oír.
     Exchange {
@@ -133,6 +133,11 @@ pub enum Ev {
     },
     /// "Salir" en la bandeja: se guarda lo que quede a medias y se cierra.
     Quit,
+    /// Los archivos que se eligieron para adjuntar.
+    FilesChosen {
+        erased: u64,
+        paths: Vec<std::path::PathBuf>,
+    },
     /// Archivos adjuntos ya leídos. `erased` descarta los que se pidieron antes de borrar todo.
     Attachments {
         erased: u64,

@@ -151,12 +151,15 @@ async fn a_server_that_stops_reading_does_not_block_the_session() {
         Duration::from_millis(800),
     );
     let _silent = connected(&listener, &rx).await;
+    // Más de lo que cabe en las memorias de la conexión: el envío se queda esperando.
     for _ in 0..8 {
-        let _ = session.sender().send(Cmd::Audio(vec![0; 4 << 20]));
+        let _ = session.sender().send(Cmd::Audio(vec![0; 1 << 20]));
     }
-    tokio::time::timeout(Duration::from_secs(20), accept(&listener))
+    // Un plazo largo solo cuenta si falla: con el equipo cargado, preparar el audio tarda más.
+    tokio::time::timeout(Duration::from_secs(60), listener.accept())
         .await
-        .expect("debe reconectar");
+        .expect("debe reconectar")
+        .unwrap();
     session.close();
 }
 

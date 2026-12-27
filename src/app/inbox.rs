@@ -25,8 +25,9 @@ impl App {
             } => {
                 self.meeting.saved(id);
                 self.record(|s| {
-                    if heard {
+                    if let Some(at) = heard {
                         s.add_turn(&transcription, &response);
+                        s.answered_after(at);
                     } else {
                         s.add_asked(&transcription, &response);
                     }
@@ -64,6 +65,11 @@ impl App {
                 if request == self.history.request {
                     self.history.list = found;
                     self.history.loading = false;
+                }
+            }
+            Ev::FilesChosen { erased, paths } => {
+                if erased == self.erase_no {
+                    self.add_attachment_paths(paths);
                 }
             }
             Ev::Attachments {
