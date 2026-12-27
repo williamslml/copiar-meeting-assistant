@@ -22,11 +22,13 @@ const MAX_ITEMS: usize = 50;
 const MAX_ITEM: usize = 500;
 
 /// ¿Se dijo algo que resumir, en la reunión o por el micrófono? No lo es un signo suelto, ni lo que solo se
-/// pidió.
+/// pidió. En una práctica cuenta lo que dijo la persona, que es lo que se repasa.
 pub fn has_content(session: &Session) -> bool {
+    let practice = session.practice.is_some();
     let turns = session.conversation_history.iter();
     let mut said = turns
         .filter(|t| !t.asked_only)
+        .filter(|t| !practice || t.is_own())
         .flat_map(|t| [&t.transcription, &t.user_said]);
     said.any(|text| text.contains(char::is_alphanumeric))
 }
@@ -47,8 +49,12 @@ pub async fn ask(
     };
     let request = Analysis {
         prompt: format!("<transcript>\n{heard}\n</transcript>"),
-        system: Some(prompts::summary_request(&session.language)),
-        schema: Some(schema()),
+        system: Some(if session.practice.is_some() {
+            prompts::practice_review(&session.language)
+        } else {
+            prompts::summary_request(&session.language)
+        }),
+        schema: Some(schema(session.practice.is_some())),
         ..Default::default()
     };
     let (answer, model) = gemini::analyze(&google, keys, models, &request, em).await?;
@@ -90,9 +96,16 @@ fn one_line(text: &str) -> String {
     words.join(" ").replace('<', "‹")
 }
 
-fn schema() -> Value {
+fn schema(practice: bool) -> Value {
     let text = json!({ "type": "string" });
     let list = json!({ "type": "array", "items": text });
+    if practice {
+        return json!({
+            "type": "object",
+            "properties": { "title": text, "text": text, "strengths": list, "improvements": list },
+            "required": ["title", "text", "strengths", "improvements"],
+        });
+    }
     json!({
         "type": "object",
         "properties": {
@@ -195,6 +208,30 @@ mod tests {
         assert!(!has_content(&own), "solo un ruido");
         own.add_user_words(own.last_updated + 1, "Lo envío yo.");
         assert!(has_content(&own), "solo habló la persona");
+    }
+
+    #[test]
+    fn a_practice_is_reviewed_only_if_the_person_said_something() {
+        let mut s = Session {
+            practice: Some("Laura".into()),
+            ..Default::default()
+        };
+        s.add_exchange("", "Hola. ¿Por qué este puesto?");
+        assert!(!has_content(&s), "solo habló la IA");
+        s.add_exchange("Por el equipo.", "");
+        assert!(has_content(&s));
+        assert_eq!(
+            heard(&s).0,
+            "- Hola. ¿Por qué este puesto?\n- [User said]: Por el equipo."
+        );
+        let answer = r#"{"title":"a","text":"b","strengths":["claro"],"improvements":["cifras"]}"#;
+        let review = read(answer).unwrap();
+        assert_eq!(
+            (&review.decisions[0][..], &review.tasks[0][..]),
+            ("claro", "cifras")
+        );
+        let asked = schema(true)["required"].to_string();
+        assert!(asked.contains("strengths") && !asked.contains("tasks"));
     }
 
     #[test]

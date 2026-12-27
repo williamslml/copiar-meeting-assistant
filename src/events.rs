@@ -12,7 +12,8 @@ use std::sync::Arc;
 pub const MICROPHONE_RATE: u32 = 16_000;
 
 pub enum Cmd {
-    /// PCM de 16 bits mono: a 24 kHz lo que suena en el equipo, a `MICROPHONE_RATE` el micrófono.
+    /// PCM de 16 bits mono: a 24 kHz lo que suena en el equipo, a `MICROPHONE_RATE` el micrófono, también
+    /// cuando va directo a la sesión de una práctica.
     Audio(Vec<u8>),
     /// El audio se detuvo (silencio o pausa): avisa al servidor para que cierre el turno.
     AudioEnd,
@@ -37,6 +38,16 @@ pub enum SessionEnd {
     Network,
 }
 
+impl SessionEnd {
+    /// Qué pasó y qué hacer (clave de texto para `i18n`).
+    pub fn advice(self) -> &'static str {
+        match self {
+            Self::Quota => "Gemini quota exhausted. Try again later or choose another model.",
+            Self::Network => "The connection was lost. Start the session again.",
+        }
+    }
+}
+
 pub enum Ev {
     Status(Status),
     /// Texto de una respuesta: el mismo `id` actualiza la misma tarjeta, uno nuevo agrega otra.
@@ -55,6 +66,11 @@ pub enum Ev {
         response: String,
         /// Si se oyó algo, o `transcription` es solo lo que se pidió.
         heard: bool,
+    },
+    /// En una práctica: lo que dijo la persona, si algo, y lo que le dijo la IA, si se llegó a oír.
+    Exchange {
+        said: String,
+        reply: String,
     },
     Analysis {
         /// Tarjeta con la respuesta.

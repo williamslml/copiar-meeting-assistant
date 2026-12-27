@@ -9,7 +9,11 @@ impl App {
     pub(crate) fn handle_event(&mut self, ctx: &egui::Context, ev: Ev) {
         match ev {
             Ev::Status(status) => self.on_status(status),
-            Ev::Heard(text) => self.meeting.heard = text,
+            Ev::Heard(text) => match self.call_mut() {
+                Some(call) => call.said = text,
+                None => self.meeting.heard = text,
+            },
+            Ev::Exchange { said, reply } => self.on_exchange(&said, &reply),
             Ev::UserSaid { at, text } => self.record(|s| s.add_user_words(at, &text)),
             Ev::MicrophoneFailed(advice) => self.on_microphone_failed(advice),
             Ev::Response { id, request, text } => self.on_response(id, request, text),
@@ -126,11 +130,11 @@ impl App {
 
     /// La sesión se acabó sola: lo que se estaba esperando ya no va a llegar.
     fn on_session_lost(&mut self, reason: SessionEnd) {
+        if self.call().is_some() {
+            return self.on_practice_lost(reason);
+        }
         self.meeting.pending.take_if(|p| p.live); // la que va por HTTP sí llegará
-        let text = self.lang.tr(match reason {
-            SessionEnd::Quota => "Gemini quota exhausted. Try again later or choose another model.",
-            SessionEnd::Network => "The connection was lost. Start the session again.",
-        });
+        let text = self.lang.tr(reason.advice());
         self.meeting
             .answers
             .put(next_id(), &self.meeting.heard, text.to_string());

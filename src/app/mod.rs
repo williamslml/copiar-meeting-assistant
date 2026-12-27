@@ -11,6 +11,7 @@ mod history_edit;
 mod inbox;
 mod microphone;
 mod own_profiles;
+mod practice;
 mod saving;
 mod session;
 mod summary;
@@ -22,7 +23,7 @@ pub use self::{
     actions::busy_shortcuts_message, demo::sessions as demo_sessions, window::LIVE_MIN_SIZE,
 };
 pub use self::{
-    answers::Answers, audio_test::AudioTest, microphone::MicrophoneState,
+    answers::Answers, audio_test::AudioTest, microphone::MicrophoneState, practice::CallState,
     saving::forget_typed_text, summary::Summarizing, window::MIN_SIZE,
 };
 
@@ -58,6 +59,11 @@ pub enum View {
     Help,
     Profiles,
     Assistant,
+    /// La videollamada de una práctica.
+    Practice,
+    /// La persona animada del modo práctica, para revisarla: solo en el binario de depuración.
+    #[cfg(debug_assertions)]
+    PersonaPreview,
 }
 
 #[derive(Clone, PartialEq)]
@@ -76,6 +82,8 @@ pub struct Live {
     pub started: Instant,
     /// Ya se dijo si la salida de audio se pudo abrir.
     audio_checked: bool,
+    /// Con quién se habla, si es una práctica.
+    call: Option<practice::Call>,
 }
 
 /// Lo que se ve y se guarda de la sesión en curso.
@@ -120,6 +128,8 @@ pub struct Evaluation {
 
 pub struct HomeScreen {
     pub step: u8,
+    /// Se está eligiendo con quién practicar.
+    pub practice: bool,
     /// Altura del contenido del paso 1 y del cuadro de instrucciones (para que el paso 2 mida lo mismo).
     pub step_height: f32,
     pub instructions_height: f32,
@@ -332,6 +342,7 @@ impl App {
             newer: None,
             home: HomeScreen {
                 step: 0,
+                practice: false,
                 step_height: 423.0,
                 instructions_height: 130.0,
             },
@@ -396,7 +407,7 @@ impl App {
         if ctx.input(|i| i.viewport().close_requested()) {
             self.flush_prefs();
             // Cerrar a media sesión guarda lo que ya se veía.
-            if self.is_live() {
+            if self.live.is_some() || self.is_live() {
                 self.close_session();
             }
             drop(crate::secure::finish_writing()); // no a un diálogo abierto

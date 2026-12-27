@@ -9,7 +9,7 @@ Un copiloto de IA para Windows que sigue la conversación en tiempo real y ayuda
 ## Now
 
 <!-- En qué se trabaja ahora, con el enlace a su issue y, si la tiene, a su especificación en docs/specs/. -->
-- **Modo práctica:** la IA hace de entrevistador o de cliente antes de la reunión real. Issue: [#21](https://github.com/williamslml/copiar-meeting-assistant/issues/21).
+Por definir.
 
 ## Next
 

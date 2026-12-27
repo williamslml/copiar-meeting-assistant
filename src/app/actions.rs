@@ -8,7 +8,11 @@ const ERASE_TRIES: usize = 6;
 impl App {
     pub(super) fn register_hotkeys(&mut self) {
         // Los atajos globales solo existen durante una sesión: así no le quitan teclas (p. ej. Ctrl+Enter) a otras aplicaciones.
-        let busy = if self.live.is_some() {
+        let busy = if self.call().is_some() {
+            let mut some = self.keybinds.clone();
+            some.retain(|name, _| Action::from_key(name).is_some_and(Action::in_practice));
+            self.system.set_shortcuts(&some)
+        } else if self.live.is_some() {
             self.system.set_shortcuts(&self.keybinds)
         } else {
             self.system.set_shortcuts(&shortcuts::Keybinds::new())

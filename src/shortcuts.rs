@@ -120,6 +120,21 @@ pub const ALL: [Shortcut; 13] = [
 ];
 
 impl Action {
+    /// ¿Hace algo en una práctica? Las demás son de las respuestas y de la pantalla, que allí no hay.
+    pub fn in_practice(self) -> bool {
+        use Action::*;
+        matches!(
+            self,
+            MoveUp
+                | MoveDown
+                | MoveLeft
+                | MoveRight
+                | ToggleVisibility
+                | ToggleMicrophone
+                | EmergencyErase
+        )
+    }
+
     pub fn from_key(key: &str) -> Option<Self> {
         ALL.iter().find(|s| s.key == key).map(|s| s.action)
     }

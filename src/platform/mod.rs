@@ -63,6 +63,30 @@ fn hwnd() -> Option<windows::Win32::Foundation::HWND> {
     (v != 0).then_some(HWND(v as *mut _))
 }
 
+/// Si la persona pidió a Windows reducir las animaciones (Accesibilidad > Efectos visuales).
+#[cfg(windows)]
+pub fn reduced_motion() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    let mut animated = windows::core::BOOL(1);
+    // SAFETY: Windows escribe un BOOL en `animated`, que es local y vive durante la llamada.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(std::ptr::from_mut(&mut animated).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_ok() && !animated.as_bool()
+}
+
+#[cfg(not(windows))]
+pub fn reduced_motion() -> bool {
+    false
+}
+
 /// Oculta (o muestra) la ventana en capturas de pantalla.
 #[cfg(windows)]
 pub fn set_capture_protection(on: bool) {

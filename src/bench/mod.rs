@@ -228,6 +228,7 @@ async fn open(base: &str, api_key: &str, model: &str, t: &Timeouts) -> Result<Ws
         .map_err(|_| "tiempo de espera agotado".to_string())?
         .map_err(|e| e.to_string())?;
     let params = SessionParams {
+        voice: None,
         base_url: base.to_string(),
         api_key: api_key.to_string(),
         model: model.to_string(),

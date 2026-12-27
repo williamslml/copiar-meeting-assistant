@@ -72,7 +72,7 @@ impl App {
         }
     }
 
-    fn elapsed(&self) -> String {
+    pub(in crate::views) fn elapsed(&self) -> String {
         let started = self.live.as_ref().map(|live| live.started);
         let seconds = started
             .or(self.meeting.simulated)

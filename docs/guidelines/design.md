@@ -18,12 +18,23 @@ Cómo es y cómo se comporta la interfaz para quien la usa. Manda sobre el crite
 | `muted` | `text` con 42 % de `bg` (oscuro) o 36 % (claro) | Texto apagado |
 | `red` | `#f87171` oscuro, `#b91c1c` claro | Errores y borrados |
 | `green` | `#22c55e` oscuro, `#166534` claro | Conectado y en marcha |
+| `HANG_UP` | `#b91c1c` en los dos | Colgar y micrófono silenciado, con el icono blanco |
+| `ON_PICTURE` | `#ffffff` en los dos | Texto sobre una imagen, siempre con un fondo negro translúcido detrás |
 | `amber` | `#f59e0b` oscuro, `#92400e` claro | Avisos |
 
 ## Componentes
 
 - Los reutilizables (tarjetas, interruptores, tipografía) están en `src/ui/`; los colores, en `src/theme.rs`.
 - Fuentes del sistema: Segoe UI y Segoe Fluent Icons.
+
+## Imágenes de personas
+
+Las dos personas del modo práctica (`assets/persona/`) son ficticias: las generó la persona autora del proyecto con Google Gemini y no representan a nadie real.
+
+- Donde se ven, se lee sin pasar el ratón que son IA, y el texto descriptivo dice que es una persona simulada por IA.
+- Nunca la imagen, la voz ni el nombre de alguien real.
+- Cada imagen conserva en sus metadatos que es contenido generado por IA (`DigitalSourceType`) y no lleva datos del equipo ni de la cámara. Una prueba lo comprueba.
+- Entre las dos, 3 MB como máximo.
 
 ## Interacción
 
@@ -43,4 +54,4 @@ La voz, los botones y los mensajes de error de la interfaz: [writing.md](writing
 
 ## Adaptación
 
-- Aplicación de escritorio. Durante una sesión la ventana se reduce y se coloca arriba a la derecha.
+- Aplicación de escritorio. Durante una sesión la ventana se reduce y se coloca arriba a la derecha. Una práctica ocupa la ventana tal como estaba.

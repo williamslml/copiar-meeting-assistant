@@ -3,7 +3,7 @@
 use super::{resampler::Resampler, Capture, Device, Signals};
 use crate::events::Cmd;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::SampleFormat;
+use cpal::{InputCallbackInfo, InputStreamTimestamp, SampleFormat, StreamInstant};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,14 +17,14 @@ fn keep_capturing(stop: &AtomicBool, tx: &UnboundedSender<Cmd>) -> bool {
 }
 
 #[derive(Clone, Copy)]
-enum Source {
+pub(super) enum Source {
     Output,
     Microphone,
 }
 
 impl Source {
     /// El predeterminado de Windows.
-    fn device(self) -> Option<cpal::Device> {
+    pub fn device(self) -> Option<cpal::Device> {
         let host = cpal::default_host();
         match self {
             Self::Output => host.default_output_device(),
@@ -32,7 +32,7 @@ impl Source {
         }
     }
 
-    fn config(self, device: &cpal::Device) -> Result<cpal::SupportedStreamConfig, cpal::Error> {
+    pub fn config(self, device: &cpal::Device) -> Result<cpal::SupportedStreamConfig, cpal::Error> {
         match self {
             Self::Output => device.default_output_config(),
             Self::Microphone => device.default_input_config(),
@@ -56,12 +56,35 @@ fn refusal(error: &cpal::Error) -> Device {
     }
 }
 
-fn default_device_id(source: Source) -> String {
+pub(super) fn default_device_id(source: Source) -> String {
     source
         .device()
         .and_then(|d| d.id().ok())
         .map(|id| id.to_string())
         .unwrap_or_default()
+}
+
+/// Quien anota que el flujo murió y hay que abrirlo de nuevo. Los cortes de búfer no lo detienen.
+pub(super) fn breaks(broken: &Arc<AtomicBool>) -> impl FnMut(cpal::Error) + Send + 'static {
+    let broken = broken.clone();
+    move |e: cpal::Error| {
+        let text = e.to_string().to_lowercase();
+        if !text.contains("underrun") && !text.contains("overrun") {
+            broken.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// A qué hora empezó a captarse un búfer, en ms de un reloj que comparten la salida y el micrófono.
+fn captured_ms(times: InputStreamTimestamp) -> f64 {
+    let late = times.callback.duration_since(times.capture);
+    // Un controlador puede no dar la hora de captura: vale la de llegada.
+    let at = if late < Duration::from_secs(5) {
+        times.capture
+    } else {
+        times.callback
+    };
+    at.duration_since(StreamInstant::ZERO).as_secs_f64() * 1_000.0
 }
 
 /// Abre la captura del dispositivo predeterminado. `broken` avisa si el flujo muere.
@@ -78,17 +101,16 @@ fn open_stream(
     if let Ok(mut s) = shared.lock() {
         s.0.set_input(config.channels as usize, rate);
     }
-    let flag = broken.clone();
-    let err_fn = move |e: cpal::Error| {
-        // Los cortes de búfer no detienen la captura; cualquier otro error obliga a abrirla de nuevo.
-        let text = e.to_string().to_lowercase();
-        if !text.contains("underrun") && !text.contains("overrun") {
-            flag.store(true, Ordering::SeqCst);
-        }
-    };
-    fn run<T: Copy>(shared: &Shared, data: &[T], to_f32: impl Fn(T) -> f32) {
+    let err_fn = breaks(broken);
+    fn run<T: Copy>(
+        shared: &Shared,
+        data: &[T],
+        info: &InputCallbackInfo,
+        to_f32: impl Fn(T) -> f32,
+    ) {
         if let Ok(mut s) = shared.lock() {
             s.1 = Instant::now();
+            s.0.captured_at(captured_ms(info.timestamp()));
             s.0.process(data, to_f32);
         }
     }
@@ -97,19 +119,19 @@ fn open_stream(
     let stream = match format {
         SampleFormat::F32 => device.build_input_stream(
             config,
-            move |d: &[f32], _| run(&feed, d, |s| s),
+            move |d: &[f32], info| run(&feed, d, info, |s| s),
             err_fn,
             None,
         ),
         SampleFormat::I16 => device.build_input_stream(
             config,
-            move |d: &[i16], _| run(&feed, d, |s| s as f32 / 32768.0),
+            move |d: &[i16], info| run(&feed, d, info, |s| s as f32 / 32768.0),
             err_fn,
             None,
         ),
         SampleFormat::I32 => device.build_input_stream(
             config,
-            move |d: &[i32], _| run(&feed, d, |s| s as f32 / 2_147_483_648.0),
+            move |d: &[i32], info| run(&feed, d, info, |s| s as f32 / 2_147_483_648.0),
             err_fn,
             None,
         ),
@@ -200,6 +222,18 @@ fn capture_until_stopped<S>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_buffer_is_placed_when_it_was_captured_and_not_when_it_arrives() {
+        let at = |capture, callback| {
+            captured_ms(InputStreamTimestamp {
+                capture: StreamInstant::from_millis(capture),
+                callback: StreamInstant::from_millis(callback),
+            })
+        };
+        assert_eq!(at(60_000, 60_450), 60_000.0);
+        assert_eq!(at(0, 60_450), 60_450.0, "sin hora de captura");
+    }
 
     /// Escucha el audio real del equipo y el micrófono 8 segundos. Solo cuenta niveles y bloques: no
     /// guarda ningún audio (a mano: `cargo test loopback -- --ignored --nocapture`).

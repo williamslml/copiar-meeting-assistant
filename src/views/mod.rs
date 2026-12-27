@@ -9,6 +9,9 @@ mod home;
 mod icon_picker;
 mod live;
 mod onboarding;
+#[cfg(debug_assertions)]
+mod persona_preview;
+mod practice;
 mod profiles;
 mod session_card;
 mod settings;

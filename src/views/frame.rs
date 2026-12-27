@@ -1,5 +1,5 @@
 //! El marco de la app: la ventana, la barra lateral y la pantalla que toca.
-use crate::{app::*, platform, theme::Palette};
+use crate::{app::*, persona, platform, theme::Palette};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use std::time::Duration;
 
@@ -66,7 +66,8 @@ impl App {
         // En la sesión se puede mover la ventana arrastrando desde cualquier zona libre;
         // en las demás pantallas, desde la barra superior.
         let bar = Rect::from_min_size(full.min, Vec2::new(full.width(), TOP_BAR_H));
-        let drag_zone = if self.is_live() && !self.onboarding() {
+        let calling = self.view == View::Practice;
+        let drag_zone = if (self.is_live() || calling) && !self.onboarding() {
             full
         } else {
             bar
@@ -86,6 +87,8 @@ impl App {
             self.onboarding_ui(ui, full);
         } else if self.is_live() {
             self.live_ui(ui, full);
+        } else if calling {
+            self.call_ui(ui, full);
         } else {
             self.page_ui(ui, full);
         }
@@ -115,16 +118,30 @@ impl App {
             Pos2::new(sidebar.max.x + 28.0, header.max.y + 14.0),
             Pos2::new(full.max.x - 28.0, full.max.y - 20.0),
         );
+        if !self.shows_persona() {
+            persona::release(ui.ctx());
+        }
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
             match self.view {
-                View::Home | View::Assistant => self.home_ui(ui),
+                View::Home | View::Assistant | View::Practice => self.home_ui(ui),
                 View::Connection => self.connection_ui(ui),
                 View::History => self.history_ui(ui),
                 View::Settings => self.settings_ui(ui),
                 View::Help => self.shortcuts_ui(ui),
                 View::Profiles => self.profiles_ui(ui),
+                #[cfg(debug_assertions)]
+                View::PersonaPreview => self.persona_preview_ui(ui),
             }
         });
+    }
+
+    /// ¿Se ve a alguna de las personas en esta pantalla? Si no, sus imágenes sobran en la memoria.
+    fn shows_persona(&self) -> bool {
+        #[cfg(debug_assertions)]
+        if self.view == View::PersonaPreview {
+            return true;
+        }
+        self.view == View::Home && self.home.practice
     }
 
     fn draw_toast(&mut self, ui: &mut egui::Ui, full: Rect) {
