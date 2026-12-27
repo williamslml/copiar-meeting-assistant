@@ -61,6 +61,48 @@ fn the_eye_is_inside_the_key_field_and_the_field_is_as_wide_as_the_button() {
 }
 
 #[test]
+fn a_key_can_be_pasted_with_the_right_button_and_a_missing_one_is_pointed_out_until_it_is_written()
+{
+    let mut w = Window::ready(nowhere());
+    w.size.y = 1_100.0;
+    w.app.creds.api_key.clear();
+    w.app.test = TestState::Idle;
+    w.click("Conexión");
+    w.click("Probar conexión");
+    for _ in 0..30 {
+        w.frame(Vec::new());
+    }
+    assert!(w.shows("Pega primero tu clave."), "el aviso no se va solo");
+
+    w.app.add_extra_key();
+    let mut places = Vec::new();
+    for _ in 0..2 {
+        // Cada vez, el primer campo vacío: al rellenar uno, los demás se mueven.
+        let texts = w.texts();
+        let empty = texts.iter().find(|(t, _)| t == "Pega tu clave aquí");
+        let field = empty.unwrap().1.center();
+        places.push(field);
+        w.press_at(field, egui::PointerButton::Secondary);
+        w.frame(vec![egui::Event::PointerGone]);
+        let texts = w.texts();
+        let paste = texts.iter().find(|(t, _)| t == "Pegar").unwrap().1.center();
+        let out = w.press_at(paste, egui::PointerButton::Primary);
+        let asked = &out.viewport_output[&egui::ViewportId::ROOT].commands;
+        assert!(asked.contains(&egui::ViewportCommand::RequestPaste));
+        assert!(!w.shows("Pegar"), "el menú se cierra");
+        w.frame(vec![egui::Event::Paste("k-pegada".into())]);
+    }
+    assert_eq!(w.app.creds.api_key, "k-pegada");
+    assert_eq!(w.app.creds.extra[0].api_key, "k-pegada");
+    // La clave nueva sustituye a la que hubiera.
+    w.press_at(places[0], egui::PointerButton::Secondary);
+    w.click("Pegar");
+    w.frame(vec![egui::Event::Paste("k-nueva".into())]);
+    assert_eq!(w.app.creds.api_key, "k-nueva");
+    assert!(!w.shows("Pega primero tu clave."));
+}
+
+#[test]
 fn a_session_is_heard_answered_saved_and_ended() {
     let (gemini, google) = Gemini::new();
     let mut w = Window::ready(google);

@@ -1,6 +1,7 @@
 //! Textos: los tamaños que se repiten y los que se pintan a mano.
 use super::style::semibold;
 use crate::theme::Palette;
+use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::Pos2;
 use eframe::egui::{self, Align2, Color32, FontId, Rect, RichText, Stroke, StrokeKind, Vec2};
 
@@ -51,6 +52,25 @@ pub fn field(ui: &mut egui::Ui, edit: egui::TextEdit<'_>, width: f32) -> egui::R
         response.scroll_to_me(None);
     }
     response
+}
+
+/// Con el botón derecho, el campo de una clave ofrece pegar: quien no usa Ctrl+V lo busca ahí. Lo pegado
+/// sustituye a lo que hubiera: va oculto con puntos y no se vería que las dos se mezclan.
+pub fn paste_menu(edit: &egui::Response, label: &str, length: usize) {
+    // Bajo el campo, no donde esté el puntero: si sale de la ventana en ese instante, no se vería.
+    let menu = egui::Popup::context_menu(edit).anchor(edit);
+    menu.show(|ui| {
+        if ui.button(label).clicked() {
+            edit.request_focus(); // lo pegado va al campo que tenga el foco
+            let mut state = egui::TextEdit::load_state(ui.ctx(), edit.id).unwrap_or_default();
+            let all = CCursorRange::two(CCursor::new(0), CCursor::new(length));
+            state.cursor.set_char_range(Some(all));
+            state.store(ui.ctx(), edit.id);
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+            ui.close();
+        }
+    });
 }
 
 /// Texto en una sola línea; si no cabe en `max_width`, termina en "…".

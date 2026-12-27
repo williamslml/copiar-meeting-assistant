@@ -8,12 +8,9 @@ use futures_util::StreamExt;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-/// Cuánto se señala que falta la clave.
-const MISSING_KEY_NOTICE: Duration = Duration::from_secs(2);
-
 impl App {
     pub(super) fn warn_missing_key(&mut self) {
-        self.keys.missing_until = Some(Instant::now() + MISSING_KEY_NOTICE);
+        self.keys.missing = true;
     }
 
     /// Con una clave guardada se abre ya conectado (con la lista de la última vez) y se comprueba por
@@ -111,6 +108,7 @@ impl App {
     }
 
     pub fn main_key_typed(&mut self, ctx: &egui::Context) {
+        self.keys.missing = false;
         self.creds_typed(ctx);
         self.forget_evaluation(); // las pruebas en curso usan la clave anterior
         self.test = TestState::Idle;

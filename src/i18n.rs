@@ -308,6 +308,7 @@ impl Lang {
             "Connection" => "Conexión",
             "Connected" => "Conectado",
             "Disconnected" => "Desconectado",
+            "Paste" => "Pegar",
             "Paste your key here" => "Pega tu clave aquí",
             "Show key" => "Mostrar clave",
             "Hide key" => "Ocultar clave",

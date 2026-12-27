@@ -146,7 +146,9 @@ impl App {
                 .password(true)
                 .hint_text(lang.tr("Paste your key here"));
             let width = ui.available_width() - 108.0;
-            if field(ui, edit, width).changed() {
+            let edit = field(ui, edit, width);
+            paste_menu(&edit, lang.tr("Paste"), key.api_key.chars().count());
+            if edit.changed() {
                 action = Some(KeyAction::Typed);
             }
             let busy = state == Some(&TestState::Testing);
