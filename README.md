@@ -23,6 +23,7 @@
 ## Qué resuelve
 
 - **Elegir el modelo:** al probar tu conexión, la app prueba en vivo los modelos de Gemini que admite tu clave, con audio hablado e imagen, y recomienda el que oye, acierta más y responde antes. La prueba consume parte de tu cuota.
+- **Practicar antes de la reunión real:** la IA hace de quien te entrevista, de cliente o de público en una videollamada simulada, con voz, y al colgar te dice qué fue bien y qué mejorar.
 - **Seguir tu parte de la conversación:** si activas el micrófono, la IA sabe también qué dijiste tú y lo tiene en cuenta en sus respuestas y en el resumen. Está apagado de fábrica.
 - **Recordar en qué quedó la reunión:** al terminar, la app guarda un título, un resumen, las decisiones, las tareas y un borrador de mensaje de seguimiento. Gasta una petición de tu cuota y se puede desactivar.
 - **Quedarte sin cuota en plena reunión:** cuando una clave agota su cuota, la sesión sigue con la siguiente que hayas guardado, hasta 5. Conserva los últimos turnos y lo oído hace poco, no la reunión entera.
@@ -81,6 +82,7 @@ No hay cuentas, servidor propio ni telemetría. Usa la app respetando las normas
 | Todo lo que se oye en cada sesión, con respuesta o sin ella, y lo que dices si activas el micrófono | En el historial, como texto cifrado, también con el resumen y las respuestas automáticas desactivados. |
 | Sesiones que guardas en un archivo | En la carpeta que elijas, **sin cifrar**. "Borrar todos los datos" no las borra. |
 | Audio del equipo y capturas | Se envían a Google solo durante una sesión activa. |
+| Práctica | Abre el micrófono tras avisarte. Tu voz, tus instrucciones y tus archivos se envían a Google; el audio no se guarda y el texto queda cifrado en el historial, marcado como práctica. |
 | Micrófono | Apagado de fábrica. Si lo activas, lo que dices se envía a Google durante la sesión para pasarlo a texto; el audio no se guarda. |
 | Texto de lo que se oyó, de lo que dijiste por el micrófono y de lo que escribiste o pediste | Se envía a Google al terminar la sesión, para resumirla, sin las respuestas de la IA. Se desactiva en **Configuración**. |
 | Consulta de la última versión | Al abrirse, la app pregunta a GitHub sin enviar datos tuyos. Se desactiva en **Configuración**. |

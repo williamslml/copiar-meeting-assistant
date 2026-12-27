@@ -6,6 +6,13 @@ use std::time::{Duration, Instant};
 /// Cómo se llama a la persona que usa la app cuando lo que dijo por el micrófono se le cuenta a la IA.
 pub const USER_SAID: &str = "User said";
 
+/// Lo que la app le dice por escrito a la IA en una práctica: que empiece, que la persona lleva un rato
+/// callada, que dijo algo y no se entendió, y que la llamada se había cortado. Las instrucciones le explican qué hacer con cada uno.
+pub const START: &str = "[start]";
+pub const SILENCE: &str = "[silence]";
+pub const UNHEARD: &str = "[unheard]";
+pub const BACK: &str = "[back]";
+
 /// Memoria de lo que se ha oído en la reunión (transcripción), compartida entre la sesión y el resto de la app.
 /// Se conserva entera: lo que nadie contestó también va al historial.
 #[derive(Default)]

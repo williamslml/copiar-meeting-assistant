@@ -16,7 +16,7 @@ pub use http::{analyze, Analysis, ANALYSIS_LIMIT};
 pub use keyring::Spare;
 pub use models_api::list_models;
 pub use protocol::{audio_message, frame_message, live_url, setup_message, text_message};
-pub use session::{Session, SessionParams, MIN_ROTATE};
+pub use session::{Session, SessionParams, Voice, MIN_ROTATE};
 pub use transcriber::{Transcriber, TranscriberParams};
 
 use std::time::Duration;
@@ -33,6 +33,8 @@ pub const FRAME_SETTLE: Duration = Duration::from_millis(1000);
 const CARRIED_WAIT: Duration = Duration::from_secs(4);
 /// Cuánto puede tardar el servidor en dar señales de lo que oyó. Un mensaje antes cortaría su respuesta.
 const REACTION_WAIT: Duration = Duration::from_secs(4);
+/// En una práctica, cuánto puede callar la persona antes de que la IA le diga algo.
+pub const PERSON_WAIT: Duration = Duration::from_secs(12);
 /// Aviso que acompaña a una respuesta que quedó a medias (clave de texto para `i18n`).
 pub const CUT_NOTE: &str = "(The answer was cut off: the connection was interrupted. Ask again.)";
 

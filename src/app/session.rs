@@ -11,20 +11,28 @@ use std::sync::atomic::Ordering;
 const HEARD_PAUSE: Duration = Duration::from_secs(10);
 
 impl App {
-    pub fn start_session(&mut self) {
+    /// Lo que hace falta antes de una sesión o de una práctica. Sin clave o sin modelo, lleva a **Conexión**.
+    pub(super) fn ready_to_start(&mut self) -> bool {
         if self.creds.api_key.trim().is_empty() {
             self.warn_missing_key();
             self.view = View::Connection;
-            return;
+            return false;
         }
         if self.config.gemini_live_model.is_empty() {
             self.view = View::Connection; // aún no se ha cargado la lista de modelos
-            return;
+            return false;
         }
         self.save_creds();
         self.end_session();
         self.forget_evaluation(); // las pruebas de modelos gastarían la cuota que necesita la reunión
         self.stop_audio_test();
+        true
+    }
+
+    pub fn start_session(&mut self) {
+        if !self.ready_to_start() {
+            return;
+        }
         let em = self.session_emitter();
         self.meeting = Meeting {
             status: Status::Connecting,
@@ -50,6 +58,7 @@ impl App {
             microphone: None,
             started: Instant::now(),
             audio_checked: false,
+            call: None,
         });
         self.start_microphone();
         self.view = View::Assistant;
@@ -70,7 +79,7 @@ impl App {
         }
     }
 
-    fn session_params(&self) -> SessionParams {
+    pub(super) fn session_params(&self) -> SessionParams {
         let key = self.creds.api_key.trim();
         let model = &self.config.gemini_live_model;
         SessionParams {
@@ -86,6 +95,7 @@ impl App {
             language: self.prefs.selected_language.clone(),
             google_search: self.prefs.google_search_enabled,
             silence_ms: self.prefs.reply_delay_ms,
+            voice: None,
         }
     }
 
@@ -153,6 +163,7 @@ impl App {
     pub(super) fn close_session(&mut self) -> Option<Ended> {
         self.session_no.fetch_add(1, Ordering::SeqCst);
         self.click_through = false;
+        self.keep_unfinished();
         let unsaved = self.meeting.unsaved_answers();
         let log = self.meeting.heard_log.clone();
         self.record(|s| close_heard(&log, &unsaved, s));
@@ -239,17 +250,18 @@ impl App {
         )
     }
 
+    /// Lo que escribió la persona sobre la reunión, y sus adjuntos.
+    pub(super) fn background(&self) -> String {
+        let attached = attachments::prompt_section(&self.attachments);
+        format!("{}{attached}", self.prefs.custom_prompt)
+    }
+
     /// Instrucciones completas para el modelo: perfil, contexto del usuario, adjuntos, ahorro y estilo.
     pub(super) fn system_prompt(&self, search: bool) -> String {
-        let context = format!(
-            "{}{}",
-            self.prefs.custom_prompt,
-            attachments::prompt_section(&self.attachments)
-        );
         let mut prompt = profiles::system_prompt(
             &self.profiles,
             &self.prefs.selected_profile,
-            &context,
+            &self.background(),
             search,
         );
         if self.prefs.saving_mode {

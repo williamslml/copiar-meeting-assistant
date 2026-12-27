@@ -2,7 +2,7 @@
 //! Google y de GitHub.
 use crate::{
     appicon,
-    audio::{self, Capture},
+    audio::{self, Capture, Speaker, Speech},
     dev::dev_var,
     events::{Cmd, Emitter, Ev},
     gemini::Endpoint,
@@ -42,6 +42,8 @@ pub struct System {
     pub listen: fn(UnboundedSender<Cmd>, u32) -> Capture,
     /// Abre el micrófono, que acompaña a la captura del sistema.
     pub microphone: fn(UnboundedSender<Cmd>, &Capture, u32) -> Capture,
+    /// Hace sonar la voz de la IA en una práctica.
+    pub speak: fn(Speech) -> Speaker,
     pub grab: screen::Grab,
 }
 
@@ -65,6 +67,7 @@ impl System {
             browse: |url| webbrowser::open(url).is_ok(),
             listen: audio::start,
             microphone: audio::start_microphone,
+            speak: audio::speak,
             grab: screen::grab,
         }
     }
@@ -82,6 +85,7 @@ impl System {
             browse: |_| false,
             listen: |_, _| Capture::silent(),
             microphone: |_, _, _| Capture::silent(),
+            speak: |_| Speaker::silent(),
             grab: || Ok(image::DynamicImage::new_rgb8(64, 36)),
         }
     }

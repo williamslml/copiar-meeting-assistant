@@ -61,7 +61,30 @@ pub fn setup_message(p: &SessionParams) -> Value {
     if p.google_search {
         setup["tools"] = json!([{ "googleSearch": {} }]);
     }
+    if let Some(voice) = &p.voice {
+        // Probado así: con la sensibilidad de fábrica se oye también un «sí» suelto.
+        setup["generationConfig"]["speechConfig"]["voiceConfig"] =
+            json!({ "prebuiltVoiceConfig": { "voiceName": voice.name } });
+        setup["realtimeInputConfig"] = json!({ "automaticActivityDetection": {
+            "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",
+            "prefixPaddingMs": 20,
+            "silenceDurationMs": p.silence_ms.clamp(500, 4000)
+        } });
+        setup["proactivity"].take(); // la otra persona contesta siempre
+    }
     json!({ "setup": setup })
+}
+
+/// La voz que trae un mensaje del servidor, en trozos de PCM.
+pub fn spoken(content: &Value) -> Vec<Vec<u8>> {
+    let parts = content
+        .pointer("/modelTurn/parts")
+        .and_then(Value::as_array);
+    let data = |part: &Value| {
+        let data = part.pointer("/inlineData/data")?.as_str()?;
+        base64::engine::general_purpose::STANDARD.decode(data).ok()
+    };
+    parts.into_iter().flatten().filter_map(data).collect()
 }
 
 /// Un trozo de lo que suena en el equipo, o el aviso de que se detuvo.

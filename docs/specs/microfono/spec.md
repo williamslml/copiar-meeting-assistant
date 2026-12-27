@@ -9,7 +9,7 @@ La app escucha también lo que dices tú, para que la IA siga tu parte de la con
 ## Qué hace
 
 - Se activa en *Configuración → Micrófono → Escuchar también mi micrófono*. Antes de activarlo se lee qué implica y se confirma con **Activar micrófono**.
-- Activado, el micrófono se abre al empezar una sesión y se suelta al terminarla, también si termina sola (sin cuota, sin red o con la clave rechazada). Fuera de una sesión nunca está abierto.
+- Activado, el micrófono se abre al empezar una sesión y se suelta al terminarla, también si termina sola (sin cuota, sin red o con la clave rechazada). Fuera de una sesión solo lo abre una [práctica](../modo-practica/spec.md), que lo avisa antes.
 - Lo que dices se pasa a texto y se le cuenta a la IA como contexto. **La IA no te contesta a ti:** responde cuando habla la otra persona o cuando se lo pides.
 - Durante la sesión, un botón dice siempre en qué está: `Micro abierto`, `Micro apagado`, `Micro en pausa`, `Sin micro`, `Micro bloqueado` o `Abriendo micro...`. Se apaga y se enciende con un clic, con `Tab` y `Espacio`, o con `Ctrl` + `Alt` + `M`. Apagarlo ahí no cambia el ajuste. En el modo de simulación no hay sesión ni botón.
 - *Pausar* la sesión pausa también el micrófono: sale el final de lo que decías antes de pausar y no se envía nada más. Al apagarlo, igual.
@@ -52,6 +52,33 @@ Si la otra voz sale por los altavoces, vuelve a entrar por el micrófono. La app
 
 1. Cada bloque de 100 ms se compara con lo que sonó hasta 0,4 s antes (correlación con todas las frecuencias al mismo peso, GCC-PHAT). Para eso el micrófono va medio segundo por detrás.
 2. Cuando el eco se confirma, solo pasa lo que suene al menos tres veces más fuerte que él.
+3. Un parecido casual no cambia lo que se sabe del eco. Un retraso distinto del conocido tiene que repetirse más de un segundo después para sustituirlo, y mientras tanto valen los dos; uno dudoso con el micrófono casi en silencio no baja el nivel. Antes bastaba una vez: si la persona contestaba algo corto, podía pasar por suyo el principio de la frase siguiente.
+4. Cada bloque se coloca por la hora a la que Windows lo captó, no por la de llegada. Con el equipo ocupado llega tarde y de golpe, y el micrófono y la salida dejaban de casar.
+5. Con el micrófono casi en silencio no se aprende nada del eco: un parecido casual al empezar una frase bajaba de 0,30 a 0,04 el nivel conocido, y la frase entera pasaba por voz. La excepción es bajar el volumen: si el eco debería oírse y el parecido claro se repite más de un segundo después, se aprende el nivel nuevo.
+6. Un retraso dudoso no da por eco a la persona: mientras no sustituya al conocido, vale el nivel de este, y se olvida en cuanto el eco vuelve a oírse donde estaba.
+
+El punto 3 se midió el 2026-12-26 repitiendo sin conexión 15 conversaciones grabadas, con tres respuestas y tres desfases cada una (86.508 bloques sin nadie hablando):
+
+| Eco | Escapaban antes | Escapan ahora |
+|---|---|---|
+| 30 % del volumen, 80 ms | 41 | 0 |
+| 5 %, 120 ms, con ruido de sala | 93 | 2 |
+| 60 %, 30 ms, con ruido de sala | 38 | 4 |
+
+De la voz de la persona se pierde lo mismo que antes. Los que quedan son de los primeros tres segundos, cuando aún no se conoce el eco.
+
+Los puntos 4 y 5 se midieron el 2026-12-27:
+
+| Qué | Medida |
+|---|---|
+| Hora de captura, con la salida y el micrófono del equipo atascados a propósito | No varía más de 1 ms, con búferes que llegan hasta 580 ms tarde |
+| 32 conversaciones grabadas (5.280 bloques con voz), sin conexión | De 6 bloques de eco que escapaban a 0. De la voz de la persona se pierden 3, igual que antes |
+| 12 de ellas, con ecos del 4 al 60 % y con alguien hablando encima o no (seis casos) | No escapa ningún bloque; con el filtro anterior escapaban de 4 a 563 por caso |
+| En esos casos, voz de la persona que se pierde al hablar encima | Con ecos del 4, 10 y 30 %: 19, 47 y 57 % de los bloques; antes, 15, 42 y 52 % |
+
+Límite conocido: el nivel del eco sube despacio, para no tomar por eco a quien habla encima. Si se baja mucho el volumen y se vuelve a subir mientras la otra voz sigue hablando, escapa alrededor de un segundo (simulado: de 9 a 14 bloques).
+
+Si la app se atasca del todo, Windows solo guarda unos 20 ms de audio y el resto se pierde: ahí aún puede escapar algo de eco.
 
 Medido el 2026-12-26 en un portátil con sus altavoces y su micrófono, con voces sintéticas y contando solo niveles:
 

@@ -33,11 +33,23 @@ pub fn time(ms: u64) -> String {
         .unwrap_or_default()
 }
 
-/// Con qué perfil fue la sesión.
+/// Con qué perfil fue la sesión, y si fue una práctica: "Ventas", "Práctica: Ventas".
 pub fn profile(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
-    match &s.profile {
+    let profile = match &s.profile {
         Some(key) => profiles::label(profiles, key, lang),
         None => lang.tr("Session").to_string(),
+    };
+    if s.practice.is_some() {
+        return format!("{}: {profile}", lang.tr("Practice"));
+    }
+    profile
+}
+
+/// Quién dice lo que se oyó: en una práctica, la persona simulada.
+pub fn other_side(s: &Session, lang: Lang) -> String {
+    match &s.practice {
+        Some(name) => format!("{name} · {}", lang.tr("AI")),
+        None => lang.tr("Meeting").to_string(),
     }
 }
 
@@ -75,7 +87,7 @@ pub fn markdown(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
         None => format!("# {about}\n\n"),
     };
     if let Some(summary) = &s.summary {
-        out.push_str(&summary_markdown(summary, lang));
+        out.push_str(&summary_markdown(summary, s.practice.is_some(), lang));
     }
     for t in &s.conversation_history {
         let at = time(t.timestamp);
@@ -84,7 +96,12 @@ pub fn markdown(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
             out.push_str(&format!("## {at} ({you})\n\n{}\n\n", t.user_said));
             continue;
         }
-        out.push_str(&format!("## {at}\n\n> {}\n\n", t.transcription.trim()));
+        let who = match &s.practice {
+            Some(_) => format!(" ({})", other_side(s, lang)),
+            None => String::new(),
+        };
+        let heard = t.transcription.trim();
+        out.push_str(&format!("## {at}{who}\n\n> {heard}\n\n"));
         // Lo que nadie contestó no tiene respuesta.
         if !t.ai_response.trim().is_empty() {
             out.push_str(&format!("{}\n\n", t.ai_response.trim()));
@@ -102,12 +119,12 @@ pub fn markdown(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
 }
 
 /// El resumen como texto Markdown, con un apartado para cada cosa.
-pub fn summary_markdown(s: &Summary, lang: Lang) -> String {
+pub fn summary_markdown(s: &Summary, practice: bool, lang: Lang) -> String {
     let mut out = format!("## {}\n\n{}\n\n", lang.tr("Summary"), s.text);
     if s.partial {
         out.push_str(&format!("{}\n\n", lang.tr(PARTIAL)));
     }
-    for (title, none, items) in lists(s) {
+    for (title, none, items) in lists(s, practice) {
         let items: Vec<String> = items.iter().map(|item| format!("- {item}")).collect();
         let shown = if items.is_empty() {
             lang.tr(none).to_string()
@@ -128,8 +145,22 @@ pub const PARTIAL: &str =
     "The session was so long that part of the middle was left out of the summary.";
 pub const FOLLOW_UP: &str = "Follow-up draft";
 
-/// Las listas del resumen: su título, qué se lee si no hay nada y lo que hay.
-pub fn lists(s: &Summary) -> [(&'static str, &'static str, &[String]); 2] {
+/// Las listas del resumen: su título, qué se lee si no hay nada y lo que hay. En una práctica son otras.
+pub fn lists(s: &Summary, practice: bool) -> [(&'static str, &'static str, &[String]); 2] {
+    if practice {
+        return [
+            (
+                "What went well",
+                "Nothing stood out this time.",
+                &s.decisions,
+            ),
+            (
+                "What to improve",
+                "Nothing to point out this time.",
+                &s.tasks,
+            ),
+        ];
+    }
     [
         ("Decisions", "No decisions were made.", &s.decisions),
         ("Tasks", "No tasks came up.", &s.tasks),
@@ -399,6 +430,38 @@ mod tests {
             "{text}"
         );
         assert_eq!(found(&[s, Session::default()], "INSTALACION"), [0]);
+    }
+
+    #[test]
+    fn a_practice_is_never_taken_for_a_real_session() {
+        let mut s = Session::new("sales", "");
+        s.practice = Some("Laura".into());
+        s.add_exchange("", "¿Cuánto cuesta?");
+        s.add_exchange("Diez.", "¿Al mes?");
+        s.summary = Some(summary());
+        for lang in [Lang::Es, Lang::En] {
+            let name = lang.tr("Practice");
+            assert!(about(&s, &[], lang).starts_with(name));
+            assert!(preview(&s, &[], lang).contains(name));
+            assert!(file_name(&s, &[], lang).contains(name));
+        }
+        assert!(file_name(&s, &[], Lang::Es).ends_with(" Práctica Ventas.md"));
+        let text = markdown(&s, &[], Lang::Es);
+        assert!(text.contains("\n\nPráctica: Ventas · "), "{text}");
+        assert!(
+            text.contains(" (Laura · IA)\n\n> ¿Cuánto cuesta?"),
+            "{text}"
+        );
+        assert!(text.contains(" (Tú)\n\nDiez."), "{text}");
+        assert!(text.contains("## Qué fue bien\n\n- Contratar el plan Básico"));
+        assert!(text.contains("## Qué mejorar") && !text.contains("## Decisiones"));
+        // Se busca por lo que es.
+        let sessions = [Session::new("sales", ""), s];
+        let mut search = Search::default();
+        let describe = |s: &Session| preview(s, &[], Lang::Es);
+        search.advance(&sessions, "practica", Duration::MAX, describe);
+        assert_eq!(search.rows(), [1]);
+        assert_eq!(other_side(&sessions[0], Lang::Es), "Reunión");
     }
 
     #[test]

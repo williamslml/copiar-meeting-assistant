@@ -1,5 +1,6 @@
 //! La sesión entera contra un servidor local que se comporta mal a propósito.
 mod own_words;
+mod rehearsal;
 mod switching;
 
 use super::{session::*, *};

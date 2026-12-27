@@ -77,6 +77,8 @@ impl App {
                 View::Profiles
             }
             "help" => View::Help,
+            #[cfg(debug_assertions)]
+            "persona" => View::PersonaPreview,
             "live" => {
                 self.meeting.answers.put(events::next_id(), "", "**Respuesta de ejemplo**\n\n- Primer punto importante\n- Segundo punto con `codigo`\n\nUn párrafo con más texto para ver el interlineado y el ajuste de línea de la interfaz.".into());
                 View::Assistant
@@ -112,7 +114,31 @@ pub fn sessions() -> Vec<history::Session> {
         session(1, 12, "interview", 3, 1),
         summarized,
         session(3, 4000, "meeting", 0, 0),
+        practice(),
     ]
+}
+
+fn practice() -> history::Session {
+    let mut s = history::Session {
+        practice: Some("Laura".into()),
+        conversation_history: Vec::new(),
+        ..session(4, 5000, "interview", 0, 0)
+    };
+    s.add_exchange("", "Hola, soy Laura. ¿Por qué le interesa este puesto?");
+    s.add_exchange(
+        "Me interesa el equipo de pagos.",
+        "Entiendo. ¿Qué ha hecho en pagos?",
+    );
+    s.add_exchange("Reduje los errores de cobro un 20 por ciento.", "");
+    s.summary = Some(history::Summary {
+        title: "Entrevista para el equipo de pagos".into(),
+        text: "Contestaste con calma y con un dato concreto. Te faltó explicar cómo lo lograste."
+            .into(),
+        decisions: vec!["Diste una cifra al hablar de los errores de cobro.".into()],
+        tasks: vec!["Cuenta qué hiciste tú: «Para bajar los errores, primero [acción]».".into()],
+        ..Default::default()
+    });
+    s
 }
 
 fn session(id: u64, minutes_ago: u64, profile: &str, turns: u64, screens: u64) -> history::Session {
@@ -134,6 +160,7 @@ fn session(id: u64, minutes_ago: u64, profile: &str, turns: u64, screens: u64) -
             .collect(),
         language: "es".into(),
         summary: None,
+        practice: None,
         screen_analysis_history: (0..screens)
             .map(|i| history::ScreenAnalysis {
                 timestamp: start + i * 45_000,
