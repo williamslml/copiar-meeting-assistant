@@ -1,5 +1,5 @@
 //! El marco de la app: la ventana, la barra lateral y la pantalla que toca.
-use crate::{app::*, persona, platform, theme::Palette};
+use crate::{app::*, attachments, persona, platform, theme::Palette};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use std::time::Duration;
 
@@ -28,8 +28,9 @@ impl eframe::App for App {
         platform::remember_window(frame);
         if std::mem::take(&mut self.files.pick) {
             // Con dueño, el diálogo sale delante de la app (que está siempre visible) y no detrás.
+            let kinds = [attachments::convert::KINDS, &["txt", "md", "csv"]].concat();
             let dialog = rfd::FileDialog::new()
-                .add_filter("PDF, MD, DOCX, TXT", &["pdf", "md", "docx", "txt"])
+                .add_filter("PDF, Word, Excel, PowerPoint, TXT, MD, CSV", &kinds)
                 .add_filter("*", &["*"])
                 .set_parent(&*frame);
             self.choose_files(|| dialog.pick_files());

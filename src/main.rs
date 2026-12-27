@@ -51,14 +51,14 @@ use eframe::egui;
 use std::sync::Arc;
 
 fn main() -> eframe::Result {
-    // Proceso hijo que solo lee un PDF (ver `attachments`): va antes de la instancia única.
+    // Proceso hijo que solo convierte un documento (ver `attachments`): va antes de la instancia única.
     let mut args = std::env::args_os().skip(1);
     if args
         .next()
-        .is_some_and(|a| a == attachments::pdf::CHILD_ARG)
+        .is_some_and(|a| a == attachments::convert::CHILD_ARG)
     {
         if let Some(path) = args.next() {
-            attachments::pdf::child(path.as_ref());
+            attachments::convert::child(path.as_ref());
         }
         return Ok(());
     }

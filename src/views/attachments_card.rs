@@ -101,7 +101,7 @@ impl App {
         write(-20.0, ICON_ATTACH, icon_font(22.0), ink);
         let title = self.lang.tr("Drop files here or click to add");
         write(6.0, title, semibold(13.5), pal.text);
-        let kinds = "PDF · MD · DOCX · TXT";
+        let kinds = "PDF · Word · Excel · PowerPoint · TXT · MD · CSV";
         write(26.0, kinds, FontId::proportional(12.0), pal.muted);
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
             .clicked()

@@ -60,4 +60,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload $env:TAG target/release/copiar-rs.exe
+          # Las licencias de lo que incluyen unpdf y undoc piden entregar sus avisos con el ejecutable.
+          Get-Content "$HOME/.cargo/registry/src/*/un*/THIRD-PARTY-NOTICES" | Set-Content avisos-de-terceros.txt
+          gh release upload $env:TAG target/release/copiar-rs.exe avisos-de-terceros.txt

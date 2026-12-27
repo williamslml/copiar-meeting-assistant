@@ -372,12 +372,9 @@ impl Lang {
             "Loading..." => "Cargando...",
             "The file is too large (30 MB maximum)." => "El archivo es demasiado grande (máximo 30 MB).",
             "No text was found in the file." => "No se encontró texto en el archivo.",
-            "Unsupported file: save it as UTF-8 text, PDF or DOCX." => "Formato no soportado: guárdalo como texto UTF-8, PDF o DOCX.",
-            "The PDF could not be read." => "No se pudo leer el PDF.",
-            "The PDF has a password: save a copy without it." => "El PDF tiene contraseña: guarda una copia sin ella.",
-            "The DOCX file is not valid. Open it and save it again as DOCX." => {
-                "El DOCX no es válido. Ábrelo y vuelve a guardarlo como DOCX."
-            }
+            "Unsupported file: use PDF, Word, Excel, PowerPoint or UTF-8 text." => "Formato no soportado: usa PDF, Word, Excel, PowerPoint o texto UTF-8.",
+            "The file is damaged or not valid. Open it and save it again." => "El archivo está dañado o no es válido. Ábrelo y vuelve a guardarlo.",
+            "The file has a password: save a copy without it." => "El archivo tiene contraseña: guarda una copia sin ella.",
             "AltGr sends Ctrl+Alt, so this shortcut would stop you from typing symbols like @. Use another one." => {
                 "AltGr envía Ctrl+Alt: con este atajo no podrías escribir signos como @. Usa otro."
             }

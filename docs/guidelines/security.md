@@ -9,6 +9,7 @@ Las reglas de seguridad de este proyecto.
 
 ## Entradas
 
+- PDF y documentos de Office: se convierten en un proceso aparte, con 30 segundos y 1 GiB de memoria como máximo. Se envían también las notas del orador y las filas o columnas ocultas de una hoja; los comentarios y lo borrado con control de cambios, no.
 - Adjuntos: 30 MB por archivo como máximo, y se envían los primeros 60 000 caracteres (`src/attachments/`).
 - Perfiles: se validan con `profiles::validate`.
 - Resumen que devuelve la IA: se corta al leerlo a 80 caracteres de título, 6000 de texto, 6000 de borrador y 50 decisiones y 50 tareas de 500 caracteres cada una (`src/summary.rs`).
