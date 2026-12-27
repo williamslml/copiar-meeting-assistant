@@ -10,6 +10,7 @@ Una decisión por archivo, `NNNN-titulo-en-kebab-case.md`, numerado desde `0001`
 |---|---|---|
 | [0001](0001-modulos-por-capas.md) | Módulos por capas, con dependencias en un solo sentido | Accepted |
 | [0002](0002-microfono-en-su-propia-conexion.md) | El micrófono, en su propia conexión que solo transcribe | Accepted |
+| [0003](0003-practica-en-la-conexion-en-vivo.md) | La práctica usa la misma conexión en vivo, con voz de ida y vuelta | Accepted |
 
 ## Reemplazadas
 

@@ -31,7 +31,7 @@ pub fn key_of(p: &CustomProfile) -> String {
     format!("custom-{}", p.id)
 }
 
-fn find<'a>(list: &'a [CustomProfile], key: &str) -> Option<&'a CustomProfile> {
+pub fn find<'a>(list: &'a [CustomProfile], key: &str) -> Option<&'a CustomProfile> {
     let id = key.strip_prefix("custom-")?;
     list.iter().find(|p| p.id == id)
 }

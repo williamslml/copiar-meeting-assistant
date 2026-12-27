@@ -51,7 +51,7 @@ impl App {
                         );
                     }
                     for (k, turn) in session.conversation_history.iter().enumerate() {
-                        show(ui, k, &|ui| self.turn_card(ui, k, turn));
+                        show(ui, k, &|ui| self.turn_card(ui, session, k, turn));
                     }
                 }
                 HistoryTab::Screen => {
@@ -94,11 +94,13 @@ impl App {
         let talk = (lang.tr("Conversation"), s.conversation_history.len());
         let screen = (lang.tr("Screen"), s.screen_analysis_history.len());
         let [talk, screen] = [talk, screen].map(|(name, count)| format!("{name} ({count})"));
-        let tabs = [
+        let mut tabs = vec![
             (HistoryTab::Summary, lang.tr("Summary")),
             (HistoryTab::Talk, talk.as_str()),
-            (HistoryTab::Screen, screen.as_str()),
         ];
+        if s.practice.is_none() {
+            tabs.push((HistoryTab::Screen, screen.as_str())); // en una práctica no se mira la pantalla
+        }
         segmented(ui, &pal, tab, &tabs);
         back
     }
@@ -107,7 +109,7 @@ impl App {
     fn summary_ui(&self, ui: &mut egui::Ui, s: &Session) -> Option<ItemAction> {
         let (pal, lang) = (self.pal, self.lang);
         if let Some(summary) = &s.summary {
-            return self.summary_cards(ui, summary);
+            return self.summary_cards(ui, summary, s.practice.is_some());
         }
         let (title, hints, button_text) = match self.summaries.get(&s.session_id) {
             Some(Summarizing::Asking(_)) => {
@@ -127,8 +129,14 @@ impl App {
                 lang.tr("Try again"),
             ),
             None if !summary::has_content(s) => {
-                let nothing = "Nothing was heard in this session: there is nothing to summarize.";
-                say(ui, lang.tr(nothing), 14.0, pal.muted);
+                let nothing = if s.practice.is_some() {
+                    lang.tr(
+                        "You did not say anything in this practice: there is nothing to review.",
+                    )
+                } else {
+                    lang.tr("Nothing was heard in this session: there is nothing to summarize.")
+                };
+                say(ui, nothing, 14.0, pal.muted);
                 return None;
             }
             None => {
@@ -156,7 +164,7 @@ impl App {
         })
     }
 
-    fn summary_cards(&self, ui: &mut egui::Ui, s: &Summary) -> Option<ItemAction> {
+    fn summary_cards(&self, ui: &mut egui::Ui, s: &Summary, practice: bool) -> Option<ItemAction> {
         let (pal, lang) = (self.pal, self.lang);
         let action = card(ui, &pal, |ui| {
             let action = ui.horizontal(|ui| {
@@ -169,7 +177,7 @@ impl App {
             }
             action.inner
         });
-        for (title, none, items) in history_text::lists(s) {
+        for (title, none, items) in history_text::lists(s, practice) {
             ui.add_space(8.0);
             card(ui, &pal, |ui| {
                 part_title(ui, &pal, lang.tr(title));
@@ -195,12 +203,23 @@ impl App {
         action.or(copy.then_some(ItemAction::CopyDraft))
     }
 
-    fn turn_card(&self, ui: &mut egui::Ui, k: usize, turn: &Turn) -> Option<ItemAction> {
+    fn turn_card(
+        &self,
+        ui: &mut egui::Ui,
+        session: &Session,
+        k: usize,
+        turn: &Turn,
+    ) -> Option<ItemAction> {
         let (pal, lang) = (self.pal, self.lang);
         card(ui, &pal, |ui| {
             let own = turn.is_own();
             let action = ui.horizontal(|ui| {
-                part_title(ui, &pal, lang.tr(if own { "You" } else { "Meeting" }));
+                let who = if own {
+                    lang.tr("You").to_string()
+                } else {
+                    history_text::other_side(session, lang)
+                };
+                part_title(ui, &pal, &who);
                 hint(ui, &pal, &history_text::time(turn.timestamp));
                 self.item_actions(ui, (HistoryTab::Talk, k))
             });
@@ -270,7 +289,10 @@ impl App {
                 ctx.copy_text(match tab {
                     HistoryTab::Summary => {
                         let summary = session.summary.as_ref();
-                        let text = summary.map(|s| history_text::summary_markdown(s, self.lang));
+                        let text = summary.map(|s| {
+                            let practice = session.practice.is_some();
+                            history_text::summary_markdown(s, practice, self.lang)
+                        });
                         text.unwrap_or_default().trim().to_string()
                     }
                     HistoryTab::Talk => {

@@ -90,6 +90,15 @@ fn home_screens() -> Vec<Screen> {
             },
             "Instrucciones personalizadas",
         ),
+        (
+            "practica-con-quien",
+            MIN_SIZE,
+            |a| {
+                connected(a);
+                a.home.practice = true;
+            },
+            "Elige con quién practicar",
+        ),
     ]
 }
 
@@ -181,6 +190,16 @@ fn history_screens() -> Vec<Screen> {
                 a.history.tab = HistoryTab::Summary;
             },
             "No se tomaron decisiones.",
+        ),
+        (
+            "detalle-practica",
+            Vec2::new(1000.0, 640.0),
+            |a| {
+                history(a);
+                a.history.selected = Some(3);
+                a.history.tab = HistoryTab::Summary;
+            },
+            "Qué mejorar",
         ),
         (
             "detalle-resumen-minima",

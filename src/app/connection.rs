@@ -139,7 +139,11 @@ impl App {
     /// Prueba los modelos en vivo de la lista que aún no tienen resultado.
     fn evaluate_models(&mut self) {
         let keys = self.all_keys();
-        if self.creds.api_key.trim().is_empty() || self.evals.progress.is_some() || self.is_live() {
+        if self.creds.api_key.trim().is_empty()
+            || self.evals.progress.is_some()
+            || self.live.is_some()
+            || self.is_live()
+        {
             return;
         }
         let targets = evals::pending(&self.evals.results, &self.models);

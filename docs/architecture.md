@@ -27,7 +27,9 @@ flowchart LR
   m_logo["logo"]
   m_md["md"]
   m_models["models"]
+  m_persona["persona"]
   m_platform["platform"]
+  m_practice["practice"]
   m_profiles["profiles"]
   m_prompts["prompts"]
   m_screen["screen"]
@@ -73,7 +75,9 @@ flowchart LR
   m_app --> m_keys
   m_app --> m_logo
   m_app --> m_models
+  m_app --> m_persona
   m_app --> m_platform
+  m_app --> m_practice
   m_app --> m_profiles
   m_app --> m_prompts
   m_app --> m_screen
@@ -99,6 +103,7 @@ flowchart LR
   m_bench --> m_evals
   m_bench --> m_gemini
   m_bench --> m_service_errors
+  m_e2e --> m_attachments
   m_e2e --> m_audio
   m_e2e --> m_events
   m_e2e --> m_gemini
@@ -106,6 +111,7 @@ flowchart LR
   m_e2e --> m_history
   m_e2e --> m_i18n
   m_e2e --> m_models
+  m_e2e --> m_practice
   m_e2e --> m_profiles
   m_e2e --> m_prompts
   m_e2e --> m_secure
@@ -124,6 +130,7 @@ flowchart LR
   m_events --> m_models
   m_events --> m_shortcuts
   m_events --> m_status
+  m_gemini --> m_audio
   m_gemini --> m_events
   m_gemini --> m_heard
   m_gemini --> m_models
@@ -141,9 +148,13 @@ flowchart LR
   m_history_text --> m_profiles
   m_md --> m_theme
   m_models --> m_store
+  m_persona --> m_i18n
   m_platform --> m_appicon
   m_platform --> m_brand
   m_platform --> m_dev
+  m_practice --> m_heard
+  m_practice --> m_persona
+  m_practice --> m_profiles
   m_prompts --> m_heard
   m_profiles --> m_dev
   m_profiles --> m_i18n
@@ -205,6 +216,7 @@ flowchart LR
   m_views --> m_appicon
   m_views --> m_attachments
   m_views --> m_audio
+  m_views --> m_dev
   m_views --> m_evals
   m_views --> m_history
   m_views --> m_history_text
@@ -212,7 +224,9 @@ flowchart LR
   m_views --> m_keys
   m_views --> m_logo
   m_views --> m_md
+  m_views --> m_persona
   m_views --> m_platform
+  m_views --> m_practice
   m_views --> m_profiles
   m_views --> m_prompts
   m_views --> m_settings
@@ -245,9 +259,9 @@ flowchart LR
 | `status` | En qué está la sesión y cómo se cuenta |
 | `events` | Órdenes a la sesión y eventos de los hilos de fondo |
 | `heard` | Memoria de lo oído en la reunión, de lo que quedó sin respuesta y de lo que dijo la persona |
-| `gemini` | Cliente de Gemini Live, de imágenes y de la transcripción del micrófono |
+| `gemini` | Cliente de Gemini Live, también con voz en una práctica, de imágenes y de la transcripción del micrófono |
 | `turns` | Qué se oyó, qué se pidió y cuándo termina |
-| `audio` | Captura del audio del sistema y, si se activa, del micrófono sin su eco |
+| `audio` | Captura del audio del sistema y del micrófono sin su eco, y la salida por la que habla la IA en una práctica |
 | `vision` | Cuándo se envía la pantalla |
 | `screen` | Captura de pantalla |
 | `service_errors` | Qué significan los errores de Google y qué se le dice a la persona |
@@ -267,8 +281,10 @@ flowchart LR
 | `secure` | Escritura segura y cifrado |
 | `attachments` | Archivos adjuntos |
 | `profiles` | Perfiles propios |
-| `prompts` | Instrucciones para la IA |
+| `prompts` | Instrucciones para la IA en una reunión, y para resumirla o repasar una práctica |
 | `platform` | Funciones de Windows |
+| `practice` | Con quién se practica, su voz y su papel según el perfil |
+| `persona` | La persona animada del modo práctica: imágenes, movimiento y boca que sigue a la voz |
 | `brand` | Nombre de la aplicación |
 | `clock` | La hora de los archivos y la del reloj del equipo |
 | `dev` | Ayudas de desarrollo |

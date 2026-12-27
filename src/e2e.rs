@@ -1,16 +1,24 @@
 //! Banco de casos contra Gemini real, con el mismo código de sesión que usa la app.
 //! No se ejecuta solo: `COPIAR_E2E=<carpeta> cargo test live_cases -- --ignored --nocapture`.
 //! La carpeta lleva `casos.json` (y los audios e imágenes que cite); escribe `resultados.json`.
+//! Con `COPIAR_E2E_RELAY=<puerto>` no hace casos: atiende a la app abierta con `COPIAR_GOOGLE` (ver `desk`).
 //! Usa la clave y el modelo guardados en la configuración de la app: solo los lee, y la clave nunca se muestra.
+mod desk;
 mod relay;
+mod room;
 
-use self::relay::{Cut, Relay};
+use self::{
+    desk::Desk,
+    relay::{Cut, Relay},
+    room::{Passed, Room},
+};
+use crate::attachments::{self, Attachment};
 use crate::events::{self, Cmd, Emitter, Ev};
-use crate::gemini::{self, Session, SessionParams, Transcriber, TranscriberParams};
-use crate::heard::{SharedHeard, USER_SAID};
+use crate::gemini::{self, Session, SessionParams, Transcriber, TranscriberParams, Voice};
+use crate::heard::{SharedHeard, START, USER_SAID};
 use crate::{
-    audio, history, i18n::Lang, models, profiles, prompts, secure, service_errors, settings,
-    status::Status, store, summary,
+    audio, history, i18n::Lang, models, practice, profiles, prompts, secure, service_errors,
+    settings, status::Status, store, summary,
 };
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -34,6 +42,15 @@ struct Case {
     manual: bool,
     /// Idioma de la reunión ("es-US" o "en-US").
     meeting: String,
+    /// Es una práctica: con quién ("woman" o "man"). `echo` es lo que vuelve por los altavoces.
+    practice: String,
+    echo: f32,
+    /// Segundos que tarda de más en llegar lo que manda Gemini.
+    lag: f32,
+    /// Instrucciones de un perfil propio, en lugar de `profile`.
+    own_profile: String,
+    /// Texto de un adjunto.
+    attachment: String,
     steps: Vec<Step>,
 }
 
@@ -44,6 +61,8 @@ struct Step {
     /// "corte" (se cae la red), "sin_cuota" (la clave se agota y se pasa a otra), "microfono" (lo que dice
     /// quien usa la app: un WAV), "dicho" (un archivo de texto con un turno oído por línea, o de la persona
     /// si empieza por "[User said]: ") o "cierre" (el resumen de lo hablado hasta aquí).
+    /// En una práctica: "practica" (quien practica dice un WAV; sin él, calla), "encima" (lo dice mientras
+    /// habla la IA) y "cuelga" (a mitad de lo que diga la IA).
     kind: String,
     value: String,
     image: String,
@@ -68,6 +87,12 @@ struct Turn {
     memory: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     summary: Option<history::Summary>,
+    /// En una práctica, qué pasó con el sonido del micrófono.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sound: Option<Passed>,
+    /// Lo que se dijeron la app y Gemini, con los segundos desde el principio del paso.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    wire: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -152,6 +177,15 @@ struct Run<'a> {
     heard: SharedHeard,
     /// Por dónde entra el audio del micrófono, si el caso lo usa.
     microphone: Option<UnboundedSender<Cmd>>,
+    call: Option<Call>,
+}
+
+/// Lo propio de una práctica.
+struct Call {
+    room: Room,
+    speech: audio::Speech,
+    /// Lo que quedaría en el historial.
+    record: std::cell::RefCell<history::Session>,
 }
 
 /// Con qué se conecta el banco: Google, o un servidor local en su propia prueba.
@@ -191,11 +225,43 @@ impl<'a> Run<'a> {
             &or(&case.tone, "default"),
             &or(&case.level, "standard"),
         ));
+        let practising = (!case.practice.is_empty()).then(|| {
+            let speech = audio::Speech::default();
+            let partner = practice::partner(&case.practice);
+            let own = [profiles::CustomProfile {
+                id: "1".into(),
+                name: "Propio".into(),
+                instructions: case.own_profile.clone(),
+            }];
+            let profile = if case.own_profile.is_empty() {
+                &profile
+            } else {
+                "custom-1"
+            };
+            let attached = (!case.attachment.is_empty()).then(|| Attachment {
+                name: "adjunto.pdf".into(),
+                text: case.attachment.clone(),
+                ..Default::default()
+            });
+            let attached = attachments::prompt_section(attached.as_slice());
+            let background = format!("{}{attached}", case.context);
+            let language = prompts::answer_language(&meeting, "auto");
+            system = practice::instructions(partner, &own, profile, language, &background);
+            let voice = Voice {
+                name: partner.voice,
+                speech,
+                wait: gemini::PERSON_WAIT,
+            };
+            (partner.name, language, voice)
+        });
         let speaks = case.steps.iter().any(|step| step.kind == "microfono");
         if speaks {
             system.push_str(&prompts::microphone_rules());
         }
-        let relay = rt.block_on(Relay::start(google.clone()));
+        let relay = rt.block_on(Relay::start(
+            google.clone(),
+            Duration::from_secs_f32(case.lag),
+        ));
         // La misma clave hace de repuesto: basta para pasar por el cambio.
         let switches = case.steps.iter().any(|step| step.kind == "sin_cuota");
         let spare = switches.then(|| gemini::Spare {
@@ -205,7 +271,9 @@ impl<'a> Run<'a> {
         });
         let params = SessionParams {
             base_url: relay.base.clone(),
-            other_side: prompts::other_side(&profile),
+            other_side: practising
+                .as_ref()
+                .map_or(prompts::other_side(&profile), |_| Some("User")),
             api_key: key.to_string(),
             model: model.to_string(),
             system_prompt: system.clone(),
@@ -216,6 +284,7 @@ impl<'a> Run<'a> {
             response_timeout: gemini::RESPONSE_TIMEOUT,
             min_rotate: gemini::MIN_ROTATE,
             spares: spare.into_iter().collect(),
+            voice: practising.as_ref().map(|(.., voice)| voice.clone()),
         };
         let heard = SharedHeard::default();
         let session = Session::start(rt.handle(), em.clone(), params, !case.manual, heard.clone());
@@ -227,6 +296,24 @@ impl<'a> Run<'a> {
                 session: session.sender(),
             };
             Transcriber::start(rt.handle(), em.clone(), params).1
+        });
+        let call = practising.map(|(name, language, voice)| {
+            let _ = session.sender().send(Cmd::Text {
+                id: events::next_id(),
+                label: START.into(),
+                text: START.into(),
+                frame: None,
+            });
+            let speech = voice.speech;
+            Call {
+                room: Room::open(speech.clone(), session.sender(), SILENCE_MS, case.echo),
+                speech,
+                record: std::cell::RefCell::new(history::Session {
+                    practice: Some(name.into()),
+                    language: language.into(),
+                    ..Default::default()
+                }),
+            }
         });
         Self {
             rt,
@@ -241,6 +328,7 @@ impl<'a> Run<'a> {
             session,
             heard,
             microphone,
+            call,
         }
     }
 
@@ -271,7 +359,10 @@ impl<'a> Run<'a> {
             step: format!("{} {}", step.kind, step.value),
             ..Default::default()
         };
-        while self.rx.try_recv().is_ok() {}
+        if self.call.is_none() {
+            while self.rx.try_recv().is_ok() {}
+        }
+        let started = Instant::now();
         match step.kind.as_str() {
             "frame" => {
                 self.send(Cmd::Frame(jpeg_b64(&self.dir.join(&step.value))));
@@ -303,6 +394,7 @@ impl<'a> Run<'a> {
                 }
                 None => turn.status.push("no hay modelo que transcriba".into()),
             },
+            "practica" | "encima" | "cuelga" => self.practise(&mut turn, step),
             "corte" => self.reconnect(&mut turn, Cut::Network),
             "sin_cuota" => self.reconnect(&mut turn, Cut::Quota),
             "dicho" => {
@@ -316,7 +408,69 @@ impl<'a> Run<'a> {
             "cierre" => self.summarize(&mut turn),
             other => turn.status.push(format!("paso desconocido: {other}")),
         }
+        // Lo que quedó del paso anterior sale con el tiempo en negativo.
+        let since = |when: Instant| match when.checked_duration_since(started) {
+            Some(after) => after.as_secs_f32(),
+            None => -(started - when).as_secs_f32(),
+        };
+        turn.sound = self.call.as_ref().map(|call| call.room.passed());
+        for leak in turn.sound.iter_mut().flat_map(|sound| &mut sound.leaks) {
+            leak.at = since(leak.when);
+        }
+        let news = self.relay.news().into_iter();
+        turn.wire = news
+            .map(|(when, what)| format!("{:.2} {what}", since(when)))
+            .collect();
         Some(turn)
+    }
+
+    /// Una intervención de quien practica, o su silencio, y lo que contesta la IA hasta que deja de oírse.
+    fn practise(&self, turn: &mut Turn, step: &Step) {
+        let call = self.call.as_ref().expect("el caso no es una práctica");
+        let started = Instant::now();
+        let limit = Duration::from_secs(60);
+        let nap = || std::thread::sleep(Duration::from_millis(20));
+        if step.kind != "practica" {
+            while !call.speech.is_speaking() && started.elapsed() < limit {
+                nap();
+            }
+            std::thread::sleep(Duration::from_millis(1_200));
+        }
+        if step.kind == "cuelga" {
+            turn.reply = call.speech.untold();
+            call.record.borrow_mut().add_exchange("", &turn.reply);
+            return self.session.close();
+        }
+        if !step.value.is_empty() {
+            call.room.say(&pcm(&self.dir.join(&step.value)));
+            while call.room.person_speaks() {
+                nap();
+            }
+        }
+        let silent = Instant::now();
+        let mut answered = false;
+        while silent.elapsed() < limit {
+            match self.rx.try_recv() {
+                Ok(Ev::Heard(text)) => turn.heard = text,
+                Ok(Ev::Exchange { said, reply }) => {
+                    call.record.borrow_mut().add_exchange(&said, &reply);
+                    turn.said = format!("{} {said}", turn.said).trim().into();
+                    turn.reply = format!("{} {reply}", turn.reply).trim().into();
+                    // El de lo que se cortó no es la respuesta.
+                    answered = step.value.is_empty() || !said.is_empty();
+                }
+                Ok(Ev::Status(s)) if s != Status::Listening => turn.status.push(s.text(Lang::En)),
+                Ok(_) => {}
+                Err(_) => nap(),
+            }
+            if turn.seconds == 0.0 && call.speech.is_speaking() && !answered {
+                turn.seconds = silent.elapsed().as_secs_f32();
+            }
+            if answered && !call.speech.is_speaking() {
+                return;
+            }
+        }
+        turn.status.push("sin respuesta".into());
     }
 
     fn send(&self, cmd: Cmd) {
@@ -385,8 +539,8 @@ impl<'a> Run<'a> {
             // El eco tarda 80 ms en volver.
             let echo = |i: usize| i.checked_sub(1_920).map_or(0.0, |i| at(&sounding, i));
             let input: Vec<f32> = span.map(|i| at(&said, i) + step.echo * echo(i)).collect();
-            ears.hear(&output, &input);
-            // Al ritmo del sonido, también si el equipo va cargado: un reloj más lento deja pasar eco.
+            ears.hear(100 * block as u64, &output, &input);
+            // Al ritmo del sonido, también si el equipo va cargado.
             let due = Duration::from_millis(100 * (block as u64 + 1));
             std::thread::sleep(due.saturating_sub(started.elapsed()));
         }
@@ -409,7 +563,11 @@ impl<'a> Run<'a> {
             language: prompts::answer_language(&self.meeting, &self.choice).into(),
             ..Default::default()
         };
-        let said = self.heard.lock().unwrap().transcript(usize::MAX);
+        let mut said = self.heard.lock().unwrap().transcript(usize::MAX);
+        if let Some(call) = &self.call {
+            session = call.record.borrow().clone(); // aquí ya consta quién dijo qué
+            said.clear();
+        }
         let own = format!("[{USER_SAID}]: ");
         for (n, line) in (1..).zip(said.lines()) {
             match line.strip_prefix(&own) {
@@ -493,6 +651,10 @@ fn run_case(
     } else {
         vec![run.failed_connection()]
     };
+    if let Some(call) = &run.call {
+        let wav = |what: &str| dir.join(format!("{what}-{}.wav", case.name));
+        call.room.close(&wav("voz"), &wav("micro"));
+    }
     run.session.close();
     CaseResult {
         name: case.name.clone(),
@@ -520,6 +682,12 @@ fn live_cases() {
         !key.trim().is_empty(),
         "no hay clave en la configuración indicada por APPDATA"
     );
+    if let Ok(port) = std::env::var("COPIAR_E2E_RELAY") {
+        let google = gemini::Endpoint::google();
+        let desk = Desk { dir, google, key };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        return rt.block_on(desk.attend(port.parse().expect("puerto")));
+    }
     let model = std::env::var("COPIAR_E2E_MODEL")
         .unwrap_or_else(|_| saved::<settings::Config>("config.json").gemini_live_model);
     let only = std::env::var("COPIAR_E2E_ONLY").unwrap_or_default();

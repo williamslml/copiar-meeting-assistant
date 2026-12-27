@@ -5,7 +5,7 @@ Para quien usa copIAr en una reunión, una presentación o una sesión de estudi
 ## Antes de empezar
 
 - Un equipo con Windows 10 u 11 de 64 bits.
-- Audífonos o altavoces: la aplicación escucha el audio del sistema. Si vas a activar el micrófono, mejor audífonos.
+- Audífonos o altavoces: la aplicación escucha el audio del sistema. Si vas a practicar o a activar el micrófono, mejor audífonos.
 - Una clave de [Google AI Studio](https://aistudio.google.com/apikey).
 - Permiso para usar un asistente, según las normas de tu reunión y la ley sobre escuchar conversaciones.
 
@@ -65,6 +65,33 @@ Al terminar, la ventana muestra **Micro abierto**. Púlsalo, o usa `Ctrl` + `Alt
 Lo que dices se envía a Google para pasarlo a texto y queda en el historial como **Tú**; el audio no se guarda. Al terminar, el resumen también lo tiene en cuenta. También se oye a quien esté cerca de ti.
 
 Con el plan gratuito, la transcripción tiene su propio límite, aparte del de la sesión. Mientras hablas hay dos conexiones abiertas con Google; si usas la misma clave en otros programas, cuentan juntas.
+
+### Practicar antes de la reunión
+
+La IA hace de la otra persona y habla con voz; tú contestas por el micrófono, como en una videollamada. Los dos retratos y sus nombres son ficticios.
+
+1. Abre **Comenzar** y elige **Perfil** e **Idioma de la reunión**.
+2. Pulsa **Siguiente**. Si quieres, escribe tus instrucciones y agrega tus archivos: las preguntas saldrán de ahí. Después, pulsa **Practicar**.
+3. Elige con quién: **Laura** o **Daniel**. La app lo recuerda.
+4. La primera vez, lee qué se abre y qué se envía, y pulsa **Aceptar y empezar**. Después, **Empezar práctica**.
+5. Contesta en voz alta. Puedes hablar encima: se calla y te escucha.
+6. Pulsa **Colgar** cuando quieras, también a mitad.
+
+| Perfil | La IA hace de |
+|---|---|
+| Entrevista | Quien te entrevista |
+| Ventas | Un cliente |
+| Reunión | Un colega |
+| Presentación | El público que pregunta |
+| Negociación | La otra parte |
+| Examen | Quien te examina |
+| Uno tuyo | La otra persona de la situación que describiste |
+
+Ponte audífonos: con altavoces, la app quita la voz de la IA de tu micrófono, pero puede perder lo que digas a la vez. Si te corta mientras piensas, sube **Espera antes de responder** en **Configuración**.
+
+Al colgar, la práctica queda en **Historial** como **Práctica**, con un repaso: qué fue bien y qué mejorar. El repaso gasta una petición de tu cuota y se desactiva igual que [el resumen](#ver-el-resumen-de-una-sesión). La práctica gasta la misma cuota que una sesión.
+
+Tu voz, tus instrucciones y tus archivos se envían a Google; con el plan gratuito puede usarlos para mejorar sus productos. No pongas ahí lo que no quieras compartir.
 
 ### Ver el resumen de una sesión
 
@@ -138,6 +165,7 @@ Al terminar, se borran las claves, los perfiles, los adjuntos y el historial. No
 | Windows bloquea el micrófono. | El permiso de Windows está apagado. | En la Configuración de Windows, en **Privacidad** (en Windows 11, **Privacidad y seguridad**) > **Micrófono**, activa el acceso y también el de las aplicaciones de escritorio. |
 | No hay ningún micrófono disponible. | No hay ninguno conectado o lo usa otro programa en exclusiva. | Conéctalo o cierra ese programa: la app lo usa en cuanto puede, sin reiniciar la sesión. |
 | Tu clave no tiene un modelo que transcriba el micrófono. | Google no ofrece ese modelo a tu clave. | La sesión funciona sin micrófono. Pulsa **Probar conexión** o usa otra clave. |
+| La IA de la práctica dice que no me escuchó. | Hablaste muy bajo o muy corto, o a la vez que ella con altavoces. | Repítelo más cerca del micrófono o usa audífonos. |
 | Lo que digo no aparece en el historial. | Hablas bajo, o a la vez que la otra persona con altavoces. | Acércate al micrófono o usa audífonos. |
 | Suena muy bajo para captarlo. Sube el volumen. | El volumen del equipo es bajo. | Súbelo y pulsa **Probar audio**. |
 | Tu clave no tiene ninguna opción que funcione con esta app. | La clave no da acceso a un modelo compatible. | Crea otra clave en Google AI Studio. |

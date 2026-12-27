@@ -1,13 +1,18 @@
 //! Captura del audio del sistema: el dispositivo de salida predeterminado, en modo loopback. El
-//! micrófono solo se abre con `start_microphone`, cuando la persona lo activó.
+//! micrófono solo se abre con `start_microphone`, cuando la persona lo activó o empezó una práctica, y en ella
+//! la voz de la IA sale por `speak`.
 mod device;
 mod echo;
 mod resampler;
+mod speaker;
+mod speech;
 
 pub use device::{start, start_microphone};
 #[cfg(test)]
 pub use resampler::hangover_chunks;
 pub use resampler::VOICE_RMS;
+pub use speaker::{speak, Speaker};
+pub use speech::Speech;
 
 use self::echo::Reference;
 use crate::clock::now_ms;
@@ -196,14 +201,31 @@ impl Ears {
         ears
     }
 
-    /// 100 ms de cada lado, a 24 kHz. Si no suena nada, como en Windows, no llega ningún dato.
-    pub fn hear(&mut self, sounding: &[f32], said: &[f32]) {
+    /// 100 ms de cada lado, a 24 kHz, que se empezaron a captar en `ms`. Si no suena nada, como en Windows, no llega ningún dato.
+    pub fn hear(&mut self, ms: u64, sounding: &[f32], said: &[f32]) {
+        let ms = (3_600_000 + ms) as f64; // el equipo lleva una hora encendido
         if sounding.iter().all(|s| *s == 0.0) {
             self.system.idle();
         } else {
+            self.system.captured_at(ms);
             self.system.process(sounding, |s| s);
         }
+        self.microphone.captured_at(ms);
         self.microphone.process(said, |s| s);
+    }
+
+    /// Los dos dispositivos se retrasan esos bloques.
+    pub fn nothing_arrives(&mut self, blocks: usize) {
+        for _ in 0..blocks {
+            self.system.idle();
+            self.microphone.idle();
+        }
+    }
+
+    /// De un bloque del micrófono que ya salió, contando desde el último: su parecido con lo que sonaba y el
+    /// retraso conocido del eco, en ms.
+    pub fn known_of(&self, back: usize) -> (f32, Option<i64>) {
+        self.microphone.known_of(back)
     }
 }
 

@@ -3,6 +3,7 @@ use super::connection::{serve, Outcome};
 use super::keyring::{Keys, Spare, QUOTA_PAUSE, REFUSED_PAUSE};
 use super::protocol::Exchange;
 use super::waiting::Waiting;
+use crate::audio::Speech;
 use crate::events::{Cmd, Emitter, Ev, SessionEnd};
 use crate::heard::SharedHeard;
 use crate::service_errors::{error_advice, is_quota_error, is_refused, is_search_error};
@@ -21,6 +22,16 @@ const RETRY_PAUSE: Duration = Duration::from_secs(2);
 const STABLE_AFTER: Duration = Duration::from_secs(60);
 /// Un aviso de cierre antes de esto no es la rotación normal de Google: cuenta como un corte.
 pub const MIN_ROTATE: Duration = Duration::from_secs(10);
+
+/// Una práctica: la IA hace de la otra persona. Oye el micrófono y contesta con esta voz.
+#[derive(Clone)]
+pub struct Voice {
+    /// El nombre de la voz de Gemini.
+    pub name: &'static str,
+    pub speech: Speech,
+    /// Cuánto puede callar la persona antes de que la IA lo note (`PERSON_WAIT`).
+    pub wait: Duration,
+}
 
 #[derive(Clone)]
 pub struct SessionParams {
@@ -43,6 +54,8 @@ pub struct SessionParams {
     pub min_rotate: Duration,
     /// Otras claves, por orden, para cuando la cuota de la actual se agote.
     pub spares: Vec<Spare>,
+    /// Con quién se practica; nada en una reunión.
+    pub voice: Option<Voice>,
 }
 
 #[derive(Clone)]
@@ -178,8 +191,9 @@ impl State {
     async fn run(mut self, mut rx: UnboundedReceiver<Cmd>) {
         loop {
             let started = tokio::time::Instant::now();
-            let mut turns = Turns::default();
+            let mut turns = Turns::new(self.params.voice.is_some());
             let outcome = serve(&mut self, &mut rx, &mut turns).await;
+            self.break_off(&mut turns);
             // Si se cortó a media respuesta, lo que ya se vio se guarda.
             let before = turns.pending_speech();
             let out = turns.interrupted();
@@ -188,8 +202,12 @@ impl State {
             if let Ok(mut h) = self.heard.lock() {
                 h.finish_turn();
             }
+            self.reclaim_asked_in_writing(&mut turns);
             // Antes de colocar lo que dijo la persona hay que saber si la pregunta pasa a otra clave.
             let next = self.after(outcome, &turns, started.elapsed());
+            if self.waiting.carried.is_none() {
+                self.keep_unanswered(turns.pending_speech());
+            }
             self.settle_own_words();
             self.catch_up(&mut rx); // la sesión puede terminar aquí
             match next {
@@ -220,6 +238,8 @@ impl State {
             }
             Outcome::Rotate if rotates(was_ready, lasted, self.params.min_rotate) => {
                 self.reconnecting = true;
+                // En una práctica le toca hablar a la persona: lo que diga ahora no se puede perder.
+                self.waiting.switching |= self.params.voice.is_some();
                 return Next::Connect;
             }
             Outcome::Rotate => "el servidor pidió cerrar la conexión nada más abrirla".into(),
@@ -243,6 +263,13 @@ impl State {
         if spent || refused || mute {
             let pause = if spent { QUOTA_PAUSE } else { REFUSED_PAUSE };
             if self.switch_key(pause, turns) {
+                // En una práctica se ve que la llamada se cortó: mientras tanto, la IA no oye. La que aún no
+                // conectó ninguna vez sigue llamando.
+                let connected = self.connections.load(Ordering::Relaxed) > 0;
+                if connected && self.params.voice.is_some() {
+                    let (attempt, max) = (1, MAX_RECONNECTS);
+                    self.em.status(Status::Reconnecting { attempt, max });
+                }
                 return Next::Connect;
             }
             let why = if spent || refused {
@@ -260,6 +287,7 @@ impl State {
         }
         self.attempts += 1;
         self.reconnecting = true;
+        self.call_back();
         let (n, max) = (self.attempts, MAX_RECONNECTS);
         self.em.status(Status::Reconnecting { attempt: n, max });
         Next::Retry
@@ -286,6 +314,7 @@ impl State {
         self.waiting.switching = true;
         self.reconnecting = true;
         self.attempts = 0;
+        self.call_back();
         true
     }
 }
@@ -307,6 +336,7 @@ impl SessionParams {
             response_timeout: super::RESPONSE_TIMEOUT,
             min_rotate: MIN_ROTATE,
             spares: Vec::new(),
+            voice: None,
         }
     }
 }

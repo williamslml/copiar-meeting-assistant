@@ -16,6 +16,11 @@ pub struct Palette {
     pub amber: Color32,
 }
 
+/// Colgar y el micrófono silenciado: el mismo rojo en los dos temas, con el icono en `ON_PICTURE`.
+pub const HANG_UP: Color32 = Color32::from_rgb(0xb9, 0x1c, 0x1c);
+/// Lo que se escribe sobre una imagen oscurecida.
+pub const ON_PICTURE: Color32 = Color32::WHITE;
+
 /// Redondeo de los controles.
 pub const CONTROL_RADIUS: f32 = 8.0;
 /// Redondeo de las tarjetas y las ventanas que se abren dentro.

@@ -1,12 +1,17 @@
 //! Una conexión con Gemini Live, desde que se abre hasta que se corta.
+mod rehearsal;
+
 use super::session::{State, OWN_KEPT};
 use super::waiting::Request;
 use super::{
-    audio_message, frame_message, live_url,
-    protocol::{context_message, forgets_open_turns, own_words, own_words_message, Exchange},
+    frame_message, live_url,
+    protocol::{
+        audio_at, audio_message, context_message, forgets_open_turns, own_words, own_words_message,
+        Exchange,
+    },
     setup_message, text_message, CARRIED_WAIT, CONNECT_TIMEOUT, FRAME_SETTLE, REACTION_WAIT,
 };
-use crate::events::{next_id, Cmd, Ev};
+use crate::events::{next_id, Cmd, Ev, MICROPHONE_RATE};
 use crate::heard::from_others;
 use crate::service_errors::{error_advice, is_quota_error, scrub};
 use crate::status::Status;
@@ -53,6 +58,13 @@ struct Connection<'a> {
     /// Seguían hablando al cambiar de clave: hasta cuándo se espera a que el servidor conteste por su
     /// cuenta lo que oye, antes de preguntárselo por escrito.
     carried_deadline: Option<Instant>,
+    /// En una práctica nadie habla: hasta cuándo, y cuántas veces se le ha dicho ya a la IA.
+    quiet_until: Option<Instant>,
+    nudges: u32,
+    /// El micrófono envió algo y todavía no consta que se entendiera.
+    unheard: bool,
+    /// Gemini avisó de que en ello oye una voz: lo va a contestar.
+    noticed: bool,
 }
 
 /// Abre una conexión y la atiende hasta que termina.
@@ -90,6 +102,10 @@ pub async fn serve(
         reacting: None,
         reply_deadline: None,
         carried_deadline: None,
+        quiet_until: None,
+        nudges: 0,
+        unheard: false,
+        noticed: false,
     };
     if !connection.send(setup).await {
         return Outcome::NeverConnected("no se pudo enviar la configuración".into());
@@ -171,12 +187,19 @@ impl Connection<'_> {
                     self.reacting = None; // lo que sonó no era una voz: nadie va a contestar
                     self.tell_own_words().await?;
                 }
+                () = tokio::time::sleep_until(self.quiet_until.unwrap_or(setup_deadline)), if self.quiet_until.is_some() => {
+                    self.nobody_speaks().await?;
+                }
                 cmd = rx.recv() => self.command(cmd.ok_or(Outcome::UserClosed)?).await?,
                 incoming = stream.next() => {
                     if let Some(message) = self.read(incoming)? {
                         self.message(&message).await?;
                     }
                 }
+            }
+            // Aviso de cierre: se cambia de conexión cuando no hay nada a medias.
+            if self.leaving && self.can_leave() {
+                return Err(Outcome::Rotate);
             }
             if self.turns.between_turns() {
                 self.state.settle_own_words();
@@ -222,13 +245,16 @@ impl Connection<'_> {
         }
         let message = match cmd {
             Cmd::Audio(bytes) => {
+                self.lead_in().await?;
                 self.still_carrying();
                 self.sounds(true);
-                audio_message(Some(&bytes))
+                self.quiet_until = None;
+                self.audio(Some(&bytes))
             }
             Cmd::AudioEnd => {
                 self.sounds(false);
-                audio_message(None)
+                self.wait_to_be_heard();
+                self.audio(None)
             }
             said @ Cmd::UserSaid(_) => {
                 self.state.keep(said);
@@ -257,6 +283,14 @@ impl Connection<'_> {
             }
         };
         self.send_or_drop(message).await
+    }
+
+    /// Lo que se oye: el equipo o, en una práctica, el micrófono.
+    fn audio(&self, pcm: Option<&[u8]>) -> Value {
+        if self.state.params.voice.is_some() {
+            return audio_at(pcm, MICROPHONE_RATE);
+        }
+        audio_message(pcm)
     }
 
     /// Se envía audio del sistema, o se dejó de enviar.
@@ -289,10 +323,11 @@ impl Connection<'_> {
     }
 
     /// Cuenta lo que dijo la persona cuando no interrumpe nada: un mensaje así corta la respuesta que se
-    /// esté escribiendo o por empezar. Si no, espera a que acabe el turno.
+    /// esté escribiendo o por empezar. Si no, espera a que acabe el turno. Con la conexión por cerrarse, se
+    /// le cuenta a la siguiente.
     async fn tell_own_words(&mut self) -> Result<(), Outcome> {
         let listening = self.hearing || self.reacting.is_some();
-        if listening || !self.turns.free() || self.state.waiting.untold.is_empty() {
+        if self.leaving || listening || !self.turns.free() || self.state.waiting.untold.is_empty() {
             return Ok(());
         }
         let model = &self.state.params.model;
@@ -369,14 +404,11 @@ impl Connection<'_> {
             return self.server_error(err);
         }
         self.leaving |= v.get("goAway").is_some();
+        self.notice_voice(v);
         if let Some(content) = v.get("serverContent") {
             if let Some(unanswered) = self.content(content) {
                 self.ask_spoken(unanswered).await?;
             }
-        }
-        // Aviso de cierre: se cambia de conexión cuando no hay nada a medias.
-        if self.leaving && self.turns.between_turns() {
-            return Err(Outcome::Rotate);
         }
         self.tell_own_words().await
     }
@@ -407,8 +439,12 @@ impl Connection<'_> {
         self.state.waiting.switching = false;
         let speaking = self.state.waiting.held.iter().any(Option::is_some);
         while let Some(audio) = self.state.waiting.held.pop_front() {
+            if audio.is_some() {
+                self.lead_in().await?;
+            }
             self.sounds(audio.is_some());
-            self.send_or_drop(audio_message(audio.as_deref())).await?;
+            let message = self.audio(audio.as_deref());
+            self.send_or_drop(message).await?;
         }
         // Se retira solo ahora: si un envío falla, la conexión siguiente todavía lo tiene.
         // Si se pidió otra cosa entretanto, lo dicho queda solo como contexto.
@@ -418,6 +454,7 @@ impl Connection<'_> {
             Some(said) => self.ask_spoken(said).await?,
             None => {}
         }
+        self.wait_for_person();
         self.tell_own_words().await
     }
 
@@ -426,8 +463,13 @@ impl Connection<'_> {
             .get("message")
             .and_then(Value::as_str)
             .unwrap_or("desconocido");
-        // Sin cuota y con otra clave a mano: se deja esta conexión.
-        if !self.ready || (is_quota_error(message) && !self.state.params.spares.is_empty()) {
+        // Sin cuota y con otra clave a mano: se deja esta conexión. En una práctica, siempre: vuelve a llamar o
+        // termina, y nunca se da por terminada con el micrófono abierto.
+        let rehearsing = self.state.params.voice.is_some();
+        if !self.ready
+            || rehearsing
+            || (is_quota_error(message) && !self.state.params.spares.is_empty())
+        {
             return Err(self.lost(message));
         }
         self.state.em.status(Status::Error(error_advice(message)));
@@ -439,6 +481,7 @@ impl Connection<'_> {
     fn content(&mut self, content: &Value) -> Option<String> {
         self.reply_deadline = None; // el servidor contesta
         self.reacting = None;
+        self.speak(content);
         let text = |path: &str| content.pointer(path).and_then(Value::as_str);
         let flag = |name: &str| content.get(name).and_then(Value::as_bool).unwrap_or(false);
         let mut out = Vec::new();
@@ -461,13 +504,16 @@ impl Connection<'_> {
         let before = self.turns.pending_speech();
         let mut unanswered = None;
         if flag("interrupted") {
+            self.spoken_over();
             out.extend(self.turns.interrupted());
         }
-        if flag("generationComplete") {
+        // En una práctica el turno sigue abierto hasta que deja de sonar: aún se le puede cortar.
+        if flag("generationComplete") && self.state.params.voice.is_none() {
             out.extend(self.turns.generation_complete());
         }
         if flag("turnComplete") {
             out.extend(self.turns.turn_complete());
+            self.wait_for_person();
             if self.carried_deadline.is_some() {
                 if self.turns.pending_speech().is_empty() {
                     self.carried_deadline = None;
@@ -480,6 +526,9 @@ impl Connection<'_> {
             if self.turns.idle() {
                 if let Some(ignored) = self.state.waiting.request.take() {
                     self.state.em.emit(Ev::AnalysisDone(ignored.id));
+                    if ignored.spoken {
+                        self.state.keep_unanswered(ignored.label);
+                    }
                 }
             }
             self.state.em.status(Status::Listening);
@@ -592,9 +641,12 @@ impl State {
 
     /// Entrega lo que salió de los turnos y recuerda las respuestas terminadas para poder reconectar.
     pub fn deliver(&mut self, out: Vec<Out>) {
+        let rehearsing = self.params.voice.is_some();
         for item in out {
             match item {
                 Out::Heard(t) => self.em.emit(Ev::Heard(t)),
+                // Se lee en los subtítulos, según suena.
+                Out::Show { .. } if rehearsing => {}
                 Out::Show { id, request, text } => self.em.emit(Ev::Response { id, request, text }),
                 Out::Done {
                     id,
@@ -607,6 +659,10 @@ impl State {
                         h.answered(&said);
                     }
                     let heard = !said.is_empty();
+                    if rehearsing {
+                        let (said, reply) = (said.clone(), answer.clone());
+                        self.em.emit(Ev::Exchange { said, reply });
+                    }
                     self.history.push(Exchange {
                         own: std::mem::take(&mut self.own),
                         request,
@@ -615,12 +671,14 @@ impl State {
                     });
                     let extra = self.history.len().saturating_sub(RESUME_TURNS.1);
                     self.history.drain(..extra); // no crece sin límite en reuniones largas
-                    self.em.emit(Ev::Turn {
-                        id,
-                        transcription: question,
-                        response: answer,
-                        heard,
-                    });
+                    if !rehearsing {
+                        self.em.emit(Ev::Turn {
+                            id,
+                            transcription: question,
+                            response: answer,
+                            heard,
+                        });
+                    }
                 }
             }
         }

@@ -22,13 +22,28 @@ impl App {
             Rect::from_min_max(Pos2::new(left, top), Pos2::new(left + width, bottom))
         };
         let header = band(full.min.y, full.min.y + HEADER_H);
-        let body = band(header.max.y + 6.0, full.max.y - FOOTER_H);
+        let practice = self.home.practice;
+        let top = if practice {
+            full.min.y
+        } else {
+            header.max.y + 6.0
+        };
+        let body = band(top, full.max.y - FOOTER_H);
         let footer = band(full.max.y - FOOTER_H + 10.0, full.max.y);
 
-        self.stepper(ui, header);
+        if !practice {
+            self.stepper(ui, header);
+        }
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
-            scroll_flush(ui, self.win_right, "home_scroll", |ui| {
-                if self.home.step == 0 {
+            let salt = if practice {
+                "lobby_scroll"
+            } else {
+                "home_scroll"
+            };
+            scroll_flush(ui, self.win_right, salt, |ui| {
+                if practice {
+                    self.lobby_ui(ui);
+                } else if self.home.step == 0 {
                     let card = ui.scope(|ui| self.session_card(ui)).response;
                     self.home.step_height = card.rect.height();
                 } else {
@@ -39,7 +54,13 @@ impl App {
         ui.scope_builder(egui::UiBuilder::new().max_rect(footer), |ui| {
             ui.horizontal(|ui| {
                 let layout = egui::Layout::right_to_left(egui::Align::Center);
-                ui.with_layout(layout, |ui| self.step_buttons(ui));
+                ui.with_layout(layout, |ui| {
+                    if practice {
+                        self.lobby_buttons(ui);
+                    } else {
+                        self.step_buttons(ui);
+                    }
+                });
             });
         });
     }
@@ -65,17 +86,25 @@ impl App {
             if button(ui, &pal, None, lang.tr("Next"), true, Some(150.0)).clicked() {
                 self.home.step += 1;
             }
-            if button(ui, &pal, Some(ICON_PLAY), lang.tr("Start now"), false, None).clicked() {
-                self.start_session();
-            }
         } else {
             let start = lang.tr("Start session");
             if button(ui, &pal, Some(ICON_PLAY), start, true, Some(200.0)).clicked() {
                 self.start_session();
             }
+            self.practice_button(ui);
             if button(ui, &pal, None, lang.tr("Back"), false, Some(110.0)).clicked() {
                 self.home.step -= 1;
             }
+        }
+    }
+
+    fn practice_button(&mut self, ui: &mut egui::Ui) {
+        let practice = self.lang.tr("Practice first");
+        let about = "The AI plays the other person, with voice, before the real meeting";
+        let resp = button(ui, &self.pal, Some(ICON_VIDEO), practice, false, None)
+            .on_hover_text(self.lang.tr(about));
+        if resp.clicked() {
+            self.home.practice = true;
         }
     }
 

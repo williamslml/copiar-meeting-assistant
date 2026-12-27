@@ -106,7 +106,9 @@ fn a_key_can_be_pasted_with_the_right_button_and_a_missing_one_is_pointed_out_un
 fn a_session_is_heard_answered_saved_and_ended() {
     let (gemini, google) = Gemini::new();
     let mut w = Window::ready(google);
-    w.click("Iniciar ahora");
+    assert!(!w.shows("Empezar"), "antes se pasa por el contexto");
+    w.click("Siguiente");
+    w.click("Empezar");
     let (mut ws, key, _) = gemini.connect();
     assert_eq!(key, "k-uno");
     w.wait("la conexión", |a| a.meeting.status == Status::Connected);

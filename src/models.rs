@@ -21,6 +21,20 @@ pub fn only_transcribes(name: &str) -> bool {
     name.contains("transcribe")
 }
 
+/// ¿Sirve para practicar? Los que traducen o transcriben no conversan.
+pub fn converses(name: &str) -> bool {
+    !only_transcribes(name) && !name.contains("translate")
+}
+
+/// El modelo de una práctica: el elegido o, si no conversa, el que se elegiría entre los demás.
+pub fn conversing(chosen: &str, models: &[String]) -> Option<String> {
+    if converses(chosen) {
+        return Some(chosen.to_string());
+    }
+    let able: Vec<String> = models.iter().filter(|m| converses(m)).cloned().collect();
+    provisional_model(&able)
+}
+
 /// El que transcribe el micrófono: de la familia propia ("gemini-transcribe-…", que cuenta sus versiones
 /// desde 1), el más nuevo y estable.
 pub fn transcription_model(models: &[String]) -> Option<String> {
@@ -154,6 +168,17 @@ mod tests {
         // La lista que guardó una versión anterior no los trae.
         let old: ModelList = serde_json::from_str(r#"{"live":["a"],"vision":[]}"#).unwrap();
         assert!(old.transcription.is_empty());
+    }
+
+    #[test]
+    fn a_model_that_translates_or_transcribes_is_not_used_to_practise() {
+        let list = v(&["gemini-4-live-translate", "gemini-4-live"]);
+        let used = |chosen: &str| conversing(chosen, &list);
+        assert_eq!(used("gemini-3.1-live").as_deref(), Some("gemini-3.1-live"));
+        for chosen in ["gemini-4-live-translate", "gemini-transcribe-live-1"] {
+            assert_eq!(used(chosen).as_deref(), Some("gemini-4-live"));
+        }
+        assert_eq!(conversing(&list[0], &list[..1]), None);
     }
 
     #[test]

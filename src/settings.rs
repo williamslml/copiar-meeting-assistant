@@ -90,6 +90,12 @@ pub struct Preferences {
     pub window_solidity: u8,
     pub app_icon: String,
     pub icon_target: String,
+    /// Con quién se practica ("woman" o "man") y si se leyó qué se envía.
+    pub practice_partner: String,
+    pub practice_notice_read: bool,
+    /// De quien practica, para las iniciales de su recuadro: no sale del equipo.
+    pub practice_name: String,
+    pub practice_captions: bool,
     /// Al terminar una sesión, pedir su resumen: gasta una petición de la cuota.
     pub session_summary: bool,
     /// Al abrir la app, preguntar a GitHub si hay una versión más nueva.
@@ -124,6 +130,10 @@ impl Default for Preferences {
             window_solidity: 100,
             app_icon: "brand".into(),
             icon_target: "both".into(),
+            practice_partner: "woman".into(),
+            practice_notice_read: false,
+            practice_name: String::new(),
+            practice_captions: true,
             session_summary: true,
             check_updates: true,
             dismissed_version: String::new(),
@@ -152,10 +162,11 @@ pub fn save_credentials(c: &Credentials) {
 }
 
 /// "Restaurar todos los ajustes": vuelven los de fábrica, pero el idioma y lo que la persona
-/// escribió (sus instrucciones) o ya descartó (un aviso de versión) no son ajustes y se conservan.
+/// escribió (sus instrucciones y su nombre) o ya descartó (un aviso de versión) no son ajustes y se conservan.
 pub fn restored_prefs(old: &Preferences) -> Preferences {
     Preferences {
         custom_prompt: old.custom_prompt.clone(),
+        practice_name: old.practice_name.clone(),
         ui_language: old.ui_language.clone(),
         dismissed_version: old.dismissed_version.clone(),
         ..Default::default()
@@ -243,12 +254,14 @@ mod tests {
     fn restoring_the_settings_keeps_what_the_person_wrote() {
         let old = Preferences {
             custom_prompt: "Mi currículum".into(),
+            practice_name: "Ana".into(),
             ui_language: "en".into(),
             theme: "light".into(),
             ..Default::default()
         };
         let new = restored_prefs(&old);
         assert_eq!(new.custom_prompt, "Mi currículum");
+        assert_eq!(new.practice_name, "Ana");
         assert_eq!(new.ui_language, "en");
         assert_eq!(new.theme, Preferences::default().theme);
     }
@@ -270,6 +283,8 @@ mod tests {
         assert!(p.content_protection);
         assert!(p.session_summary);
         assert!(!p.microphone, "apagado mientras no se active");
+        assert!(!p.practice_notice_read, "el aviso aún no se ha leído");
+        assert!(p.practice_partner == "woman" && p.practice_captions);
         assert!(p.check_updates && p.dismissed_version.is_empty());
     }
 

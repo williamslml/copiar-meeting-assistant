@@ -48,6 +48,8 @@ pub struct Resampler {
     pos: f32,
     prev: f32,
     chunk: Vec<i16>,
+    /// Hora a la que se captó lo último que entró, en ms.
+    clock: f64,
     tx: UnboundedSender<Cmd>,
     signals: Signals,
     /// Puerta de silencio: solo se envía audio cuando hay voz (más un colchón). Los silencios no se transmiten.
@@ -96,6 +98,7 @@ impl Resampler {
             pos: 0.0,
             prev: 0.0,
             chunk: Vec::new(),
+            clock: now_ms() as f64,
             tx,
             signals,
             gate_open: false,
@@ -106,10 +109,25 @@ impl Resampler {
         }
     }
 
+    /// Lo que sabe el filtro de eco de un bloque que ya salió (`EchoFilter::known_of`).
+    #[cfg(test)]
+    pub fn known_of(&self, back: usize) -> (f32, Option<i64>) {
+        match &self.ear {
+            Ear::Microphone(echo) => echo.known_of(back),
+            Ear::System(_) => Default::default(),
+        }
+    }
+
     /// Cómo llega el audio del dispositivo abierto.
     pub fn set_input(&mut self, channels: usize, rate: f32) {
         self.channels = channels;
         self.ratio = rate / self.rate as f32;
+    }
+
+    /// A qué hora, en ms, se empezó a captar lo que va a entrar. No es la de llegada: con el equipo ocupado
+    /// llega tarde y de golpe, y el eco no casaría con lo que sonó.
+    pub fn captured_at(&mut self, ms: f64) {
+        self.clock = ms;
     }
 
     /// Muestras de un bloque de 100 ms.
@@ -121,11 +139,11 @@ impl Resampler {
     fn emit_chunk(&mut self, samples: &[i16]) {
         match &mut self.ear {
             Ear::System(output) => {
-                output.heard(samples, now_ms());
+                output.heard(samples, self.clock as u64);
                 self.gate(samples);
             }
             Ear::Microphone(echo) => {
-                if let Some(samples) = echo.pass(samples, now_ms()) {
+                if let Some(samples) = echo.pass(samples, self.clock as u64) {
                     self.gate(&samples);
                 }
             }
@@ -216,7 +234,7 @@ impl Resampler {
         let mut block = std::mem::take(&mut self.chunk);
         if self.gate_open {
             // El final de la frase que no llenó un bloque sale relleno de silencio, no se tira.
-            block.resize(self.chunk_samples(), 0);
+            self.fill(&mut block);
             self.emit_chunk(&block);
         } else {
             // Lo que sonaba se detuvo: su ruido de fondo ya no vale para juzgar lo que venga.
@@ -224,11 +242,18 @@ impl Resampler {
         }
     }
 
+    /// Completa un bloque con silencio, que también ocupa su tiempo.
+    fn fill(&mut self, block: &mut Vec<i16>) {
+        let missing = self.chunk_samples() - block.len();
+        self.clock += 100.0 * missing as f64 / self.chunk_samples() as f64;
+        block.resize(self.chunk_samples(), 0);
+    }
+
     /// Entrega lo que el filtro de eco aún retenía: si no, saldría pegado a lo que se oiga después.
     pub fn flush(&mut self) {
         if !self.chunk.is_empty() {
             let mut block = std::mem::take(&mut self.chunk);
-            block.resize(self.chunk_samples(), 0);
+            self.fill(&mut block);
             self.emit_chunk(&block);
         }
         if let Ear::Microphone(echo) = &mut self.ear {
@@ -251,6 +276,7 @@ impl Resampler {
     }
 
     fn push_frame(&mut self, mono: f32) {
+        self.clock += 1_000.0 / f64::from(self.ratio * self.rate as f32);
         // interpolación lineal entre la muestra anterior y la actual
         while self.pos < 1.0 {
             let v = self.prev + (mono - self.prev) * self.pos;
@@ -401,6 +427,19 @@ mod tests {
         // la voz siguiente vuelve a abrir la puerta
         r.process(&vec![0.4f32; 2_400], |s| s);
         assert!(drain(&mut rx).0 >= 1);
+    }
+
+    /// El silencio que completa un bloque también dura: si no, el filtro de eco cree que ese bloque va encima
+    /// del anterior y lo recorta.
+    #[test]
+    fn the_silence_that_fills_a_block_takes_its_time() {
+        for finish in [Resampler::flush, Resampler::idle] {
+            let (mut r, _rx) = resampler(1, 24_000.0);
+            r.captured_at(0.0);
+            r.process(&vec![0.4f32; 2_400 + 240], |s| s); // un bloque y 10 ms
+            finish(&mut r);
+            assert!((r.clock - 200.0).abs() < 1.0, "{}", r.clock);
+        }
     }
 
     #[test]

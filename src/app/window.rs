@@ -155,7 +155,11 @@ impl App {
 
     /// Teclado: Intro avanza (o inicia) y Esc retrocede, siempre que no se esté escribiendo.
     fn keyboard_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.is_live() || ctx.egui_wants_keyboard_input() || self.capturing_keybind.is_some() {
+        if self.live.is_some()
+            || self.is_live()
+            || ctx.egui_wants_keyboard_input()
+            || self.capturing_keybind.is_some()
+        {
             return;
         }
         let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
@@ -165,7 +169,12 @@ impl App {
                 self.finish_onboarding();
             }
         } else if self.view == View::Home && self.test == TestState::Ok {
-            if enter {
+            if self.home.practice {
+                // Intro sobre un control lo pulsa, y aquí empezar abre el micrófono.
+                if esc {
+                    self.home.practice = false;
+                }
+            } else if enter {
                 if self.home.step < LAST_STEP {
                     self.home.step += 1;
                 } else {
