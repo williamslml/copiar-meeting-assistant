@@ -185,12 +185,12 @@ fn what_is_opened_and_sent_is_read_before_the_first_practice() {
     w.click("Siguiente");
     w.click("Practicar");
     for text in [
-        "Tu micrófono se abre durante la llamada",
-        "tus instrucciones y tus adjuntos",
+        "Se abre al empezar. Tu voz va a Google",
+        "Tu perfil, instrucciones y adjuntos",
         "Google puede usar lo que envías",
-        "marcado como práctica",
-        "Gasta una petición de tu cuota",
-        "Usa audífonos",
+        "Lo que dicen los dos se guarda cifrado",
+        "Gasta 1 petición",
+        "Audífonos",
     ] {
         assert!(w.shows(text), "falta «{text}»");
     }
@@ -209,6 +209,44 @@ fn what_is_opened_and_sent_is_read_before_the_first_practice() {
     w.click("Practicar");
     assert!(w.shows("Se abre tu micrófono") && !w.shows("Antes de empezar"));
     assert!(w.shows("Empezar práctica"));
+}
+
+#[test]
+fn the_notice_fits_in_one_line_per_point_in_the_smallest_window() {
+    let (mut w, _google) = window(|_| review());
+    w.size = vec2(800.0, 1_100.0);
+    w.click("Siguiente");
+    w.click("Practicar");
+    for (lang, last) in [
+        (Lang::Es, "Con altavoces puede"),
+        (Lang::En, "With speakers, part"),
+    ] {
+        w.app.lang = lang;
+        let texts = w.texts();
+        let row = |start: &str| texts.iter().find(|(t, _)| t.starts_with(start)).unwrap().1;
+        let title = row(lang.tr("Before you start"));
+        let end = row(last);
+        let card = row(lang.tr("Your name (optional)")).min.x + 506.0;
+        let points: Vec<_> = texts
+            .iter()
+            .filter(|(_, r)| r.min.y > title.max.y && r.max.y <= end.max.y)
+            .filter(|(t, r)| r.min.x > title.min.x && t.chars().count() > 1) // ni el menú ni los iconos
+            .collect();
+        assert_eq!(points.len(), 12, "{points:?}");
+        for (text, r) in points {
+            assert!(r.max.x <= card, "«{text}» no cabe: {r:?}");
+        }
+    }
+    // Una vez leído, basta una línea.
+    w.app.prefs.practice_notice_read = true;
+    for lang in [Lang::Es, Lang::En] {
+        w.app.lang = lang;
+        let start = ["Se abre tu micrófono", "Your microphone opens"];
+        let texts = w.texts();
+        let short = |t: &str| start.iter().any(|s| t.starts_with(s));
+        let line = texts.iter().find(|(t, _)| short(t)).unwrap().1;
+        assert!(line.height() < 16.0, "{line:?}");
+    }
 }
 
 #[test]
