@@ -125,28 +125,61 @@ impl App {
         resp.clicked()
     }
 
-    /// Qué se abre y qué se envía: entero hasta que se lee por primera vez, y después en una línea.
+    /// Qué se abre y qué se envía, un tema por fila: entero hasta que se lee por primera vez, y después en una línea.
     fn practice_notice(&self, ui: &mut egui::Ui) {
         let (pal, lang) = (self.pal, self.lang);
         if self.prefs.practice_notice_read {
-            hint(ui, &pal, lang.tr("Your microphone opens, and your voice, your instructions and your attachments are sent to Google. Better with headphones."));
+            hint(ui, &pal, lang.tr("Your microphone opens. Your voice and context go to Google. Better with headphones."));
             return;
         }
         card(ui, &pal, |ui| {
             card_title(ui, &pal, lang.tr("Before you start"));
-            let mut texts = vec![
-                "Your microphone opens during the call. What you say is sent to Google, which answers with the voice of the simulated person. The app does not keep the audio.",
-                "Your profile, your instructions and your attachments are sent too, so that the questions fit. With the free plan, Google can use what you send to improve its products.",
-                "What you both say is kept as encrypted text in History, marked as a practice.",
-                "Use headphones: with speakers, the app removes the voice of the AI, but it can miss what you say at the same time.",
+            let mut points = vec![
+                (
+                    ICON_MIC,
+                    "Microphone",
+                    "It opens when you start. Your voice goes to Google.",
+                ),
+                (
+                    ICON_DOC,
+                    "Context",
+                    "Your profile, instructions and files go to Google.",
+                ),
+                (
+                    ICON_WARN,
+                    "Free plan",
+                    "Google can use what you send to improve its products.",
+                ),
+                (
+                    ICON_HISTORY,
+                    "History",
+                    "What you both say is kept encrypted, without audio.",
+                ),
+                (
+                    ICON_HEADPHONES,
+                    "Headphones",
+                    "With speakers, part of your voice can be lost.",
+                ),
             ];
             if self.prefs.session_summary {
-                texts.insert(3, "When you hang up, the text is sent to Google once more to write your review. It uses one request of your quota.");
+                let review = "When you hang up, what was said goes to Google. Uses 1 request.";
+                points.insert(4, (ICON_AI, "Review", review));
             }
-            for text in texts {
-                ui.label(RichText::new(lang.tr(text)).size(13.0));
-                ui.add_space(4.0);
-            }
+            let grid = egui::Grid::new("practice_notice")
+                .min_row_height(18.0)
+                .min_col_width(0.0);
+            grid.spacing([12.0, 8.0]).show(ui, |ui| {
+                for (icon, name, text) in points {
+                    // Pintado y no como etiqueta: el lector de pantalla no lee un signo sin sentido.
+                    let (spot, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                    let center = egui::Align2::CENTER_CENTER;
+                    ui.painter()
+                        .text(spot.center(), center, icon, icon_font(14.0), pal.secondary);
+                    ui.label(RichText::new(lang.tr(name)).font(semibold(13.0)));
+                    say(ui, lang.tr(text), 13.0, pal.secondary);
+                    ui.end_row();
+                }
+            });
         });
     }
 

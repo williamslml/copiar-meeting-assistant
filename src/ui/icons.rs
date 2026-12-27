@@ -33,6 +33,7 @@ pub const ICON_SAVE: &str = "\u{E74E}";
 pub const ICON_VIDEO: &str = "\u{E714}";
 pub const ICON_HANG_UP: &str = "\u{E778}";
 pub const ICON_CAPTIONS: &str = "\u{E7F0}";
+pub const ICON_HEADPHONES: &str = "\u{E7F6}";
 pub const ICON_PAUSE: &str = "\u{E769}";
 
 pub fn icon_font(size: f32) -> FontId {
