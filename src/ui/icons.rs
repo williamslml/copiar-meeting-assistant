@@ -30,6 +30,9 @@ pub const ICON_DOC: &str = "\u{E8A5}";
 pub const ICON_CHECK: &str = "\u{E73E}";
 pub const ICON_COPY: &str = "\u{E8C8}";
 pub const ICON_SAVE: &str = "\u{E74E}";
+pub const ICON_VIDEO: &str = "\u{E714}";
+pub const ICON_HANG_UP: &str = "\u{E778}";
+pub const ICON_CAPTIONS: &str = "\u{E7F0}";
 pub const ICON_PAUSE: &str = "\u{E769}";
 
 pub fn icon_font(size: f32) -> FontId {

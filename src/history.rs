@@ -41,7 +41,11 @@ pub struct ScreenAnalysis {
 pub struct Summary {
     pub title: String,
     pub text: String,
+    /// En una práctica, qué fue bien.
+    #[serde(alias = "strengths")]
     pub decisions: Vec<String>,
+    /// En una práctica, qué mejorar.
+    #[serde(alias = "improvements")]
     pub tasks: Vec<String>,
     /// Borrador del mensaje para los demás.
     pub follow_up: String,
@@ -59,6 +63,9 @@ pub struct Session {
     pub custom_prompt: Option<String>,
     /// Idioma de las respuestas ("es" o "en"); vacío en las sesiones de versiones anteriores.
     pub language: String,
+    /// Fue una práctica: el nombre de la persona simulada. Lo que ella dice va como lo oído.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub practice: Option<String>,
     /// Lo oído, con su respuesta si la tuvo.
     pub conversation_history: Vec<Turn>,
     pub screen_analysis_history: Vec<ScreenAnalysis>,
@@ -104,6 +111,19 @@ impl Session {
             user_said: text.trim().into(),
             ..Default::default()
         });
+    }
+
+    /// En una práctica: lo que dijo la persona y lo que le contestó la IA. Cualquiera de los dos puede faltar.
+    pub fn add_exchange(&mut self, said: &str, reply: &str) {
+        if !said.trim().is_empty() {
+            let last = self.conversation_history.last();
+            let at = now_ms().max(last.map_or(0, |turn| turn.timestamp + 1));
+            self.last_updated = at;
+            self.add_user_words(at, said);
+        }
+        if !reply.trim().is_empty() {
+            self.add_turn(reply, "");
+        }
     }
 
     /// Un turno de un botón o de un mensaje escrito, sin nada oído.
@@ -403,6 +423,33 @@ mod tests {
         // Un turno normal se guarda como siempre: lo leen también las versiones anteriores.
         let json = serde_json::to_string(&s.conversation_history[0]).unwrap();
         assert!(!json.contains("user_said"), "{json}");
+    }
+
+    #[test]
+    fn a_practice_keeps_who_said_what_in_order_and_is_marked_as_one() {
+        let _data = crate::testing::app_data();
+        let mut s = Session::new("interview", "");
+        s.practice = Some("Laura".into());
+        s.add_exchange("", "Hola. ¿Por qué este puesto?");
+        s.add_exchange("Por el equipo.", "¿Qué equipo?");
+        s.add_exchange("El de", " ");
+        save_session(&s.with_unanswered(std::iter::empty()));
+        let back = load_session(&s.session_id).unwrap();
+        assert_eq!(back.practice.as_deref(), Some("Laura"));
+        assert_eq!(
+            said(&back),
+            [
+                ("", "Hola. ¿Por qué este puesto?"),
+                ("Por el equipo.", ""),
+                ("", "¿Qué equipo?"),
+                ("El de", "")
+            ]
+        );
+        // Una sesión real se guarda como siempre, y una antigua no es una práctica.
+        let real = serde_json::to_string(&Session::new("interview", "")).unwrap();
+        assert!(!real.contains("practice"), "{real}");
+        let old: Session = serde_json::from_str(r#"{"sessionId":"1"}"#).unwrap();
+        assert!(old.practice.is_none());
     }
 
     fn said(s: &Session) -> Vec<(&str, &str)> {

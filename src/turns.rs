@@ -8,7 +8,7 @@ use crate::events;
 
 #[derive(Debug, PartialEq)]
 pub enum Out {
-    /// Lo que se va oyendo.
+    /// Lo que se va oyendo. En una práctica, todo lo que aún no salió en un `Done`.
     Heard(String),
     /// Texto de una respuesta; el mismo `id` actualiza la misma tarjeta.
     Show {
@@ -60,6 +60,8 @@ pub struct Turns {
     unasked: bool,
     /// El modelo calló y falta el `turnComplete` de ese turno mudo.
     mute: bool,
+    /// Es una práctica: la IA habla con la persona, y todo lo que dice cuenta.
+    talking: bool,
 }
 
 /// ¿Se muestra la respuesta? Siempre si la pidió el usuario; si no, solo en modo automático y cuando
@@ -68,22 +70,45 @@ pub(crate) fn should_show(asked: bool, realtime: bool, heard: &str) -> bool {
     asked || (realtime && heard.chars().filter(|c| c.is_alphanumeric()).count() >= 4)
 }
 
-/// Lo pedido y lo oído en una línea.
-fn both(label: &str, said: &str) -> String {
-    let join = if label.is_empty() || said.is_empty() {
+/// Dos textos en una línea.
+fn both(first: &str, then: &str, join: &str) -> String {
+    let (first, then) = (first.trim(), then.trim());
+    let join = if first.is_empty() || then.is_empty() {
         ""
     } else {
-        " — "
+        join
     };
-    format!("{label}{join}{said}")
+    format!("{first}{join}{then}")
 }
 
 impl Turns {
+    /// Los de una práctica, o los de una reunión.
+    pub fn new(talking: bool) -> Self {
+        Self {
+            talking,
+            ..Default::default()
+        }
+    }
+
     /// Todo lo oído que aún no pertenece a un turno cerrado.
     pub fn pending_speech(&self) -> String {
+        if self.talking {
+            return both(&self.heard, &self.next_heard, " ");
+        }
         format!("{}{}", self.heard, self.next_heard)
             .trim()
             .to_string()
+    }
+
+    /// Lo que se va oyendo: `now` o, en una práctica, todo lo dicho que falta por anotar, también lo que se
+    /// preguntó por escrito. Con las mismas palabras y en el mismo orden que saldrá en los `Done`.
+    fn hearing(&self, now: &str) -> Out {
+        if !self.talking {
+            return Out::Heard(now.trim().to_string());
+        }
+        let asked = self.asked.as_ref().filter(|a| a.spoken);
+        let asked = asked.map_or("", |a| &a.label);
+        Out::Heard(both(asked, &self.pending_speech(), " "))
     }
 
     /// Lo oído mientras se escribe la respuesta: el final de `pending_speech` que es la pregunta siguiente.
@@ -93,10 +118,21 @@ impl Turns {
 
     /// Retira lo oído que aún no tiene respuesta: se va a preguntar por escrito.
     pub fn take_speech(&mut self) -> String {
+        self.reclaim_spoken();
         let said = self.pending_speech();
         self.heard.clear();
         self.next_heard.clear();
         said
+    }
+
+    /// Lo que se preguntó por escrito y sigue sin respuesta vuelve a contar como oído, delante de lo demás.
+    pub fn reclaim_spoken(&mut self) {
+        if !self.answer.is_empty() {
+            return;
+        }
+        if let Some(asked) = self.asked.take_if(|a| a.spoken) {
+            self.heard = format!("{} {}", asked.label.trim(), self.heard.trim_start());
+        }
     }
 
     /// ¿No hay nada a medias? (momento seguro para cambiar de conexión)
@@ -151,11 +187,11 @@ impl Turns {
         }
         if self.answer.is_empty() {
             self.heard.push_str(text);
-            vec![Out::Heard(self.heard.trim().to_string())]
-        } else if self.blind && !self.shown && self.asked.is_none() {
+            vec![self.hearing(&self.heard)]
+        } else if self.blind && (self.talking || !self.shown) && self.asked.is_none() {
             // Lo oído llegó después del comienzo de su propia respuesta.
             self.heard.push_str(text);
-            let mut out = vec![Out::Heard(self.heard.trim().to_string())];
+            let mut out = vec![self.hearing(&self.heard)];
             if should_show(false, self.realtime, &self.heard) {
                 self.shown = true;
                 out.push(self.show());
@@ -163,7 +199,7 @@ impl Turns {
             out
         } else {
             self.next_heard.push_str(text);
-            vec![Out::Heard(self.next_heard.trim().to_string())]
+            vec![self.hearing(&self.next_heard)]
         }
     }
 
@@ -172,13 +208,15 @@ impl Turns {
             return Vec::new(); // lo que se oiga o se pida mientras tanto espera su propia respuesta
         }
         if self.answer.is_empty() {
+            self.closing &= !self.talking; // empieza otra intervención: la anterior ya se cerró
             self.id = events::next_id();
             self.blind = self.heard.trim().is_empty();
         }
         self.realtime = realtime;
         self.answer.push_str(text);
         // Una tarjeta ya visible se completa aunque se apague Auto a mitad.
-        if !self.shown && !should_show(self.asked.is_some(), realtime, &self.heard) {
+        let wanted = self.asked.is_some() || self.talking;
+        if !self.shown && !should_show(wanted, realtime, &self.heard) {
             return Vec::new();
         }
         self.shown = true;
@@ -201,15 +239,17 @@ impl Turns {
             Some(asked) => (asked.label.trim(), asked.spoken),
             None => ("", false),
         };
-        let noise = self.asked.is_some() && !should_show(false, true, heard);
+        let noise = self.asked.is_some() && !self.talking && !should_show(false, true, heard);
         let heard = if noise { "" } else { heard };
-        let question = both(label, heard);
+        let join = if self.talking { " " } else { " — " };
+        let question = both(label, heard, join);
         let (request, said) = if spoken {
             (String::new(), question.clone())
         } else {
             (label.to_string(), heard.to_string())
         };
-        if self.shown && !question.is_empty() && !self.answer.trim().is_empty() {
+        let known = self.talking || !question.is_empty();
+        if self.shown && known && !self.answer.trim().is_empty() {
             out.push(Out::Done {
                 id: self.id,
                 question,
@@ -250,6 +290,21 @@ impl Turns {
         self.finish()
     }
 
+    /// La persona habló encima de la IA, que solo llegó a decir esto.
+    pub fn heard_until(&mut self, said: &str) {
+        if self.answer.is_empty() {
+            return;
+        }
+        self.answer = said.to_string();
+        if said.is_empty() {
+            // No se oyó nada: lo que dice ahora la persona sigue a lo que había dicho.
+            self.shown = false;
+            let next = std::mem::take(&mut self.next_heard);
+            self.heard = format!("{} {}", self.heard.trim_end(), next.trim_start());
+            self.reclaim_spoken(); // y lo que se le preguntó por escrito sigue sin respuesta
+        }
+    }
+
     pub fn turn_complete(&mut self) -> Vec<Out> {
         self.mute = false;
         if std::mem::take(&mut self.closing) || std::mem::take(&mut self.unasked) {
@@ -258,8 +313,11 @@ impl Turns {
         if !self.answer.is_empty() {
             return self.finish();
         }
-        // Turno en el que el modelo decidió callar: ni la frase ni la petición quedan pendientes.
-        self.heard.clear();
+        // Turno en el que el modelo decidió callar: ni la frase ni la petición quedan pendientes. En una
+        // práctica la frase sí: hay que contestarla.
+        if !self.talking {
+            self.heard.clear();
+        }
         if !std::mem::take(&mut self.asked_over_speech) {
             self.asked = None;
         }
@@ -295,6 +353,95 @@ mod tests {
         );
         assert!(t.turn_complete().is_empty());
         assert!(t.idle());
+    }
+
+    #[test]
+    fn in_a_rehearsal_everything_the_other_side_says_counts() {
+        let said_and_reply = |out: &[Out]| match out {
+            [Out::Done { said, answer, .. }] => (said.clone(), answer.clone()),
+            other => panic!("{other:?}"),
+        };
+        let pair = |said: &str, answer: &str| (said.to_string(), answer.to_string());
+        let mut t = Turns::new(true);
+        // Empieza ella, porque se le pide.
+        t.request(1, "[start]".into());
+        t.output("Hola.", true);
+        assert_eq!(said_and_reply(&t.turn_complete()), pair("", "Hola."));
+        // Un «sí» suelto también se contesta y se anota.
+        t.input("Sí.");
+        t.output("¿Por qué?", true);
+        assert_eq!(said_and_reply(&t.turn_complete()), pair("Sí.", "¿Por qué?"));
+        // Lo que dijo la persona llega después de que empiece la respuesta, o no llega.
+        t.output("Ya veo.", true);
+        t.input("Porque me gusta");
+        assert_eq!(
+            said_and_reply(&t.turn_complete()),
+            pair("Porque me gusta", "Ya veo.")
+        );
+        t.output("¿Sigue ahí?", true);
+        assert_eq!(said_and_reply(&t.turn_complete()), pair("", "¿Sigue ahí?"));
+        // El modelo no dice nada: la frase sigue esperando respuesta.
+        t.input("¿Me oye?");
+        assert!(t.turn_complete().is_empty());
+        assert_eq!(t.pending_speech(), "¿Me oye?");
+    }
+
+    #[test]
+    fn speaking_over_the_other_side_keeps_only_what_was_heard_of_it() {
+        let mut t = Turns::new(true);
+        t.input("Hola.");
+        t.output("Encantada. ¿Qué le interesa del puesto?", true);
+        t.input("Perdone, ");
+        t.heard_until("Encantada.");
+        let out = t.interrupted();
+        assert_eq!(done(&out), Some(("Hola.", "Encantada.")));
+        t.input("una duda.");
+        t.output("Dígame.", true); // sin el `turnComplete` de la cortada
+        assert_eq!(
+            done(&t.turn_complete()),
+            Some(("Perdone, una duda.", "Dígame."))
+        );
+        // Cortada antes de oírse nada: no dijo nada, y las dos frases van juntas.
+        t.input("Trabajo aquí");
+        t.output("Muy bien.", true);
+        t.input("desde mayo.");
+        t.heard_until("");
+        assert!(t.interrupted().is_empty());
+        t.turn_complete();
+        assert_eq!(t.pending_speech(), "Trabajo aquí desde mayo.");
+    }
+
+    #[test]
+    fn in_a_rehearsal_everything_not_yet_written_down_is_told() {
+        let last = |out: Vec<Out>| match out.into_iter().next() {
+            Some(Out::Heard(text)) => text,
+            other => panic!("{other:?}"),
+        };
+        let mut t = Turns::new(true);
+        t.request_spoken(1, "Sí.".into());
+        assert_eq!(last(t.input("Me gusta.")), "Sí. Me gusta.");
+        t.output("¿Por", true);
+        assert_eq!(last(t.input(" Perdone,")), "Sí. Me gusta. Perdone,");
+        // Se anota lo contestado, con las mismas palabras, y queda lo demás.
+        assert_eq!(done(&t.interrupted()), Some(("Sí. Me gusta.", "¿Por")));
+        assert_eq!(last(t.input(" una duda.")), "Perdone, una duda.");
+        // Y lo que se cortó antes de oírse vuelve sin cambiar una letra.
+        let mut t = Turns::new(true);
+        t.input("Trabajo aquí");
+        t.output("Muy bien.", true);
+        let told = last(t.input(" desde mayo."));
+        t.heard_until("");
+        assert_eq!(t.pending_speech(), told);
+        // Lo preguntado por escrito cuya respuesta no se oyó sobrevive a un turno mudo.
+        let mut t = Turns::new(true);
+        t.request_spoken(1, "Sí.".into());
+        t.output("¿Por", true);
+        t.input(" Me gusta.");
+        t.heard_until("");
+        assert!(t.interrupted().is_empty());
+        t.turn_complete();
+        t.turn_complete(); // el modelo calla
+        assert_eq!(t.pending_speech(), "Sí. Me gusta.");
     }
 
     /// La persona dijo algo por el micrófono, el modelo lo contesta y a mitad llega otra cosa.

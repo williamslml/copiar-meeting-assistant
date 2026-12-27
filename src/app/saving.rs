@@ -88,6 +88,7 @@ impl App {
             ..Default::default()
         };
         self.home.step = 0;
+        self.home.practice = false;
         self.text_input.clear();
         self.settings_msg.clear();
         self.newer = None;

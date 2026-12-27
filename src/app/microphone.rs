@@ -8,7 +8,8 @@ use crate::{
 /// El micrófono abierto: lo que oye y quien lo pasa a texto.
 pub struct Microphone {
     capture: Capture,
-    transcriber: Transcriber,
+    /// Nadie, en una práctica: la IA oye el micrófono directamente.
+    transcriber: Option<Transcriber>,
     /// El último problema del que se avisó, para no repetirlo.
     warned: Device,
 }
@@ -22,7 +23,9 @@ impl Microphone {
     /// Lo suelta sin esperar nada más: la sesión terminó.
     pub(super) fn close(self) {
         self.capture.stop();
-        self.transcriber.close();
+        if let Some(transcriber) = self.transcriber {
+            transcriber.close();
+        }
     }
 }
 
@@ -45,7 +48,19 @@ impl App {
         }
     }
 
-    fn open_microphone(&mut self) {
+    pub(super) fn open_microphone(&mut self) {
+        if let Some(live) = self.live.as_mut().filter(|live| live.call.is_some()) {
+            if live.session.is_over() {
+                return; // en la pantalla ya se lee que se detuvo
+            }
+            let (tx, wait) = (live.session.sender(), self.prefs.reply_delay_ms);
+            live.microphone = Some(Microphone {
+                capture: (self.system.microphone)(tx, &live.capture, wait),
+                transcriber: None,
+                warned: Device::Opening,
+            });
+            return;
+        }
         let Some(model) = self.transcription_model.clone() else {
             self.show_toast(self.lang.tr(
                 "Your key has no model that transcribes the microphone; the session goes on without it.",
@@ -73,14 +88,14 @@ impl App {
         let capture = (self.system.microphone)(tx, &live.capture, self.prefs.reply_delay_ms);
         live.microphone = Some(Microphone {
             capture,
-            transcriber,
+            transcriber: Some(transcriber),
             warned: Device::Opening,
         });
     }
 
     /// Apaga o enciende el micrófono durante la sesión. El ajuste no cambia.
     pub fn toggle_microphone(&mut self) {
-        if !self.prefs.microphone {
+        if !self.prefs.microphone && self.call().is_none() {
             self.show_toast(
                 self.lang
                     .tr("The microphone is not activated. Turn it on in Settings."),
@@ -103,6 +118,10 @@ impl App {
 
     fn microphone(&self) -> Option<&Microphone> {
         self.live.as_ref()?.microphone.as_ref()
+    }
+
+    pub(super) fn microphone_level(&self) -> Option<f32> {
+        Some(self.microphone()?.capture.level())
     }
 
     pub fn microphone_state(&self) -> MicrophoneState {

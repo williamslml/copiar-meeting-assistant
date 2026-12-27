@@ -64,7 +64,9 @@ fn the_eye_is_inside_the_key_field_and_the_field_is_as_wide_as_the_button() {
 fn a_session_is_heard_answered_saved_and_ended() {
     let (gemini, google) = Gemini::new();
     let mut w = Window::ready(google);
-    w.click("Iniciar ahora");
+    assert!(!w.shows("Empezar"), "antes se pasa por el contexto");
+    w.click("Siguiente");
+    w.click("Empezar");
     let (mut ws, key, _) = gemini.connect();
     assert_eq!(key, "k-uno");
     w.wait("la conexión", |a| a.meeting.status == Status::Connected);

@@ -329,7 +329,6 @@ impl Lang {
             "Resume listening" => "Reanudar escucha",
             "Paused" => "En pausa",
             "Not connected" => "Desconectado",
-            "Start now" => "Iniciar ahora",
             "Copied" => "Copiado",
             "No system audio detected. Play something or check your output device." => "No se detecta audio del sistema. Reproduce algo o revisa el dispositivo de salida.",
             "Low" => "Baja",
@@ -385,6 +384,59 @@ impl Lang {
             "No permission to read the file." => "No hay permiso para leer el archivo.",
             "The file no longer exists." => "El archivo ya no existe.",
             "The file could not be read. Close the program using it and try again." => "No se pudo leer el archivo. Cierra el programa que lo usa y vuelve a intentarlo.",
+            // Modo práctica
+            "Practice first" => "Practicar",
+            "The AI plays the other person, with voice, before the real meeting" => "La IA hace de la otra persona, con voz, antes de la reunión real",
+            "Practice" => "Práctica",
+            "AI" => "IA",
+            "Practice with AI" => "Práctica con IA",
+            "Choose who to practice with" => "Elige con quién practicar",
+            "Your name (optional)" => "Tu nombre (opcional)",
+            "Only for the initials in your picture. It is not sent to anyone." => "Solo para las iniciales de tu recuadro. No se envía a nadie.",
+            "Woman · simulated by AI" => "Mujer · simulada por IA",
+            "Man · simulated by AI" => "Hombre · simulado por IA",
+            "Before you start" => "Antes de empezar",
+            "Your microphone opens, and your voice, your instructions and your attachments are sent to Google. Better with headphones." => "Se abre tu micrófono, y tu voz, tus instrucciones y tus adjuntos se envían a Google. Mejor con audífonos.",
+            "Your microphone opens during the call. What you say is sent to Google, which answers with the voice of the simulated person. The app does not keep the audio." => "Tu micrófono se abre durante la llamada. Lo que dices se envía a Google, que contesta con la voz de la persona simulada. La app no guarda el audio.",
+            "Your profile, your instructions and your attachments are sent too, so that the questions fit. With the free plan, Google can use what you send to improve its products." => "También se envían tu perfil, tus instrucciones y tus adjuntos, para que las preguntas vengan al caso. Con el plan gratuito, Google puede usar lo que envías para mejorar sus productos.",
+            "What you both say is kept as encrypted text in History, marked as a practice." => "Lo que dicen los dos queda en Historial como texto cifrado, marcado como práctica.",
+            "When you hang up, the text is sent to Google once more to write your review. It uses one request of your quota." => "Al colgar, el texto se envía otra vez a Google para escribir tu repaso. Gasta una petición de tu cuota.",
+            "Use headphones: with speakers, the app removes the voice of the AI, but it can miss what you say at the same time." => "Usa audífonos: con altavoces, la app quita la voz de la IA, pero puede perder lo que digas a la vez.",
+            "Start practice" => "Empezar práctica",
+            "Accept and start" => "Aceptar y empezar",
+            "Plays the person who interviews you." => "Hace de quien te entrevista.",
+            "Plays a customer you want to sell to." => "Hace de un cliente al que quieres vender.",
+            "Plays a colleague in a work meeting." => "Hace de colega en una reunión de trabajo.",
+            "Plays the audience that asks you questions." => "Hace del público que te pregunta.",
+            "Plays the other side of the negotiation." => "Hace de la otra parte de la negociación.",
+            "Plays the person who examines you." => "Hace de quien te examina.",
+            "Plays the other person of your own profile." => "Hace de la otra persona de tu perfil.",
+            "None of your models can hold a conversation. Test the connection again." => "Ninguno de tus modelos puede conversar. Vuelve a probar la conexión.",
+            "Practice saved in History" => "Práctica guardada en Historial",
+            "Calling {name}..." => "Llamando a {name}...",
+            "The call dropped. The practice goes on as soon as it is back." => "Se cortó la llamada. La práctica sigue en cuanto vuelva.",
+            "What was said is kept in History when you hang up." => "Lo que se dijo queda en Historial al colgar.",
+            "The practice stopped" => "La práctica se detuvo",
+            "Your picture, without camera." => "Tu recuadro, sin cámara.",
+            "Mute" => "Silenciar",
+            "Unmute" => "Activar micro",
+            "Muted" => "Silenciado",
+            "Captions" => "Subtítulos",
+            "Hide the captions" => "Ocultar los subtítulos",
+            "Show the captions" => "Mostrar los subtítulos",
+            "Hang up" => "Colgar",
+            "End the practice and save it in History" => "Terminar la práctica y guardarla en Historial",
+            "What went well" => "Qué fue bien",
+            "Nothing stood out this time." => "Esta vez no destacó nada.",
+            "What to improve" => "Qué mejorar",
+            "Nothing to point out this time." => "Esta vez no hay nada que señalar.",
+            "You did not say anything in this practice: there is nothing to review." => "No dijiste nada en esta práctica: no hay nada que repasar.",
+            // Persona del modo práctica
+            "A woman simulated by AI: not a real person." => "Una mujer simulada por IA: no es una persona real.",
+            "A man simulated by AI: not a real person." => "Un hombre simulado por IA: no es una persona real.",
+            "Speaking" => "Hablando",
+            "Listening" => "Escuchando",
+            "Reduce motion" => "Reducir el movimiento",
             _ => s,
         }
     }
@@ -470,8 +522,10 @@ mod tests {
         names.extend(crate::theme::THEMES.iter().map(|(_, n)| *n));
         names.extend(crate::shortcuts::ALL.iter().map(|s| s.label));
         let summary = crate::history::Summary::default();
-        for (title, none, _) in crate::history_text::lists(&summary) {
-            names.extend([title, none]);
+        for practice in [false, true] {
+            for (title, none, _) in crate::history_text::lists(&summary, practice) {
+                names.extend([title, none]);
+            }
         }
         names.extend([
             crate::history_text::PARTIAL,

@@ -16,6 +16,8 @@ Al terminar una sesión, la app escribe su título, un resumen, las decisiones, 
 - Se desactiva en *Configuración → Respuestas → Resumen al terminar la sesión*. Viene activado.
 - Con **Crear resumen** se pide para cualquier sesión en la que se habló, también con la función desactivada y en las guardadas por versiones anteriores.
 
+En una [práctica](../modo-practica/spec.md), la misma petición pide un repaso: cómo fue, qué fue bien y qué mejorar, sin decisiones, tareas ni borrador. Se guarda en los mismos campos (`decisions` y `tasks`).
+
 ### Lo oído
 
 - Lo que dijo la persona por el [micrófono](../microfono/spec.md), si lo activó, cuenta como lo oído: se guarda, se envía marcado como suyo y basta para pedir el resumen.
