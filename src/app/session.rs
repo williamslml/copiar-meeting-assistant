@@ -47,9 +47,11 @@ impl App {
         self.live = Some(Live {
             session,
             capture,
+            microphone: None,
             started: Instant::now(),
             audio_checked: false,
         });
+        self.start_microphone();
         self.view = View::Assistant;
         self.register_hotkeys();
     }
@@ -165,6 +167,9 @@ impl App {
         let key = live.as_ref().map(|live| live.session.active_key());
         if let Some(live) = live {
             live.capture.stop();
+            if let Some(microphone) = live.microphone {
+                microphone.close();
+            }
             live.session.close();
         }
         self.view = View::Home;
@@ -251,6 +256,9 @@ impl App {
             prompt = prompts::without_examples(&prompt);
         }
         prompt.push_str(&self.style_rules());
+        if self.prefs.microphone {
+            prompt.push_str(&prompts::microphone_rules());
+        }
         prompt
     }
 
@@ -275,11 +283,12 @@ fn save_after(
     })
 }
 
-/// Da por terminado lo que se estaba oyendo y anota las respuestas a medias.
+/// Da por terminado lo que se estaba oyendo y anota las respuestas a medias y lo que dijo la persona.
 fn close_heard(log: &SharedHeard, unsaved: &[(String, String)], session: &mut history::Session) {
     let Ok(mut heard) = log.lock() else {
         return;
     };
+    let next = heard.take_next();
     for (question, answer) in unsaved {
         heard.close_answered(question);
         if heard.said(question) {
@@ -289,6 +298,13 @@ fn close_heard(log: &SharedHeard, unsaved: &[(String, String)], session: &mut hi
         }
     }
     heard.finish_turn();
+    heard.place_own_words(); // detrás de lo contestado, aunque ya se oyera la pregunta siguiente
+    heard.set_current(&next);
+    heard.finish_turn();
+    // También lo que la sesión colocó y la app aún no ha leído: esos avisos ya no se atienden.
+    for (at, text) in heard.own_words() {
+        session.add_user_words(at, &text);
+    }
 }
 
 /// Una petición que espera respuesta.
@@ -373,6 +389,33 @@ mod tests {
         let log = log.lock().unwrap();
         let left: Vec<_> = log.unanswered().map(|(_, text)| text).collect();
         assert_eq!(left, ["Y otra cosa"]);
+    }
+
+    #[test]
+    fn ending_with_the_next_question_under_way_keeps_what_the_person_said_before_it() {
+        let log = SharedHeard::default();
+        {
+            let mut heard = log.lock().unwrap();
+            heard.set_current("¿Cuánto cuesta? ¿Y al año?");
+            heard.set_next("¿Y al año?");
+            heard.user_said("Cuesta diez.");
+        }
+        let mut session = history::Session::default();
+        let half = ("¿Cuánto cuesta?".to_string(), "Es".to_string());
+        close_heard(&log, &[half], &mut session);
+        let whole = session.with_unanswered(log.lock().unwrap().unanswered());
+        let turns = whole.conversation_history.iter();
+        let turns: Vec<_> = turns
+            .map(|t| (t.transcription.as_str(), t.user_said.as_str()))
+            .collect();
+        assert_eq!(
+            turns,
+            [
+                ("¿Cuánto cuesta?", ""),
+                ("", "Cuesta diez."),
+                ("¿Y al año?", "")
+            ]
+        );
     }
 
     #[test]

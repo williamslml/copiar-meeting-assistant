@@ -1,7 +1,7 @@
 //! Botones de un clic: respuestas automáticas, cuándo se mira la pantalla y las acciones rápidas.
 use super::PAD;
 use crate::{
-    app::App,
+    app::{App, MicrophoneState},
     i18n::Lang,
     prompts::{self, QuickAction, QUICK_ACTIONS},
     theme::Palette,
@@ -21,13 +21,16 @@ const RADIUS: f32 = ROW_H / 2.0;
 enum Pill {
     Auto,
     View,
+    Microphone(MicrophoneState),
     Quick(&'static QuickAction),
 }
 
 impl Pill {
-    fn all() -> impl Iterator<Item = Self> {
+    /// El del micrófono solo está si se activó en los ajustes.
+    fn all(microphone: Option<MicrophoneState>) -> impl Iterator<Item = Self> {
         [Self::Auto, Self::View]
             .into_iter()
+            .chain(microphone.map(Self::Microphone))
             .chain(QUICK_ACTIONS.iter().map(Self::Quick))
     }
 
@@ -35,6 +38,7 @@ impl Pill {
         match self {
             Self::Auto => lang.tr("Auto"),
             Self::View => lang.tr("Screen"),
+            Self::Microphone(state) => lang.tr(microphone_label(state)),
             Self::Quick(action) => lang.tr(action.label),
         }
     }
@@ -43,7 +47,7 @@ impl Pill {
     fn around_text(self) -> f32 {
         match self {
             Self::Auto => 36.0,
-            Self::View => 40.0,
+            Self::View | Self::Microphone(_) => 40.0,
             Self::Quick(_) => 18.0,
         }
     }
@@ -56,7 +60,9 @@ fn font() -> FontId {
 impl App {
     /// Las coloca encima de `bottom`. Devuelve dónde empiezan.
     pub(super) fn pills(&mut self, ui: &mut egui::Ui, full: Rect, bottom: f32) -> f32 {
-        let items: Vec<(Pill, f32)> = Pill::all()
+        let session = self.prefs.microphone && self.live.is_some(); // en la simulación no hay qué abrir
+        let microphone = session.then(|| self.microphone_state());
+        let items: Vec<(Pill, f32)> = Pill::all(microphone)
             .map(|pill| {
                 let text = text_width(ui, pill.label(self.lang), font());
                 (pill, text + pill.around_text())
@@ -82,6 +88,7 @@ impl App {
         match clicked {
             Some(Pill::Auto) => self.toggle_realtime(),
             Some(Pill::View) => self.cycle_screen_mode(),
+            Some(Pill::Microphone(_)) => self.toggle_microphone(),
             Some(Pill::Quick(action)) => {
                 // La instrucción va en el idioma en el que se va a responder.
                 let prefs = &self.prefs;
@@ -122,6 +129,12 @@ impl App {
                 write(32.0);
                 resp.on_hover_text(screen_tip(mode, self.lang))
             }
+            Pill::Microphone(state) => {
+                paint_microphone(painter, &pal, rect, state, &resp);
+                write(32.0);
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+                resp.on_hover_text(self.lang.tr(microphone_tip(state)))
+            }
             Pill::Quick(_) => {
                 let t = ui
                     .ctx()
@@ -150,6 +163,61 @@ fn edge(p: &Palette, resp: &Response) -> Color32 {
     } else {
         p.border
     }
+}
+
+/// Siempre dice con palabras si está abierto: el color solo lo refuerza.
+fn microphone_label(state: MicrophoneState) -> &'static str {
+    match state {
+        MicrophoneState::Off => "Mic off",
+        MicrophoneState::Opening => "Opening mic...",
+        MicrophoneState::Open => "Mic open",
+        MicrophoneState::Paused => "Mic paused",
+        MicrophoneState::Missing => "No mic",
+        MicrophoneState::Denied => "Mic blocked",
+    }
+}
+
+fn microphone_tip(state: MicrophoneState) -> &'static str {
+    match state {
+        MicrophoneState::Off => "The microphone is off. Click to turn it on.",
+        MicrophoneState::Opening => "Opening the microphone. Click to turn it off.",
+        MicrophoneState::Open => "Your microphone is open and what you say is sent to Google. Click to turn it off.",
+        MicrophoneState::Paused => "While paused, nothing you say is sent. Click to turn it off.",
+        MicrophoneState::Missing => "No microphone available. The session goes on; connect one and it will be used.",
+        MicrophoneState::Denied => "Windows is blocking the microphone. Allow it in Windows Settings > Privacy > Microphone, for desktop apps too.",
+    }
+}
+
+fn paint_microphone(
+    painter: &Painter,
+    p: &Palette,
+    rect: Rect,
+    state: MicrophoneState,
+    resp: &Response,
+) {
+    let (icon, tint) = match state {
+        MicrophoneState::Off => (ICON_MIC_OFF, p.muted),
+        MicrophoneState::Open => (ICON_MIC, p.red),
+        MicrophoneState::Opening | MicrophoneState::Paused => (ICON_MIC, p.muted),
+        MicrophoneState::Missing | MicrophoneState::Denied => (ICON_MIC_OFF, p.amber),
+    };
+    let fill = if state == MicrophoneState::Open {
+        let [r, g, b, _] = p.red.to_array();
+        Color32::from_rgba_unmultiplied(r, g, b, 36)
+    } else if resp.hovered() {
+        p.hover
+    } else {
+        p.elevated
+    };
+    painter.rect_filled(rect, RADIUS, fill);
+    let border = if state == MicrophoneState::Open {
+        p.red
+    } else {
+        edge(p, resp)
+    };
+    outline(painter, rect, border);
+    let at = Pos2::new(rect.min.x + 17.0, rect.center().y);
+    painter.text(at, Align2::CENTER_CENTER, icon, icon_font(13.0), tint);
 }
 
 /// Verde y con el punto encendido cuando responde sola.
@@ -229,6 +297,17 @@ mod tests {
             assert!(screen_tip(mode, Lang::Es).starts_with("Pantalla:"));
             assert!(screen_tip(mode, Lang::En).starts_with("Screen:"));
         }
+    }
+
+    #[test]
+    fn every_state_of_the_microphone_is_told_in_words() {
+        use MicrophoneState::*;
+        for state in [Off, Opening, Open, Paused, Missing, Denied] {
+            for text in [microphone_label(state), microphone_tip(state)] {
+                assert_ne!(Lang::Es.tr(text), text, "sin traducir");
+            }
+        }
+        assert_eq!(Lang::Es.tr(microphone_label(Open)), "Micro abierto");
     }
 
     #[test]

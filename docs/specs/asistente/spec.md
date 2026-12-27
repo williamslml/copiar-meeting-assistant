@@ -11,7 +11,7 @@ Cómo se comporta la aplicación hoy.
 - **Varias claves:** hasta 5, una por cuenta, con cambio automático al agotarse la cuota. Ver [varias claves](../claves-multiples/spec.md).
 - **Modelos:** tras probar la conexión, la app prueba cada modelo en vivo con la misma conexión de una sesión (instrucción, razonamiento, imagen y audio hablado) y recomienda el que oye, acierta más y responde antes. Solo se prueban los modelos nuevos; los resultados se guardan en `model-tests.json`. Cada prueba consume peticiones de tu cuota.
 - **Ahorrar cuota** (activado por defecto, en *Configuración → Respuestas*): la memoria de la conversación se recorta al llegar a unos 16.000 tokens, las instrucciones van sin ejemplos, al reconectar se reenvían 6 turnos y en modo *Auto* la pantalla solo se vuelve a enviar cuando se habla de ella. Cada conexión nueva (al reconectar o cambiar de clave) recibe la pantalla una vez, como al empezar, salvo en *Nunca* o en pausa.
-- **Memoria al reconectar:** a la conexión nueva (tras un corte o un cambio de clave) se le reenvían los últimos turnos diciendo quién habló: la otra persona con el nombre que le da el perfil (`Interviewer` en Entrevista, `Prospect` en Ventas, `Participant` en Reunión, `Audience` en Presentación, `Other side` en Negociación, `Question` en Examen), `Other person` en un perfil propio, y aparte lo que pediste con un botón o un mensaje (`User request`). El nombre se fija al empezar la sesión: borrar el perfil a mitad no lo cambia.
+- **Memoria al reconectar:** a la conexión nueva (tras un corte o un cambio de clave) se le reenvían los últimos turnos diciendo quién habló: la otra persona con el nombre que le da el perfil (`Interviewer` en Entrevista, `Prospect` en Ventas, `Participant` en Reunión, `Audience` en Presentación, `Other side` en Negociación, `Question` en Examen), `Other person` en un perfil propio, y aparte lo que pediste con un botón o un mensaje (`User request`) y lo que dijiste por el micrófono (`User said`). El nombre se fija al empezar la sesión: borrar el perfil a mitad no lo cambia.
 - **Tono Humano:** además de sonar natural, escribe operaciones y símbolos como se dicen en voz alta.
 - **Perfiles:** además de los incluidos puedes crear los tuyos (nombre e instrucciones) y elegirlos en *Comenzar*. Se guardan en `profiles.json`.
 
@@ -32,6 +32,8 @@ El botón **Pantalla** (o *Configuración → Respuestas → Contexto de pantall
 - **Siempre:** fotogramas más frecuentes mientras haya cambios y, como en *Auto*, otro cuando se habla de la pantalla.
 - **Nunca:** solo audio. El botón *Capturar* sigue funcionando cuando lo pulsas.
 
+**Micrófono:** opcional y apagado de fábrica. Activado, la IA sabe también qué dijiste tú, sin contestarte. Ver [micrófono](../microfono/spec.md).
+
 Si la sesión en vivo se cae, las peticiones siguen respondiéndose por HTTP con la transcripción reciente (y la captura si hace falta).
 
 ## Atajos
@@ -43,6 +45,7 @@ Se editan en el menú *Atajos*. Los atajos globales solo están activos durante 
 | Mover la ventana | `Ctrl` + flechas |
 | Mostrar u ocultar | `Ctrl` + `\` |
 | Clic a través | `Ctrl` + `M` |
+| Encender o apagar el micrófono | `Ctrl` + `Alt` + `M` |
 | Analizar pantalla | `Ctrl` + `Enter` |
 | Respuesta anterior / siguiente | `Ctrl` + `[` / `]` |
 | Desplazar la respuesta | `Ctrl` + `Shift` + `↑` / `↓` |
@@ -56,7 +59,7 @@ Las sesiones guardadas se buscan por lo que se habló en ellas y se guardan en u
 
 ## Resumen
 
-Al terminar una sesión en la que se oyó algo, la app pide a Google, por detrás, un título, un resumen, las decisiones, las tareas y un borrador de seguimiento, y los guarda en el historial. Gasta una petición de la cuota y se puede desactivar. Ver [resumen al terminar](../resumen/spec.md).
+Al terminar una sesión en la que se habló, la app pide a Google, por detrás, un título, un resumen, las decisiones, las tareas y un borrador de seguimiento, y los guarda en el historial. Gasta una petición de la cuota y se puede desactivar. Ver [resumen al terminar](../resumen/spec.md).
 
 ## Datos
 
@@ -64,7 +67,7 @@ Todo se guarda en `%APPDATA%\copiar-config`: configuración, historial de sesion
 
 La clave, tu contexto, los perfiles, los adjuntos y el historial se guardan **cifrados con tu cuenta de Windows** (DPAPI): no se leen desde otro usuario ni copiando la carpeta a otro equipo, pero sí desde un programa que se ejecute con tu usuario. Si un archivo se daña, se aparta como `.dañado` sin borrarlo.
 
-El audio y las capturas se envían a Google (Gemini) únicamente mientras hay una sesión activa. Al terminarla, lo que se oyó y lo que escribiste o pediste se envía otra vez, como texto, para el resumen, salvo que lo desactives. El historial conserva todo lo que se oyó, con respuesta o sin ella. En modo *Nunca* no se envía ninguna captura salvo que pulses *Capturar*.
+El audio y las capturas se envían a Google (Gemini) únicamente mientras hay una sesión activa, y el micrófono solo si lo activaste. Al terminarla, lo que se oyó, lo que dijiste por el micrófono y lo que escribiste o pediste se envía otra vez, como texto, para el resumen, salvo que lo desactives. El historial conserva todo eso, con respuesta o sin ella. En modo *Nunca* no se envía ninguna captura salvo que pulses *Capturar*.
 
 Al abrirse, la app pregunta a GitHub si hay una versión más nueva, sin enviar ningún dato tuyo; se puede desactivar. Ver [aviso de versión nueva](../aviso-de-version/spec.md).
 

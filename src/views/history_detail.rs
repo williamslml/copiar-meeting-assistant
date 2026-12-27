@@ -132,7 +132,7 @@ impl App {
                 return None;
             }
             None => {
-                let cost = "What was heard and what you asked is sent to Google. It uses one request of your quota.";
+                let cost = "What was said and what you asked is sent to Google. It uses one request of your quota.";
                 let off = "Automatic summaries are off. You can turn them on in Settings.";
                 let mut hints = vec![lang.tr(cost)];
                 if !self.prefs.session_summary {
@@ -198,11 +198,16 @@ impl App {
     fn turn_card(&self, ui: &mut egui::Ui, k: usize, turn: &Turn) -> Option<ItemAction> {
         let (pal, lang) = (self.pal, self.lang);
         card(ui, &pal, |ui| {
+            let own = turn.is_own();
             let action = ui.horizontal(|ui| {
-                part_title(ui, &pal, lang.tr("Meeting"));
+                part_title(ui, &pal, lang.tr(if own { "You" } else { "Meeting" }));
                 hint(ui, &pal, &history_text::time(turn.timestamp));
                 self.item_actions(ui, (HistoryTab::Talk, k))
             });
+            if own {
+                ui.label(&turn.user_said);
+                return action.inner;
+            }
             ui.label(RichText::new(&turn.transcription).color(pal.secondary));
             if !turn.ai_response.is_empty() {
                 ui.add_space(6.0);
@@ -271,7 +276,11 @@ impl App {
                     HistoryTab::Talk => {
                         let turn = &session.conversation_history[k];
                         let (heard, answer) = (turn.transcription.trim(), turn.ai_response.trim());
-                        format!("{heard}\n\n{answer}").trim().to_string()
+                        if turn.is_own() {
+                            turn.user_said.clone()
+                        } else {
+                            format!("{heard}\n\n{answer}").trim().to_string()
+                        }
                     }
                     HistoryTab::Screen => {
                         let analysis = &session.screen_analysis_history[k];

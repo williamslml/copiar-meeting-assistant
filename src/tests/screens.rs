@@ -33,6 +33,16 @@ fn live(app: &mut App) {
     app.view = View::Assistant;
 }
 
+/// Una sesión de verdad, que se queda conectando.
+fn live_with_microphone(app: &mut App) {
+    connected(app);
+    app.creds.api_key = "k-uno".into();
+    app.transcription_model = Some("transcribe".into());
+    app.prefs.microphone = true;
+    app.start_session();
+    live(app);
+}
+
 fn home_screens() -> Vec<Screen> {
     vec![
         (
@@ -284,6 +294,15 @@ fn settings_screens() -> Vec<Screen> {
             "Captura",
         ),
         (
+            "ajustes-microfono",
+            MIN_SIZE,
+            |a| {
+                a.view = View::Settings;
+                a.confirm_microphone = true;
+            },
+            "Activar micrófono",
+        ),
+        (
             "ajustes-borrar",
             Vec2::new(1000.0, 1800.0),
             |a| {
@@ -313,6 +332,12 @@ fn settings_screens() -> Vec<Screen> {
 fn session_screens() -> Vec<Screen> {
     vec![
         ("sesion", Vec2::new(560.0, 420.0), live, "2 / 2"),
+        (
+            "sesion-micro",
+            LIVE_MIN_SIZE,
+            live_with_microphone,
+            "Micro abierto",
+        ),
         ("sesion-ancha", Vec2::new(1000.0, 640.0), live, "Capturar"),
         (
             "sesion-minima",
@@ -358,6 +383,12 @@ fn describe(shape: &Shape, out: &mut String) {
 #[test]
 fn every_screen_opens_in_both_themes_and_languages() {
     let dump = crate::dev::dev_var("COPIAR_SHAPES").map(std::path::PathBuf::from);
+    // Acepta conexiones y no contesta nada.
+    let mute = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let google = crate::gemini::Endpoint {
+        live: format!("ws://{}", mute.local_addr().unwrap()),
+        ..nowhere()
+    };
     let screens = [
         home_screens(),
         connection_screens(),
@@ -368,7 +399,7 @@ fn every_screen_opens_in_both_themes_and_languages() {
     ];
     for (name, size, prepare, expected) in screens.into_iter().flatten() {
         for (theme, lang) in [("dark", Lang::Es), ("light", Lang::En)] {
-            let mut w = Window::open(nowhere());
+            let mut w = Window::open(google.clone());
             w.app.config.onboarded = true;
             w.app.prefs.theme = theme.into();
             w.app.apply_theme(&w.ctx.clone());

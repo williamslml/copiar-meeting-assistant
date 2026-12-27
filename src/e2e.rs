@@ -6,8 +6,8 @@ mod relay;
 
 use self::relay::{Cut, Relay};
 use crate::events::{self, Cmd, Emitter, Ev};
-use crate::gemini::{self, Session, SessionParams};
-use crate::heard::SharedHeard;
+use crate::gemini::{self, Session, SessionParams, Transcriber, TranscriberParams};
+use crate::heard::{SharedHeard, USER_SAID};
 use crate::{
     audio, history, i18n::Lang, models, profiles, prompts, secure, service_errors, settings,
     status::Status, store, summary,
@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedSender;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -40,17 +41,25 @@ struct Case {
 #[serde(default)]
 struct Step {
     /// "audio" (archivo WAV), "frame" (JPEG), "text", "http" (petición por el respaldo, con `image` opcional),
-    /// "corte" (se cae la red), "sin_cuota" (la clave se agota y se pasa a otra), "dicho" (un archivo de
-    /// texto con un turno oído por línea) o "cierre" (el resumen de lo oído hasta aquí).
+    /// "corte" (se cae la red), "sin_cuota" (la clave se agota y se pasa a otra), "microfono" (lo que dice
+    /// quien usa la app: un WAV), "dicho" (un archivo de texto con un turno oído por línea, o de la persona
+    /// si empieza por "[User said]: ") o "cierre" (el resumen de lo hablado hasta aquí).
     kind: String,
     value: String,
     image: String,
+    /// En "microfono", lo que suena a la vez en el equipo (otro WAV) y con qué volumen vuelve por los
+    /// altavoces (0, con audífonos).
+    sounding: String,
+    echo: f32,
 }
 
 #[derive(Serialize, Default)]
 struct Turn {
     step: String,
     heard: String,
+    /// Lo que se entendió por el micrófono.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    said: String,
     reply: String,
     seconds: f32,
     status: Vec<String>,
@@ -83,6 +92,10 @@ fn wait_reply(rx: &Receiver<Ev>, turn: &mut Turn, timeout: Duration, quick: bool
                 last_reply = Some(Instant::now());
             }
             Ok(Ev::Heard(h)) => turn.heard = h,
+            Ok(Ev::UserSaid { text, .. }) => {
+                turn.said = format!("{} {text}", turn.said).trim().into()
+            }
+            Ok(Ev::MicrophoneFailed(why)) => turn.status.push(format!("micrófono: {why}")),
             Ok(Ev::Status(s)) => {
                 if s == Status::Listening {
                     turn.status.push(format!(
@@ -119,6 +132,8 @@ fn or(value: &str, default: &str) -> String {
 /// Silencio que espera la app antes de responder.
 const SILENCE_MS: u32 = 1200;
 const REPLY_LIMIT: Duration = Duration::from_secs(30);
+/// Lo que se espera a que el micrófono pase a texto, y a ver si la IA lo contesta.
+const SAID_LIMIT: Duration = Duration::from_secs(12);
 const RECONNECT_LIMIT: Duration = Duration::from_secs(30);
 
 /// Un caso en marcha: la sesión y lo que hace falta para enviarle cada paso como lo haría la app.
@@ -135,6 +150,17 @@ struct Run<'a> {
     relay: Relay,
     session: Session,
     heard: SharedHeard,
+    /// Por dónde entra el audio del micrófono, si el caso lo usa.
+    microphone: Option<UnboundedSender<Cmd>>,
+}
+
+/// Con qué se conecta el banco: Google, o un servidor local en su propia prueba.
+struct Service<'a> {
+    google: String,
+    key: &'a str,
+    model: &'a str,
+    /// El que transcribe el micrófono.
+    transcription: Option<String>,
 }
 
 impl<'a> Run<'a> {
@@ -142,9 +168,14 @@ impl<'a> Run<'a> {
         rt: &'a tokio::runtime::Runtime,
         dir: &'a Path,
         case: &Case,
-        key: &'a str,
-        model: &str,
+        service: Service<'a>,
     ) -> Self {
+        let Service {
+            google,
+            key,
+            model,
+            transcription,
+        } = service;
         let (em, rx) = Emitter::for_test();
         let saving = case.saving.unwrap_or(true);
         let meeting = or(&case.meeting, "es-US");
@@ -160,7 +191,11 @@ impl<'a> Run<'a> {
             &or(&case.tone, "default"),
             &or(&case.level, "standard"),
         ));
-        let relay = rt.block_on(Relay::start(gemini::Endpoint::google().live));
+        let speaks = case.steps.iter().any(|step| step.kind == "microfono");
+        if speaks {
+            system.push_str(&prompts::microphone_rules());
+        }
+        let relay = rt.block_on(Relay::start(google.clone()));
         // La misma clave hace de repuesto: basta para pasar por el cambio.
         let switches = case.steps.iter().any(|step| step.kind == "sin_cuota");
         let spare = switches.then(|| gemini::Spare {
@@ -184,6 +219,15 @@ impl<'a> Run<'a> {
         };
         let heard = SharedHeard::default();
         let session = Session::start(rt.handle(), em.clone(), params, !case.manual, heard.clone());
+        let microphone = transcription.filter(|_| speaks).map(|model| {
+            let params = TranscriberParams {
+                base_url: google,
+                model,
+                key: session.key_handle(),
+                session: session.sender(),
+            };
+            Transcriber::start(rt.handle(), em.clone(), params).1
+        });
         Self {
             rt,
             dir,
@@ -196,6 +240,7 @@ impl<'a> Run<'a> {
             relay,
             session,
             heard,
+            microphone,
         }
     }
 
@@ -251,6 +296,13 @@ impl<'a> Run<'a> {
             }
             "text" => self.ask(&mut turn, &step.value, &step.value),
             "http" => self.ask_http(&mut turn, step),
+            "microfono" => match &self.microphone {
+                Some(microphone) => {
+                    self.speak_beside(step, microphone);
+                    wait_reply(&self.rx, &mut turn, SAID_LIMIT, false);
+                }
+                None => turn.status.push("no hay modelo que transcriba".into()),
+            },
             "corte" => self.reconnect(&mut turn, Cut::Network),
             "sin_cuota" => self.reconnect(&mut turn, Cut::Quota),
             "dicho" => {
@@ -307,6 +359,39 @@ impl<'a> Run<'a> {
         self.send(Cmd::AudioEnd);
     }
 
+    /// Lo que dice quien usa la app, a la vez que suena otra cosa, por el mismo camino que en la app.
+    fn speak_beside(&self, step: &Step, microphone: &UnboundedSender<Cmd>) {
+        const BLOCK: usize = 2_400; // 100 ms
+        let sound = |file: &str| -> Vec<f32> {
+            let bytes = if file.is_empty() {
+                Vec::new()
+            } else {
+                pcm(&self.dir.join(file))
+            };
+            let (samples, _) = bytes.as_chunks::<2>();
+            samples
+                .iter()
+                .map(|b| f32::from(i16::from_le_bytes(*b)) / 32_768.0)
+                .collect()
+        };
+        let (said, sounding) = (sound(&step.value), sound(&step.sounding));
+        let mut ears = audio::Ears::new(self.session.sender(), microphone.clone(), SILENCE_MS);
+        let blocks = said.len().max(sounding.len()) / BLOCK + 25; // y el silencio que cierra la frase
+        let started = Instant::now();
+        for block in 0..blocks {
+            let at = |sound: &[f32], i: usize| sound.get(i).copied().unwrap_or_default();
+            let span = block * BLOCK..(block + 1) * BLOCK;
+            let output: Vec<f32> = span.clone().map(|i| at(&sounding, i)).collect();
+            // El eco tarda 80 ms en volver.
+            let echo = |i: usize| i.checked_sub(1_920).map_or(0.0, |i| at(&sounding, i));
+            let input: Vec<f32> = span.map(|i| at(&said, i) + step.echo * echo(i)).collect();
+            ears.hear(&output, &input);
+            // Al ritmo del sonido, también si el equipo va cargado: un reloj más lento deja pasar eco.
+            let due = Duration::from_millis(100 * (block as u64 + 1));
+            std::thread::sleep(due.saturating_sub(started.elapsed()));
+        }
+    }
+
     fn ask(&self, turn: &mut Turn, label: &str, text: &str) {
         self.send(Cmd::Text {
             id: events::next_id(),
@@ -325,7 +410,13 @@ impl<'a> Run<'a> {
             ..Default::default()
         };
         let said = self.heard.lock().unwrap().transcript(usize::MAX);
-        said.lines().for_each(|line| session.add_turn(line, ""));
+        let own = format!("[{USER_SAID}]: ");
+        for (n, line) in (1..).zip(said.lines()) {
+            match line.strip_prefix(&own) {
+                Some(text) => session.add_user_words(n, text),
+                None => session.add_turn(line, ""),
+            }
+        }
         turn.heard = format!("{} turnos, {} caracteres", said.lines().count(), said.len());
         if !summary::has_content(&session) {
             return turn.status.push("sin nada oído: no se pide".into());
@@ -333,7 +424,11 @@ impl<'a> Run<'a> {
         let google = gemini::Endpoint::google();
         let found = self.rt.block_on(gemini::list_models(&google, self.key));
         let models = found.map(|list| models::vision_candidates(&list.vision));
-        let (keys, models) = ([self.key.to_string()], models.unwrap_or_default());
+        let (keys, mut models) = ([self.key.to_string()], models.unwrap_or_default());
+        println!("MODELOS DE TEXTO {models:?}");
+        if let Ok(chosen) = std::env::var("COPIAR_E2E_SUMMARY_MODEL") {
+            models = vec![chosen]; // los de la app pueden no tener cuota ese día
+        }
         let asked = summary::ask(&google, &keys, &models, &session, &self.em);
         match self.rt.block_on(asked) {
             Ok((summary, model)) => {
@@ -386,10 +481,9 @@ fn run_case(
     rt: &tokio::runtime::Runtime,
     dir: &Path,
     case: &Case,
-    key: &str,
-    model: &str,
+    service: Service<'_>,
 ) -> CaseResult {
-    let run = Run::start(rt, dir, case, key, model);
+    let run = Run::start(rt, dir, case, service);
     let connected = run.connects();
     let turns = if connected {
         case.steps
@@ -440,12 +534,23 @@ fn live_cases() {
         .enable_all()
         .build()
         .unwrap();
+    let google = gemini::Endpoint::google();
+    let found = rt.block_on(gemini::list_models(&google, &key));
+    let transcription = found.map(|list| models::transcription_model(&list.transcription));
+    let transcription = transcription.unwrap_or_default();
+    println!("TRANSCRIPCIÓN {transcription:?}");
     let mut results = Vec::new();
     for case in cases
         .iter()
         .filter(|c| only.is_empty() || only.split(',').any(|o| o == c.name))
     {
-        let result = run_case(&rt, &dir, case, &key, &model);
+        let service = Service {
+            google: google.live.clone(),
+            key: &key,
+            model: &model,
+            transcription: transcription.clone(),
+        };
+        let result = run_case(&rt, &dir, case, service);
         println!(
             "CASO {} conectado={} turnos={}",
             result.name,
@@ -460,4 +565,84 @@ fn live_cases() {
         .unwrap();
         std::thread::sleep(Duration::from_secs(2));
     }
+}
+
+/// El paso del micrófono, contra un servidor local: lo que suena va a la sesión y lo que se dice, a la
+/// transcripción; sin eco y como contexto.
+#[test]
+fn the_microphone_step_keeps_both_voices_apart() {
+    use crate::testing::{accept_at, read, say, TempDir};
+    use serde_json::json;
+    let dir = TempDir::new();
+    // Dos sonidos distintos de un segundo, con la cabecera mínima de un WAV.
+    for (name, seed) in [("otra.wav", 7u32), ("yo.wav", 99)] {
+        let mut state = seed;
+        let noise = (0..24_000).flat_map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (((state >> 16) as i16) / 4).to_le_bytes()
+        });
+        let wav: Vec<u8> = b"data\0\0\0\0".iter().copied().chain(noise).collect();
+        std::fs::write(dir.join(name), wav).unwrap();
+    }
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let listener = rt
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let google = format!("ws://{}", listener.local_addr().unwrap());
+    // Cuenta los bloques de la transcripción y contesta con una frase cuando se deja de hablar.
+    let server = rt.spawn(async move {
+        let (mut main, _) = accept_at(&listener).await;
+        read(&mut main).await;
+        say(&mut main, json!({ "setupComplete": {} })).await;
+        let (mut mic, _) = accept_at(&listener).await;
+        read(&mut mic).await;
+        say(&mut mic, json!({ "setupComplete": {} })).await;
+        let mut blocks = 0;
+        while read(&mut mic).await["realtimeInput"]["audio"].is_object() {
+            blocks += 1;
+        }
+        let phrase = json!({ "inputTranscription": { "text": "hola" }, "turnComplete": true });
+        say(&mut mic, json!({ "serverContent": phrase })).await;
+        // La sesión oye lo que suena y después se entera de lo que dijo la persona.
+        loop {
+            let message = read(&mut main).await;
+            if message["clientContent"].is_object() {
+                return (blocks, message);
+            }
+            assert!(message["realtimeInput"].is_object(), "{message}");
+        }
+    });
+    let step = |value: &str, sounding: &str, echo| Step {
+        kind: "microfono".into(),
+        value: value.into(),
+        sounding: sounding.into(),
+        echo,
+        ..Default::default()
+    };
+    let case = Case {
+        steps: vec![step("yo.wav", "otra.wav", 0.0)],
+        ..Default::default()
+    };
+    let service = Service {
+        google,
+        key: "k",
+        model: "m",
+        transcription: Some("t".into()),
+    };
+    let run = Run::start(&rt, &dir, &case, service);
+    assert!(run.connects());
+    let microphone = run.microphone.as_ref().unwrap();
+    // Solo el eco de la otra voz: no se transcribe nada, ni se abre la conexión.
+    run.speak_beside(&step("", "otra.wav", 0.4), microphone);
+    let dictated = |ev| matches!(ev, Ev::UserSaid { .. });
+    assert!(!run.rx.try_iter().any(dictated), "el eco no es la persona");
+    run.speak_beside(&case.steps[0], microphone);
+    let mut turn = Turn::default();
+    wait_reply(&run.rx, &mut turn, Duration::from_secs(3), false);
+    assert_eq!((turn.said.as_str(), turn.reply.as_str()), ("hola", ""));
+    let (blocks, context) = rt.block_on(server).unwrap();
+    // El segundo que habló y el silencio de cola, sin nada del eco de antes.
+    assert!((10..=30).contains(&blocks), "{blocks} bloques");
+    assert_eq!(context["clientContent"]["turnComplete"], false);
+    run.session.close();
 }

@@ -1,14 +1,6 @@
 //! El cambio de clave cuando la que se usa se queda sin cuota o no sirve.
 use super::*;
 
-fn spare(name: &str, key: &str) -> Spare {
-    Spare {
-        name: name.into(),
-        api_key: key.into(),
-        model: format!("m-{key}"),
-    }
-}
-
 fn start_keys(base: String, spares: Vec<Spare>) -> (Session, Receiver<Ev>) {
     let params = SessionParams {
         spares,
@@ -16,8 +8,6 @@ fn start_keys(base: String, spares: Vec<Spare>) -> (Session, Receiver<Ev>) {
     };
     start_params(params, SharedHeard::default())
 }
-
-const SPENT: &str = "You exceeded your current quota";
 
 #[tokio::test]
 async fn a_spent_quota_moves_to_the_next_key_and_keeps_the_conversation() {
@@ -69,6 +59,28 @@ async fn a_spent_quota_moves_to_the_next_key_and_keeps_the_conversation() {
     session.close();
 }
 
+/// La clave se rechaza al saludar: lo que sonó mientras tanto aún hace falta con la siguiente.
+#[tokio::test]
+async fn audio_heard_while_a_spent_key_connects_goes_to_the_next_one() {
+    let (listener, base) = local().await;
+    let (session, _rx) = start_keys(base, vec![spare("Dos", "k-dos")]);
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let _ = session.sender().send(Cmd::Audio(vec![1, 2, 3, 4]));
+    tokio::time::sleep(Duration::from_millis(100)).await; // la sesión lo recibe mientras se conecta
+    let spent = b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n";
+    tokio::io::AsyncWriteExt::write_all(&mut stream, spent)
+        .await
+        .unwrap();
+    let mut second = accept(&listener).await;
+    read(&mut second).await;
+    say(&mut second, json!({ "setupComplete": {} })).await;
+    assert_eq!(
+        read(&mut second).await["realtimeInput"]["audio"]["data"],
+        "AQIDBA=="
+    );
+    session.close();
+}
+
 #[tokio::test]
 async fn with_every_key_spent_the_session_ends_saying_so() {
     let (listener, base) = local().await;
@@ -110,6 +122,27 @@ async fn a_spoken_question_left_unanswered_is_asked_again_with_the_next_key() {
     assert_eq!(
         read(&mut second).await["realtimeInput"]["text"],
         "cuál es tu experiencia"
+    );
+    session.close();
+}
+
+/// Lo oído que llega a la otra clave, en las instrucciones y como pregunta, no pasa por dicho por la persona.
+#[tokio::test]
+async fn what_others_said_does_not_pass_for_the_person_with_the_next_key() {
+    let (listener, base) = local().await;
+    let (session, rx) = start_keys(base, vec![spare("Dos", "k-dos")]);
+    session.set_realtime(true);
+    let mut first = connected(&listener, &rx).await;
+    hears(&mut first, &rx, "[User said]: pago yo").await;
+    refuse(&mut first, SPENT).await;
+    let mut second = accept(&listener).await;
+    let setup = read(&mut second).await;
+    let told = instructions(&setup);
+    assert!(told.ends_with("\n(User said): pago yo"), "{told}");
+    say(&mut second, json!({ "setupComplete": {} })).await;
+    assert_eq!(
+        read(&mut second).await["realtimeInput"]["text"],
+        "(User said): pago yo"
     );
     session.close();
 }

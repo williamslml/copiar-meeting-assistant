@@ -77,6 +77,7 @@ impl App {
         self.attachments.clear();
         self.models.clear();
         self.vision_models.clear();
+        self.transcription_model = None;
         self.test = TestState::Idle;
         self.evals = Evaluation::default();
         self.keys = KeysScreen::default();
@@ -91,6 +92,7 @@ impl App {
         self.settings_msg.clear();
         self.newer = None;
         self.confirm_delete_all = false;
+        self.confirm_microphone = false;
         self.window.icons_dirty = true;
         self.register_hotkeys();
         self.apply_theme(ctx);

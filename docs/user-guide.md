@@ -5,7 +5,7 @@ Para quien usa copIAr en una reunión, una presentación o una sesión de estudi
 ## Antes de empezar
 
 - Un equipo con Windows 10 u 11 de 64 bits.
-- Altavoces o audífonos: la aplicación escucha el audio del sistema.
+- Audífonos o altavoces: la aplicación escucha el audio del sistema. Si vas a activar el micrófono, mejor audífonos.
 - Una clave de [Google AI Studio](https://aistudio.google.com/apikey).
 - Permiso para usar un asistente, según las normas de tu reunión y la ley sobre escuchar conversaciones.
 
@@ -51,24 +51,39 @@ Al terminar, la ventana se reduce y muestra que está escuchando.
 
 Al terminar, la respuesta aparece en la ventana y puedes copiarla.
 
+### Usar el micrófono
+
+De fábrica, la app solo oye lo que suena en el equipo. Si activas el micrófono, la IA sabe también qué dijiste tú. No te contesta a ti: lo usa para responder a la otra persona.
+
+1. Ponte audífonos. Con altavoces, la app descarta la voz de la otra persona, pero puede perder lo que digas a la vez.
+2. Abre **Configuración** y, en **Micrófono**, activa **Escuchar también mi micrófono**.
+3. Lee el aviso y pulsa **Activar micrófono**.
+4. Empieza una sesión.
+
+Al terminar, la ventana muestra **Micro abierto**. Púlsalo, o usa `Ctrl` + `Alt` + `M`, para apagarlo y encenderlo. En pausa no se envía nada, y al terminar la sesión el micrófono se cierra, también si termina sola por falta de cuota o de conexión.
+
+Lo que dices se envía a Google para pasarlo a texto y queda en el historial como **Tú**; el audio no se guarda. Al terminar, el resumen también lo tiene en cuenta. También se oye a quien esté cerca de ti.
+
+Con el plan gratuito, la transcripción tiene su propio límite, aparte del de la sesión. Mientras hablas hay dos conexiones abiertas con Google; si usas la misma clave en otros programas, cuentan juntas.
+
 ### Ver el resumen de una sesión
 
-Al terminar una sesión en la que se oyó algo, la app escribe un título, un resumen, las decisiones, las tareas y un borrador de mensaje para los demás. Suele tardar segundos, o varios minutos si Google está saturado; puedes seguir usando la app.
+Al terminar una sesión en la que se habló, la app escribe un título, un resumen, las decisiones, las tareas y un borrador de mensaje para los demás. Suele tardar segundos, o varios minutos si Google está saturado; puedes seguir usando la app.
 
 1. Abre **Historial** y pulsa la sesión.
 2. Abre la pestaña **Resumen**.
 3. Para enviar el mensaje, pulsa **Copiar borrador**, pégalo donde quieras y completa lo que esté entre corchetes.
 
-Revísalo antes de usarlo: la IA puede equivocarse y no oye lo que dijiste tú.
+Revísalo antes de usarlo: la IA puede equivocarse. Solo sabe lo que dijiste tú si tenías [el micrófono activado](#usar-el-micrófono); entonces, lo que te comprometiste a hacer aparece en las tareas como tuyo.
 
-Si una sesión no lo tiene, pulsa **Crear resumen**. Cada uno envía a Google lo que se oyó y lo que escribiste o pediste en la sesión, sin las respuestas de la IA, y gasta una petición de tu cuota. Para que no se pida solo, desactiva **Resumen al terminar la sesión** en **Configuración**.
+Si una sesión no lo tiene, pulsa **Crear resumen**. Cada uno envía a Google lo que se oyó, lo que dijiste por el micrófono y lo que escribiste o pediste en la sesión, sin las respuestas de la IA, y gasta una petición de tu cuota. Para que no se pida solo, desactiva **Resumen al terminar la sesión** en **Configuración**.
 
-El historial conserva, cifrado, todo lo que se oyó en cada sesión, también lo que no tuvo respuesta y aunque desactives el resumen. Para quitarlo, borra el turno o la sesión en **Historial**.
+El historial conserva, cifrado, todo lo que se oyó en cada sesión y lo que dijiste por el micrófono, también lo que no tuvo respuesta y aunque desactives el resumen. Para quitarlo, borra el turno o la sesión en **Historial**.
 
 ### Buscar en el historial
 
 1. Abre **Historial**.
-2. Escribe en **Buscar sesiones...** algo que se dijo, que respondió la app, que se vio en pantalla o que está en el resumen. No hacen falta mayúsculas ni acentos.
+2. Escribe en **Buscar sesiones...** algo que se dijo, que dijiste tú, que respondió la app, que se vio en pantalla o que está en el resumen. No hacen falta mayúsculas ni acentos.
 3. Pulsa la sesión para abrirla.
 
 Al terminar, ves la conversación. Al volver, tu búsqueda sigue ahí.
@@ -120,6 +135,10 @@ Al terminar, se borran las claves, los perfiles, los adjuntos y el historial. No
 | No se pudo guardar. No tienes permiso en esa carpeta. Elige otra. | Windows no te deja escribir en esa carpeta. | Guarda la sesión en otra, como Documentos. |
 | No se pudo reemplazar el archivo. Cierra el programa que lo usa o elige otro nombre. | Otro programa tiene abierto el archivo que ibas a reemplazar, que sigue como estaba. | Cierra ese programa o guarda con otro nombre. |
 | No se pudo resumir la sesión | Faltó cuota, conexión o un modelo; el aviso dice cuál. | La sesión está completa. Abre su pestaña **Resumen** y pulsa **Volver a intentar**. |
+| Windows bloquea el micrófono. | El permiso de Windows está apagado. | En la Configuración de Windows, en **Privacidad** (en Windows 11, **Privacidad y seguridad**) > **Micrófono**, activa el acceso y también el de las aplicaciones de escritorio. |
+| No hay ningún micrófono disponible. | No hay ninguno conectado o lo usa otro programa en exclusiva. | Conéctalo o cierra ese programa: la app lo usa en cuanto puede, sin reiniciar la sesión. |
+| Tu clave no tiene un modelo que transcriba el micrófono. | Google no ofrece ese modelo a tu clave. | La sesión funciona sin micrófono. Pulsa **Probar conexión** o usa otra clave. |
+| Lo que digo no aparece en el historial. | Hablas bajo, o a la vez que la otra persona con altavoces. | Acércate al micrófono o usa audífonos. |
 | Suena muy bajo para captarlo. Sube el volumen. | El volumen del equipo es bajo. | Súbelo y pulsa **Probar audio**. |
 | Tu clave no tiene ninguna opción que funcione con esta app. | La clave no da acceso a un modelo compatible. | Crea otra clave en Google AI Studio. |
 | Otra app ya usa algunos atajos | Dos aplicaciones usan la misma combinación. | Cambia el atajo en **Atajos**. |

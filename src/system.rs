@@ -40,6 +40,8 @@ pub struct System {
     /// Abre una página en el navegador. Devuelve si se pudo.
     pub browse: fn(&str) -> bool,
     pub listen: fn(UnboundedSender<Cmd>, u32) -> Capture,
+    /// Abre el micrófono, que acompaña a la captura del sistema.
+    pub microphone: fn(UnboundedSender<Cmd>, &Capture, u32) -> Capture,
     pub grab: screen::Grab,
 }
 
@@ -62,6 +64,7 @@ impl System {
             releases: dev_var("COPIAR_RELEASES").unwrap_or_else(|| updates::GITHUB.into()),
             browse: |url| webbrowser::open(url).is_ok(),
             listen: audio::start,
+            microphone: audio::start_microphone,
             grab: screen::grab,
         }
     }
@@ -78,6 +81,7 @@ impl System {
             releases: "http://127.0.0.1:1".into(),
             browse: |_| false,
             listen: |_, _| Capture::silent(),
+            microphone: |_, _, _| Capture::silent(),
             grab: || Ok(image::DynamicImage::new_rgb8(64, 36)),
         }
     }

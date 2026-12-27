@@ -10,6 +10,8 @@ impl App {
         match ev {
             Ev::Status(status) => self.on_status(status),
             Ev::Heard(text) => self.meeting.heard = text,
+            Ev::UserSaid { at, text } => self.record(|s| s.add_user_words(at, &text)),
+            Ev::MicrophoneFailed(advice) => self.on_microphone_failed(advice),
             Ev::Response { id, request, text } => self.on_response(id, request, text),
             Ev::Turn {
                 id,

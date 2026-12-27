@@ -16,6 +16,8 @@ pub struct Waiting {
     pub held: std::collections::VecDeque<Option<Vec<u8>>>,
     /// Lo dicho de viva voz que la clave anterior dejó sin responder.
     pub carried: Option<String>,
+    /// Lo que dijo la persona por el micrófono y aún no se le ha contado a esta conexión.
+    pub untold: Vec<String>,
     /// Se quitó la búsqueda de Google: se avisa solo si así se logra conectar.
     pub no_search: bool,
 }
@@ -55,6 +57,7 @@ impl Waiting {
             Cmd::Frame(_) => {}
             Cmd::Audio(bytes) => self.hold(Some(bytes)),
             Cmd::AudioEnd => self.hold(None),
+            Cmd::UserSaid(text) => self.untold.push(text),
         }
     }
 

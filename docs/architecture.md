@@ -144,6 +144,7 @@ flowchart LR
   m_platform --> m_appicon
   m_platform --> m_brand
   m_platform --> m_dev
+  m_prompts --> m_heard
   m_profiles --> m_dev
   m_profiles --> m_i18n
   m_profiles --> m_prompts
@@ -162,6 +163,7 @@ flowchart LR
   m_store --> m_testing
   m_summary --> m_events
   m_summary --> m_gemini
+  m_summary --> m_heard
   m_summary --> m_history
   m_summary --> m_prompts
   m_system --> m_appicon
@@ -179,6 +181,7 @@ flowchart LR
   m_system --> m_updates
   m_tests --> m_app
   m_tests --> m_attachments
+  m_tests --> m_audio
   m_tests --> m_dev
   m_tests --> m_events
   m_tests --> m_gemini
@@ -241,21 +244,21 @@ flowchart LR
 | `shortcuts` | Atajos globales: acciones, combinaciones de fábrica y elegidas |
 | `status` | En qué está la sesión y cómo se cuenta |
 | `events` | Órdenes a la sesión y eventos de los hilos de fondo |
-| `heard` | Memoria de lo oído en la reunión y de lo que quedó sin respuesta |
-| `gemini` | Cliente de Gemini Live y de imágenes |
+| `heard` | Memoria de lo oído en la reunión, de lo que quedó sin respuesta y de lo que dijo la persona |
+| `gemini` | Cliente de Gemini Live, de imágenes y de la transcripción del micrófono |
 | `turns` | Qué se oyó, qué se pidió y cuándo termina |
-| `audio` | Captura del audio del sistema |
+| `audio` | Captura del audio del sistema y, si se activa, del micrófono sin su eco |
 | `vision` | Cuándo se envía la pantalla |
 | `screen` | Captura de pantalla |
 | `service_errors` | Qué significan los errores de Google y qué se le dice a la persona |
-| `models` | Modelos disponibles y elección sin pruebas |
+| `models` | Modelos disponibles, elección sin pruebas y el que transcribe |
 | `evals` | Resultados de probar los modelos y recomendación |
 | `bench` | Prueba de modelos |
 | `e2e` | Casos reales contra Gemini |
 | `store` | Carpeta de datos: leer, escribir y borrar |
 | `settings` | Ajustes, claves y estado de la app |
 | `history` | Historial de sesiones |
-| `summary` | El resumen de una sesión: qué se le envía a la IA y cómo se lee |
+| `summary` | El resumen de una sesión: qué se le envía a la IA, quién dijo cada cosa y cómo se lee |
 | `system` | Bandeja, atajos globales, audio, pantalla, navegador y servicios de Google y GitHub que usa la app |
 | `updates` | Última versión publicada en GitHub y si es más nueva |
 | `history_text` | El historial en palabras: fechas, resumen, búsqueda, y texto y nombre de archivo para copiar o guardar |

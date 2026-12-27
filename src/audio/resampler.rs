@@ -1,20 +1,48 @@
-//! Convierte lo que suena en PCM de 16 bits mono a 24 kHz, en bloques de 100 ms, y decide cuáles se
-//! envían: los silencios no se transmiten.
-use super::Signals;
-use crate::{clock::now_ms, events::Cmd};
+//! Convierte lo que suena en PCM de 16 bits mono, en bloques de 100 ms, y decide cuáles se envían: los
+//! silencios no se transmiten, y del micrófono tampoco el eco de los altavoces.
+use super::{
+    echo::{EchoFilter, Reference},
+    Signals,
+};
+use crate::{
+    clock::now_ms,
+    events::{Cmd, MICROPHONE_RATE},
+};
 use std::sync::atomic::Ordering;
 use tokio::sync::mpsc::UnboundedSender;
 
-const TARGET_RATE: f32 = 24_000.0;
-const CHUNK_SAMPLES: usize = 2_400; // 100 ms
+/// Muestras por segundo del audio del sistema que se envía.
+const SYSTEM_RATE: u32 = 24_000;
 /// Bloques con los que se calcula el ruido de fondo (5 s).
 const NOISE_WINDOW: usize = 50;
+/// Los que bastan en el micrófono (2 s).
+const MICROPHONE_NOISE: usize = 20;
+/// Mientras tanto se supone este ruido: una voz clara pasa y un ventilador no (medido: 0,009).
+const UNKNOWN_ROOM: f32 = 0.01;
+/// Cuántas veces por encima del ruido de fondo tiene que estar una voz: el de una sala, que se oye por el
+/// micrófono, varía más que el de una llamada.
+const OVER_NOISE: f32 = 1.8;
+const OVER_ROOM: f32 = 2.0;
 /// Nivel (RMS) a partir del cual un bloque se considera voz o sonido relevante.
 pub const VOICE_RMS: f32 = 0.01;
+/// El mismo umbral para el micrófono: una voz a medio metro llega más baja que la de una llamada.
+const MICROPHONE_RMS: f32 = 0.005;
 /// Bloques de 100 ms que se siguen enviando tras la última voz antes de cortar el envío (900 ms).
 const HANGOVER_CHUNKS: u32 = 9;
 
+/// De dónde viene el audio y qué más se hace con él.
+enum Ear {
+    /// Lo que suena por la salida: se anota para reconocer su eco.
+    System(Reference),
+    Microphone(EchoFilter),
+}
+
 pub struct Resampler {
+    ear: Ear,
+    /// Muestras por segundo que se envían.
+    rate: u32,
+    /// Nivel a partir del cual es voz.
+    voice: f32,
     channels: usize,
     ratio: f32, // muestras de entrada por muestra de salida
     pos: f32,
@@ -39,13 +67,35 @@ pub fn hangover_chunks(silence_ms: u32) -> u32 {
 }
 
 impl Resampler {
+    /// Para el audio del sistema.
     pub fn new(tx: UnboundedSender<Cmd>, signals: Signals, silence_ms: u32) -> Self {
+        let ear = Ear::System(signals.output.clone());
+        Self::with_ear(ear, SYSTEM_RATE, VOICE_RMS, tx, signals, silence_ms)
+    }
+
+    pub fn microphone(tx: UnboundedSender<Cmd>, signals: Signals, silence_ms: u32) -> Self {
+        let ear = Ear::Microphone(EchoFilter::new(signals.output.clone()));
+        let voice = MICROPHONE_RMS;
+        Self::with_ear(ear, MICROPHONE_RATE, voice, tx, signals, silence_ms)
+    }
+
+    fn with_ear(
+        ear: Ear,
+        rate: u32,
+        voice: f32,
+        tx: UnboundedSender<Cmd>,
+        signals: Signals,
+        silence_ms: u32,
+    ) -> Self {
         Self {
+            ear,
+            rate,
+            voice,
             channels: 2,
             ratio: 2.0,
             pos: 0.0,
             prev: 0.0,
-            chunk: Vec::with_capacity(CHUNK_SAMPLES),
+            chunk: Vec::new(),
             tx,
             signals,
             gate_open: false,
@@ -59,11 +109,59 @@ impl Resampler {
     /// Cómo llega el audio del dispositivo abierto.
     pub fn set_input(&mut self, channels: usize, rate: f32) {
         self.channels = channels;
-        self.ratio = rate / TARGET_RATE;
+        self.ratio = rate / self.rate as f32;
     }
 
-    /// Decide si un bloque de 100 ms se envía: respeta los silencios y avisa del fin del audio.
+    /// Muestras de un bloque de 100 ms.
+    fn chunk_samples(&self) -> usize {
+        self.rate as usize / 10
+    }
+
+    /// Un bloque de 100 ms recién oído.
     fn emit_chunk(&mut self, samples: &[i16]) {
+        match &mut self.ear {
+            Ear::System(output) => {
+                output.heard(samples, now_ms());
+                self.gate(samples);
+            }
+            Ear::Microphone(echo) => {
+                if let Some(samples) = echo.pass(samples, now_ms()) {
+                    self.gate(&samples);
+                }
+            }
+        }
+    }
+
+    /// El ruido de fondo de los últimos segundos, contando este bloque; 0 mientras no se sepa.
+    fn background(&mut self, rms: f32) -> f32 {
+        let microphone = matches!(self.ear, Ear::Microphone(_));
+        // En el micrófono, un bloque en silencio total es un eco quitado: no dice nada de la sala.
+        if !microphone || rms > 0.0 {
+            self.recent.push_back(rms);
+        }
+        if self.recent.len() > NOISE_WINDOW {
+            self.recent.pop_front();
+        }
+        if microphone {
+            // Se oye sin parar, también el ruido de la sala: bastan dos segundos para conocerlo. El más
+            // bajo no vale: al abrirse, el micrófono entrega casi silencio durante medio segundo.
+            let mut levels: Vec<f32> = self.recent.iter().copied().collect();
+            levels.sort_by(f32::total_cmp);
+            let known = levels.len() >= MICROPHONE_NOISE;
+            return if known {
+                levels[levels.len() / 4]
+            } else {
+                UNKNOWN_ROOM
+            };
+        }
+        if self.recent.len() < NOISE_WINDOW {
+            return 0.0;
+        }
+        self.recent.iter().copied().fold(f32::MAX, f32::min)
+    }
+
+    /// Decide si un bloque se envía: respeta los silencios y avisa del fin del audio.
+    fn gate(&mut self, samples: &[i16]) {
         let energy: f32 = samples
             .iter()
             .map(|&s| {
@@ -77,17 +175,14 @@ impl Resampler {
         for s in samples {
             bytes.extend_from_slice(&s.to_le_bytes());
         }
-        self.recent.push_back(rms);
-        if self.recent.len() > NOISE_WINDOW {
-            self.recent.pop_front();
-        }
+        let noise = self.background(rms);
         // Con un ruido constante de fondo el umbral sube (con tope), para que las frases sí terminen.
-        let noise = if self.recent.len() == NOISE_WINDOW {
-            self.recent.iter().copied().fold(f32::MAX, f32::min)
+        let over = if matches!(self.ear, Ear::System(_)) {
+            OVER_NOISE
         } else {
-            0.0
+            OVER_ROOM
         };
-        if rms > VOICE_RMS.max((noise * 1.8).min(0.04)) {
+        if rms > self.voice.max((noise * over).min(0.04)) {
             self.silent_chunks = 0;
             if !self.gate_open {
                 self.gate_open = true;
@@ -114,14 +209,14 @@ impl Resampler {
     /// Windows no entrega datos cuando nada suena: ese silencio hay que ponerlo aquí, o el final de la
     /// frase nunca se transmite y el modelo se queda esperando sin responder.
     pub fn idle(&mut self) {
-        let mut block = std::mem::take(&mut self.chunk);
         self.signals.set_level(0.0);
         if self.signals.is_paused() {
-            self.close_gate();
+            self.close();
         }
+        let mut block = std::mem::take(&mut self.chunk);
         if self.gate_open {
             // El final de la frase que no llenó un bloque sale relleno de silencio, no se tira.
-            block.resize(CHUNK_SAMPLES, 0);
+            block.resize(self.chunk_samples(), 0);
             self.emit_chunk(&block);
         } else {
             // Lo que sonaba se detuvo: su ruido de fondo ya no vale para juzgar lo que venga.
@@ -129,8 +224,24 @@ impl Resampler {
         }
     }
 
-    /// Cierra el envío (p. ej. al pausar) avisando al servidor de que el audio terminó.
-    fn close_gate(&mut self) {
+    /// Entrega lo que el filtro de eco aún retenía: si no, saldría pegado a lo que se oiga después.
+    pub fn flush(&mut self) {
+        if !self.chunk.is_empty() {
+            let mut block = std::mem::take(&mut self.chunk);
+            block.resize(self.chunk_samples(), 0);
+            self.emit_chunk(&block);
+        }
+        if let Ear::Microphone(echo) = &mut self.ear {
+            for block in echo.drain() {
+                self.gate(&block);
+            }
+        }
+    }
+
+    /// Cierra el envío (al pausar o al dejar de escuchar): sale lo que faltaba y se avisa al servidor de
+    /// que el audio terminó.
+    pub fn close(&mut self) {
+        self.flush();
         if self.gate_open {
             self.gate_open = false;
             self.silent_chunks = 0;
@@ -144,7 +255,7 @@ impl Resampler {
         while self.pos < 1.0 {
             let v = self.prev + (mono - self.prev) * self.pos;
             self.chunk.push((v.clamp(-1.0, 1.0) * 32767.0) as i16);
-            if self.chunk.len() >= CHUNK_SAMPLES {
+            if self.chunk.len() >= self.chunk_samples() {
                 let block: Vec<i16> = std::mem::take(&mut self.chunk);
                 self.emit_chunk(&block);
             }
@@ -157,7 +268,7 @@ impl Resampler {
     pub fn process<T: Copy>(&mut self, data: &[T], to_f32: impl Fn(T) -> f32) {
         if self.signals.is_paused() {
             self.signals.set_level(0.0);
-            self.close_gate();
+            self.close();
             return;
         }
         // En 5.1 y 7.1 la voz suele ir por dos canales (o solo el central): promediar también los
@@ -196,6 +307,8 @@ impl Resampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const CHUNK_SAMPLES: usize = SYSTEM_RATE as usize / 10;
 
     #[test]
     fn when_windows_stops_delivering_audio_the_sentence_is_still_closed() {
@@ -379,5 +492,67 @@ mod tests {
         r.process(&vec![0.5f32; 480], |s| s);
         assert!(f32::from_bits(r.signals.level.load(Ordering::Relaxed)) > 0.4);
         assert!(r.signals.last_sound.load(Ordering::Relaxed) > 0);
+    }
+
+    #[test]
+    fn the_noise_of_the_room_is_not_sent_and_a_voice_over_it_is() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut r = Resampler::microphone(tx, Signals::new(), 0);
+        r.set_input(1, 16_000.0);
+        let block = |level: f32| vec![level; 1_600];
+        for _ in 0..4 {
+            r.process(&block(0.001), |s| s); // al abrirse entrega casi silencio
+        }
+        for i in 0..40 {
+            r.process(&block(0.009 + 0.001 * (i % 3) as f32), |s| s); // un ventilador, medido en un portátil
+        }
+        assert_eq!(drain(&mut rx), (0, 0), "solo hay ruido");
+        for _ in 0..12 {
+            r.process(&block(0.04), |s| s);
+        }
+        let (audio, ends) = drain(&mut rx);
+        assert!(audio >= 7 && ends == 0, "{audio} bloques");
+    }
+
+    #[test]
+    fn pausing_delivers_the_end_of_the_phrase_and_nothing_old_comes_out_later() {
+        // Windows sigue entregando audio en pausa, o no.
+        for delivers in [true, false] {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            let mut r = Resampler::microphone(tx, Signals::new(), 0);
+            r.set_input(1, 16_000.0);
+            r.process(&vec![0.3f32; 16_000 + 800], |s| s); // un segundo y pico hablando
+            r.signals.paused.store(true, Ordering::Relaxed);
+            for _ in 0..3 {
+                if delivers {
+                    r.process(&[0.3f32; 1_600], |s| s);
+                } else {
+                    r.idle();
+                }
+            }
+            let sent: Vec<Cmd> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+            let (end, audio) = sent.split_last().unwrap();
+            assert!(matches!(end, Cmd::AudioEnd), "el aviso, al final");
+            let audio = audio.iter().filter(|c| matches!(c, Cmd::Audio(_))).count();
+            assert_eq!(audio, 11, "la frase entera");
+            r.signals.paused.store(false, Ordering::Relaxed);
+            r.process(&vec![0.0f32; 16_000 * 2], |s| s);
+            assert_eq!(drain(&mut rx), (0, 0), "nada de antes de la pausa");
+        }
+    }
+
+    #[test]
+    fn a_quiet_microphone_sends_nothing() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut r = Resampler::microphone(tx, Signals::new(), 0);
+        r.set_input(1, 48_000.0);
+        r.process(&vec![0.002f32; 48_000 * 3], |s| s);
+        assert_eq!(drain(&mut rx), (0, 0));
+        r.process(&vec![0.05f32; 48_000], |s| s);
+        let sent = rx.try_recv().expect("la voz sí se envía");
+        assert!(
+            matches!(sent, Cmd::Audio(bytes) if bytes.len() == 3_200),
+            "100 ms a 16 kHz"
+        );
     }
 }

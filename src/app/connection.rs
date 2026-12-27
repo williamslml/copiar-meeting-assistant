@@ -30,6 +30,7 @@ impl App {
 
     fn use_models(&mut self, found: models::ModelList) {
         self.vision_models = models::vision_candidates(&found.vision);
+        self.transcription_model = models::transcription_model(&found.transcription);
         self.models = found.live;
         self.test = TestState::Ok;
     }

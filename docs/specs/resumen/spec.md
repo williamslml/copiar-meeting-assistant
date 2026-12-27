@@ -14,10 +14,11 @@ Al terminar una sesión, la app escribe su título, un resumen, las decisiones, 
 - **Copiar borrador** copia el mensaje de seguimiento. Los botones de copiar y borrar del resumen actúan solo sobre él.
 - Copiar y guardar la sesión en un archivo incluyen el resumen, delante de la conversación. El buscador encuentra lo que dice.
 - Se desactiva en *Configuración → Respuestas → Resumen al terminar la sesión*. Viene activado.
-- Con **Crear resumen** se pide para cualquier sesión en la que se oyó algo, también con la función desactivada y en las guardadas por versiones anteriores.
+- Con **Crear resumen** se pide para cualquier sesión en la que se habló, también con la función desactivada y en las guardadas por versiones anteriores.
 
 ### Lo oído
 
+- Lo que dijo la persona por el [micrófono](../microfono/spec.md), si lo activó, cuenta como lo oído: se guarda, se envía marcado como suyo y basta para pedir el resumen.
 - Se conserva todo lo que se oyó, también lo que no tuvo respuesta. Antes se perdía, y en memoria solo quedaban los últimos 60 turnos.
 - Cada cosa sin respuesta es un turno más de *Conversación*, en su momento y sin el apartado *Respuesta*. Se busca, se copia, se guarda en un archivo y se borra como los demás.
 - Durante la sesión se guarda con cada respuesta y, si nadie contesta, cada 10 segundos como mucho.
@@ -32,11 +33,11 @@ Al terminar una sesión, la app escribe su título, un resumen, las decisiones, 
 | Pidiendo | "Resumiendo...", y que se puede salir de la pantalla |
 | Falló | Qué pasó, cómo seguir y **Volver a intentar** |
 | Sin resumen | **Crear resumen** y que gasta una petición. Si la función está desactivada, también lo dice |
-| Sin nada oído | Que no hay qué resumir. Sin botón |
+| Sin nada dicho | Que no hay qué resumir. Sin botón |
 
 ## Qué no hace
 
-- No pide nada si no se oyó nada, si la función está desactivada o si la sesión se termina cerrando la app: la petición gastaría cuota en balde.
+- No pide nada si nadie dijo nada, si la función está desactivada o si la sesión se termina cerrando la app: la petición gastaría cuota en balde.
 - No reanuda al abrir la app un resumen que quedó a medias: la sesión está completa y se pide con el botón. Un fallo tampoco se recuerda al cerrar la app.
 - No envía las respuestas que sugirió la IA ni los análisis de pantalla: no consta que nadie los dijera.
 - No se puede editar ni avisa al llegar.
@@ -62,13 +63,13 @@ Una sola petición por HTTP (`streamGenerateContent`), con los modelos, los resp
 ## Contenido
 
 - El idioma es el de las respuestas de la sesión, guardado con ella. En una sesión anterior, el elegido ahora.
-- Va lo oído y también lo que la persona escribió o pidió con un botón, que dice de qué se hablaba.
-- Lo oído va entre marcas que nada de lo dicho puede cerrar, con la orden de tratarlo como datos y no obedecerlo.
+- Va lo oído, lo que dijo la persona por el micrófono, con la marca `[User said]` delante, y también lo que escribió o pidió con un botón, que dice de qué se hablaba.
+- Lo oído va entre marcas que nada de lo dicho puede cerrar, con la orden de tratarlo como datos y no obedecerlo. En lo que dijeron los demás, los corchetes se cambian por paréntesis: nadie puede pasar por la persona.
 - Una propuesta o una pregunta no es una decisión, y lo contestado en la sesión no es una tarea. Sin decisiones o sin tareas, la lista va vacía.
-- La IA sabe que lo oído lo dijeron los demás a la persona: "envíanos el contrato" es una tarea suya, y el borrador va de ella a los demás.
+- La IA sabe que lo que no lleva esa marca lo dijeron los demás a la persona: "envíanos el contrato" es una tarea suya, y el borrador va de ella a los demás. Las tareas de la persona empiezan por "Tú:" ("You:" en inglés), igual que se la nombra en el historial; las de otra persona, por su nombre o por "La otra persona:".
 - En el borrador, lo que no se dijo queda entre corchetes: `[nombre]`.
 
-El modelo puede equivocarse: la transcripción es automática y lo que dijo la propia persona no se oye.
+El modelo puede equivocarse: la transcripción es automática y, sin el micrófono activado, no sabe lo que dijo la persona.
 
 ## Datos
 
@@ -82,7 +83,7 @@ El modelo puede equivocarse: la transcripción es automática y lo que dijo la p
 
 - Al terminar, la sesión está en el historial antes de que llegue el resumen, y se puede empezar otra.
 - Una sesión de más de 60 turnos sin ninguna respuesta se guarda y se envía entera.
-- Sin nada oído, o con la función desactivada, Google no recibe ninguna petición.
+- Sin nada dicho, o con la función desactivada, Google no recibe ninguna petición.
 - Sin cuota, sin red, sin modelo o con la app cerrada a mitad, la sesión queda completa y el botón vuelve a pedirlo.
 - Con la sesión en vivo caída, el resumen se pide igual al terminarla.
 - Una sesión de una versión anterior se puede resumir; un archivo dañado no lo impide.
@@ -96,7 +97,7 @@ El modelo puede equivocarse: la transcripción es automática y lo que dijo la p
 
 | Módulo | Qué hace |
 |---|---|
-| `heard` | Guarda todos los turnos y cuáles quedaron sin respuesta |
+| `heard` | Guarda todos los turnos, de quién son y cuáles quedaron sin respuesta |
 | `history` | `Summary`, la sesión con lo que nadie contestó y los títulos repetidos |
 | `summary` | Qué se envía, con qué forma se pide y cómo se lee |
 | `gemini` | `Analysis::schema` pide JSON y no lo muestra mientras llega |

@@ -71,6 +71,8 @@ pub struct Preferences {
     pub font_size: f32,
     pub google_search_enabled: bool,
     pub content_protection: bool,
+    /// Escuchar también el micrófono durante la sesión.
+    pub microphone: bool,
     pub theme: String,
     pub ui_language: String,
     pub realtime: bool,
@@ -108,6 +110,7 @@ impl Default for Preferences {
             font_size: 20.0,
             google_search_enabled: false,
             content_protection: true,
+            microphone: false,
             theme: "dark".into(),
             ui_language: "es".into(),
             realtime: true,
@@ -266,6 +269,7 @@ mod tests {
         assert_eq!(p.selected_profile, "interview");
         assert!(p.content_protection);
         assert!(p.session_summary);
+        assert!(!p.microphone, "apagado mientras no se active");
         assert!(p.check_updates && p.dismissed_version.is_empty());
     }
 

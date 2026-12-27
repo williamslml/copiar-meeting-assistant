@@ -11,9 +11,11 @@ Los términos del negocio y cómo se llaman en el código. Si un término aparec
 | Borrado de emergencia | Acción de borrado que se lanza con un atajo | `EmergencyErase` |
 | Clave de repuesto | Clave de otra cuenta, para cuando se agota la cuota | `ExtraKey`, `Spare` |
 | Clic a través | La ventana deja pasar los clics | `ToggleClickThrough` |
+| Eco | La voz de la otra persona que sale por los altavoces y vuelve por el micrófono | `EchoFilter` |
 | Exportar | Guardar una sesión del historial en un archivo `.md`, fuera de la app y sin cifrar | `export_session` |
+| Micrófono | Lo que dice quien usa la app, opcional | `Microphone`, `UserSaid` |
 | Modo de pantalla | Cuándo se envía la pantalla | `ScreenMode` |
 | Perfil | Papel e instrucciones para un tipo de reunión | `CustomProfile` |
 | Resumen | Título, resumen, decisiones, tareas y borrador de seguimiento de una sesión terminada | `Summary` |
 | Sesión | Conexión en vivo mientras dura la reunión | `Session` |
-| Turno | Lo que se oyó, se pidió y se respondió; en el historial, también lo oído sin respuesta | `Turns` |
+| Turno | Lo que se oyó, se pidió y se respondió; en el historial, también lo oído sin respuesta y lo que dijo quien usa la app | `Turns` |

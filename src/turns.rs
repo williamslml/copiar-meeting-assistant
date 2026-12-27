@@ -56,6 +56,10 @@ pub struct Turns {
     /// La respuesta empezó sin haber llegado todavía lo oído (Google no garantiza el orden).
     blind: bool,
     realtime: bool,
+    /// El modelo contesta a lo que dijo la persona por el micrófono, que no era para él: no se muestra.
+    unasked: bool,
+    /// El modelo calló y falta el `turnComplete` de ese turno mudo.
+    mute: bool,
 }
 
 /// ¿Se muestra la respuesta? Siempre si la pidió el usuario; si no, solo en modo automático y cuando
@@ -82,6 +86,11 @@ impl Turns {
             .to_string()
     }
 
+    /// Lo oído mientras se escribe la respuesta: el final de `pending_speech` que es la pregunta siguiente.
+    pub fn next_speech(&self) -> &str {
+        self.next_heard.trim()
+    }
+
     /// Retira lo oído que aún no tiene respuesta: se va a preguntar por escrito.
     pub fn take_speech(&mut self) -> String {
         let said = self.pending_speech();
@@ -93,6 +102,21 @@ impl Turns {
     /// ¿No hay nada a medias? (momento seguro para cambiar de conexión)
     pub fn idle(&self) -> bool {
         self.answer.is_empty() && self.asked.is_none()
+    }
+
+    /// Tampoco hay habla sin responder.
+    pub fn between_turns(&self) -> bool {
+        self.idle() && self.pending_speech().is_empty()
+    }
+
+    /// Se le contó lo que dijo la persona cerrando el turno: lo que conteste no lo pidió nadie.
+    pub fn told_own_words(&mut self) {
+        self.unasked = true;
+    }
+
+    /// ¿Se le puede contar algo sin cortar ni confundir ningún turno?
+    pub fn free(&self) -> bool {
+        self.between_turns() && !self.unasked && !self.mute
     }
 
     pub fn request(&mut self, id: u64, label: String) {
@@ -116,7 +140,9 @@ impl Turns {
 
     /// ¿Lo que se está escribiendo responde a esta petición (y no hay otra más nueva esperando)?
     pub fn answering(&self, id: u64) -> bool {
-        self.next_asked.is_none() && self.asked.as_ref().is_some_and(|a| a.id == id)
+        !self.unasked
+            && self.next_asked.is_none()
+            && self.asked.as_ref().is_some_and(|a| a.id == id)
     }
 
     pub fn input(&mut self, text: &str) -> Vec<Out> {
@@ -142,6 +168,9 @@ impl Turns {
     }
 
     pub fn output(&mut self, text: &str, realtime: bool) -> Vec<Out> {
+        if self.unasked {
+            return Vec::new(); // lo que se oiga o se pida mientras tanto espera su propia respuesta
+        }
         if self.answer.is_empty() {
             self.id = events::next_id();
             self.blind = self.heard.trim().is_empty();
@@ -200,6 +229,7 @@ impl Turns {
     pub fn generation_complete(&mut self) -> Vec<Out> {
         // Un turno mudo no tiene texto que cerrar: lo resuelve `turn_complete`.
         if self.answer.is_empty() {
+            self.mute = true;
             return Vec::new();
         }
         self.closing = true;
@@ -208,6 +238,9 @@ impl Turns {
 
     /// El servidor cortó la respuesta porque entró otra pregunta: se guarda lo respondido hasta aquí.
     pub fn interrupted(&mut self) -> Vec<Out> {
+        self.mute = false;
+        // Con otro turno aún por cerrar, el cortado es ese y no la respuesta a lo que dijo la persona.
+        self.unasked &= self.closing;
         // El `turnComplete` que sigue es el del turno cortado: aunque aún no hubiera texto, no debe
         // borrar lo oído ni lo pedido.
         self.closing = true;
@@ -218,7 +251,8 @@ impl Turns {
     }
 
     pub fn turn_complete(&mut self) -> Vec<Out> {
-        if std::mem::take(&mut self.closing) {
+        self.mute = false;
+        if std::mem::take(&mut self.closing) || std::mem::take(&mut self.unasked) {
             return Vec::new();
         }
         if !self.answer.is_empty() {
@@ -261,6 +295,65 @@ mod tests {
         );
         assert!(t.turn_complete().is_empty());
         assert!(t.idle());
+    }
+
+    /// La persona dijo algo por el micrófono, el modelo lo contesta y a mitad llega otra cosa.
+    #[test]
+    fn an_answer_to_what_the_person_said_is_never_taken_for_another() {
+        type Meanwhile = fn(&mut Turns);
+        let speech: Meanwhile = |t| drop(t.input("¿cuánto cuesta el plan?"));
+        let button: Meanwhile = |t| t.request(1, "Resumir".into());
+        for (meanwhile, question) in [(speech, "¿cuánto cuesta el plan?"), (button, "Resumir")] {
+            for cut in [false, true] {
+                for started in [false, true] {
+                    let mut t = Turns::default();
+                    t.told_own_words();
+                    if started {
+                        assert!(t.output("París", true).is_empty());
+                    }
+                    meanwhile(&mut t);
+                    assert!(!t.answering(1));
+                    assert!(t.output(" es la capital.", true).is_empty());
+                    if cut {
+                        assert!(t.interrupted().is_empty());
+                    } else {
+                        assert!(t.generation_complete().is_empty());
+                    }
+                    assert!(t.turn_complete().is_empty());
+                    assert!(matches!(
+                        &t.output("Diez.", true)[..],
+                        [Out::Show { text, .. }] if text == "Diez."
+                    ));
+                    assert_eq!(done(&t.generation_complete()), Some((question, "Diez.")));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_end_of_the_previous_turn_is_not_the_end_of_the_answer_nobody_asked_for() {
+        for cut in [false, true] {
+            let mut t = Turns::default();
+            t.input("¿Qué tal?");
+            t.output("Bien.", true);
+            t.generation_complete(); // su audio sigue sonando
+            t.told_own_words();
+            if cut {
+                t.interrupted();
+            }
+            t.turn_complete(); // el del turno anterior
+            assert!(!t.free());
+            assert!(t.output("París.", true).is_empty());
+            t.generation_complete();
+            t.turn_complete();
+            assert!(t.free());
+        }
+        // Tampoco se le cuenta nada entre los dos avisos de un turno mudo: el segundo parecería el suyo.
+        let mut t = Turns::default();
+        t.generation_complete();
+        assert!(!t.free());
+        t.turn_complete();
+        assert!(t.free());
     }
 
     #[test]
