@@ -62,6 +62,11 @@ impl App {
                     self.history.loading = false;
                 }
             }
+            Ev::FilesChosen { erased, paths } => {
+                if erased == self.erase_no {
+                    self.add_attachment_paths(paths);
+                }
+            }
             Ev::Attachments {
                 erased,
                 found,

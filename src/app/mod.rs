@@ -145,6 +145,8 @@ pub struct FilesCard {
     pub reading: usize,
     /// Se pidió el diálogo de archivos; se abre donde está el identificador de la ventana.
     pub pick: bool,
+    /// El diálogo abierto.
+    pub(super) choosing: Option<std::thread::JoinHandle<()>>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]

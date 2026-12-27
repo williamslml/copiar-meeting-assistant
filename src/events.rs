@@ -117,6 +117,11 @@ pub enum Ev {
     },
     /// "Salir" en la bandeja: se guarda lo que quede a medias y se cierra.
     Quit,
+    /// Los archivos que se eligieron para adjuntar.
+    FilesChosen {
+        erased: u64,
+        paths: Vec<std::path::PathBuf>,
+    },
     /// Archivos adjuntos ya leídos. `erased` descarta los que se pidieron antes de borrar todo.
     Attachments {
         erased: u64,
