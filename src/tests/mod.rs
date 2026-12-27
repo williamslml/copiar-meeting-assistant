@@ -2,6 +2,7 @@
 mod flows;
 mod history_export;
 mod history_search;
+mod microphone;
 mod screens;
 mod session_summary;
 mod updates;

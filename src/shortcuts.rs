@@ -10,6 +10,7 @@ pub enum Action {
     MoveRight,
     ToggleVisibility,
     ToggleClickThrough,
+    ToggleMicrophone,
     NextStep,
     PreviousResponse,
     NextResponse,
@@ -41,7 +42,7 @@ const fn shortcut(
 }
 
 /// Todos los atajos, en el orden en que se muestran.
-pub const ALL: [Shortcut; 12] = [
+pub const ALL: [Shortcut; 13] = [
     shortcut(Action::MoveUp, "moveUp", "Ctrl+Up", "Move window up"),
     shortcut(
         Action::MoveDown,
@@ -72,6 +73,13 @@ pub const ALL: [Shortcut; 12] = [
         "toggleClickThrough",
         "Ctrl+M",
         "Toggle click-through",
+    ),
+    // Ctrl+Shift+M apaga el micrófono en Teams: aquí no se puede usar.
+    shortcut(
+        Action::ToggleMicrophone,
+        "toggleMicrophone",
+        "Ctrl+Alt+M",
+        "Turn the microphone on or off",
     ),
     shortcut(
         Action::NextStep,

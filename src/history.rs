@@ -14,6 +14,16 @@ pub struct Turn {
     /// `transcription` es solo lo que se pidió (un botón o un mensaje escrito): no se oyó nada. Las
     /// versiones anteriores no lo anotaban.
     pub asked_only: bool,
+    /// Lo que dijo la persona por el micrófono. Va en su propio turno, sin lo oído ni la respuesta.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub user_said: String,
+}
+
+impl Turn {
+    /// ¿Lo dijo la persona por el micrófono?
+    pub fn is_own(&self) -> bool {
+        !self.user_said.is_empty()
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -69,11 +79,29 @@ impl Session {
     }
 
     pub fn add_turn(&mut self, heard: &str, answer: &str) {
-        self.last_updated = now_ms();
+        let last = self.conversation_history.last();
+        self.last_updated = now_ms().max(last.map_or(0, |turn| turn.timestamp));
         self.conversation_history.push(Turn {
             timestamp: self.last_updated,
             transcription: heard.trim().into(),
             ai_response: answer.trim().into(),
+            ..Default::default()
+        });
+    }
+
+    /// Lo que dijo la persona, en el momento `at` de lo oído. Lo ya anotado no se repite.
+    pub fn add_user_words(&mut self, at: u64, text: &str) {
+        let turns = &mut self.conversation_history;
+        if turns.iter().any(|t| t.is_own() && t.timestamp == at) {
+            return;
+        }
+        // Lo anotado antes ocurrió antes, aunque la app lo leyera más tarde.
+        for turn in turns.iter_mut().rev().take_while(|t| t.timestamp > at) {
+            turn.timestamp = at;
+        }
+        turns.push(Turn {
+            timestamp: at,
+            user_said: text.trim().into(),
             ..Default::default()
         });
     }
@@ -86,7 +114,8 @@ impl Session {
         }
     }
 
-    /// La sesión con lo que nadie contestó, cada cosa en su momento.
+    /// La sesión con lo que nadie contestó, cada cosa en su momento. Lo que dijo la persona de seguido, sin
+    /// nadie en medio, forma un solo turno.
     pub fn with_unanswered<'a>(&self, heard: impl Iterator<Item = (u64, &'a str)>) -> Self {
         let mut whole = self.clone();
         whole
@@ -97,6 +126,14 @@ impl Session {
                 ..Default::default()
             }));
         whole.conversation_history.sort_by_key(|t| t.timestamp);
+        whole.conversation_history.dedup_by(|next, turn| {
+            let same = next.is_own() && turn.is_own();
+            if same {
+                turn.user_said.push(' ');
+                turn.user_said.push_str(&next.user_said);
+            }
+            same
+        });
         whole
     }
 
@@ -272,7 +309,8 @@ mod tests {
         let sessions = load_sessions_from(&dir);
         assert_eq!(sessions.len(), 1);
         assert!(sessions[0].summary.is_none() && sessions[0].language.is_empty());
-        assert!(!sessions[0].conversation_history[0].asked_only);
+        let turn = &sessions[0].conversation_history[0];
+        assert!(!turn.asked_only && turn.user_said.is_empty());
     }
 
     #[test]
@@ -340,6 +378,53 @@ mod tests {
         assert!(file.starts_with(b"DPAPI1"));
         assert_eq!(load_session("7").unwrap().summary, session.summary);
         assert!(load_session("8").is_none());
+    }
+
+    #[test]
+    fn what_the_person_says_goes_in_its_own_turn() {
+        let mut s = Session::new("sales", "");
+        s.add_turn("¿Cuánto cuesta?", "Diez.");
+        let asked = s.last_updated;
+        // La app leyó la respuesta tarde: lo dicho después sigue yendo después.
+        s.add_user_words(asked - 5, " Cuesta diez. ");
+        s.add_user_words(asked - 4, "Al mes.");
+        s.add_user_words(asked - 4, "Al mes."); // ya anotado
+        s.add_turn("¿Y al año?", "Cien.");
+        let whole = s.with_unanswered([(asked - 6, "Hola.")].into_iter());
+        assert_eq!(
+            said(&whole),
+            [
+                ("", "Hola."),
+                ("", "¿Cuánto cuesta?"),
+                ("Cuesta diez. Al mes.", ""),
+                ("", "¿Y al año?")
+            ]
+        );
+        // Un turno normal se guarda como siempre: lo leen también las versiones anteriores.
+        let json = serde_json::to_string(&s.conversation_history[0]).unwrap();
+        assert!(!json.contains("user_said"), "{json}");
+    }
+
+    fn said(s: &Session) -> Vec<(&str, &str)> {
+        let turns = s.conversation_history.iter();
+        turns
+            .map(|t| (t.user_said.as_str(), t.transcription.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn what_the_person_says_is_joined_only_if_nobody_spoke_in_between() {
+        let mut s = Session::default();
+        for (at, text) in [(10, "Uno."), (20, "Dos."), (40, "Tres.")] {
+            s.add_user_words(at, text);
+        }
+        let whole = s.with_unanswered([(30, "Ajá.")].into_iter());
+        assert_eq!(
+            said(&whole),
+            [("Uno. Dos.", ""), ("", "Ajá."), ("Tres.", "")]
+        );
+        // Lo que se anota no cambia: al guardar otra vez, sale lo mismo.
+        assert_eq!(s.conversation_history.len(), 3);
     }
 
     #[test]

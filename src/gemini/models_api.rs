@@ -1,6 +1,6 @@
 //! La lista de modelos que Google ofrece a una clave. También sirve para probarla.
 use super::Endpoint;
-use crate::models::{is_vision_candidate, ModelList};
+use crate::models::{is_vision_candidate, only_transcribes, ModelList};
 use crate::service_errors::{http_error, scrub};
 use serde_json::Value;
 use std::time::Duration;
@@ -54,7 +54,12 @@ fn add_page(out: &mut ModelList, page: &Value) {
         };
         let name = name.trim_start_matches("models/");
         if has("bidiGenerateContent") {
-            out.live.push(name.to_string());
+            let list = if only_transcribes(name) {
+                &mut out.transcription
+            } else {
+                &mut out.live
+            };
+            list.push(name.to_string());
         }
         if has("generateContent") && is_vision_candidate(name) {
             out.vision.push(name.to_string());
@@ -101,6 +106,18 @@ mod tests {
         assert!(!is_transient(&error));
         assert!(is_transient("504 Gateway Timeout: x") && is_transient("408 Request Timeout: x"));
         assert!(!is_transient("400 Bad Request: at most 504 tokens"));
+    }
+
+    #[test]
+    fn a_model_that_only_transcribes_is_not_offered_for_the_session() {
+        let live = |name: &str| serde_json::json!({ "name": name, "supportedGenerationMethods": ["bidiGenerateContent"] });
+        let page = serde_json::json!({ "models": [
+            live("models/gemini-live-1"), live("models/gemini-transcribe-live-1"),
+        ] });
+        let mut list = ModelList::default();
+        add_page(&mut list, &page);
+        assert_eq!(list.live, ["gemini-live-1"]);
+        assert_eq!(list.transcription, ["gemini-transcribe-live-1"]);
     }
 
     #[tokio::test(flavor = "multi_thread")]

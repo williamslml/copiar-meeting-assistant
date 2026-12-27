@@ -1,12 +1,13 @@
 //! Una conexión con Gemini Live, desde que se abre hasta que se corta.
-use super::session::State;
+use super::session::{State, OWN_KEPT};
 use super::waiting::Request;
 use super::{
     audio_message, frame_message, live_url,
-    protocol::{context_message, Exchange},
-    setup_message, text_message, CARRIED_WAIT, CONNECT_TIMEOUT, FRAME_SETTLE,
+    protocol::{context_message, forgets_open_turns, own_words, own_words_message, Exchange},
+    setup_message, text_message, CARRIED_WAIT, CONNECT_TIMEOUT, FRAME_SETTLE, REACTION_WAIT,
 };
 use crate::events::{next_id, Cmd, Ev};
+use crate::heard::from_others;
 use crate::service_errors::{error_advice, is_quota_error, scrub};
 use crate::status::Status;
 use crate::turns::{should_show, Out, Turns};
@@ -43,6 +44,10 @@ struct Connection<'a> {
     sink: SplitSink<Socket, Message>,
     ready: bool,
     leaving: bool,
+    /// Se está enviando audio del sistema: alguien habla.
+    hearing: bool,
+    /// Dejó de llegar audio: hasta cuándo puede el servidor empezar a contestar lo que oyó.
+    reacting: Option<Instant>,
     /// Hasta cuándo se espera la respuesta a una petición antes de dar la conexión por perdida.
     reply_deadline: Option<Instant>,
     /// Seguían hablando al cambiar de clave: hasta cuándo se espera a que el servidor conteste por su
@@ -56,26 +61,33 @@ pub async fn serve(
     rx: &mut UnboundedReceiver<Cmd>,
     turns: &mut Turns,
 ) -> Outcome {
-    let p = &state.params;
-    let url = live_url(&p.base_url, &p.api_key);
+    let url = live_url(&state.params.base_url, &state.params.api_key);
     let connecting = tokio_tungstenite::connect_async(url);
-    let ws = match tokio::time::timeout(CONNECT_TIMEOUT, connecting).await {
+    let connecting = tokio::time::timeout(CONNECT_TIMEOUT, connecting);
+    let ws = match state.meanwhile(rx, connecting).await {
         Ok(Ok((ws, _))) => ws,
-        Ok(Err(e)) => return Outcome::NeverConnected(scrub(&e.to_string(), &p.api_key)),
+        Ok(Err(e)) => {
+            return Outcome::NeverConnected(scrub(&e.to_string(), &state.params.api_key));
+        }
         Err(_) => return Outcome::NeverConnected("tiempo de espera agotado al conectar".into()),
     };
     // Lo pedido mientras no había conexión se conserva; el audio acumulado se descarta.
-    while let Ok(cmd) = rx.try_recv() {
-        state.waiting.keep(cmd, state.reconnecting);
+    for cmd in std::mem::take(&mut state.unread) {
+        state.keep(cmd);
     }
     let (sink, stream) = ws.split();
     let setup = setup_with_memory(state);
+    if state.reconnecting {
+        state.waiting.untold.clear(); // va en la memoria
+    }
     let mut connection = Connection {
         state,
         turns,
         sink,
         ready: false,
         leaving: false,
+        hearing: false,
+        reacting: None,
         reply_deadline: None,
         carried_deadline: None,
     };
@@ -107,7 +119,10 @@ fn setup_with_memory(state: &State) -> Value {
     } else {
         RESUME_TURNS.1
     };
-    let mut memory = context_message(&state.history, turns, p.other_side).unwrap_or_default();
+    let mut own = state.own.clone();
+    // También lo que espera detrás de una pregunta sin contestar.
+    own.extend(state.heard.lock().map(|h| h.aside()).unwrap_or_default());
+    let mut memory = context_message(&state.history, turns, &own, p.other_side).unwrap_or_default();
     // Otra clave puede ser otro modelo: se le cuenta además lo último que se oyó.
     if state.waiting.switching {
         let said = state
@@ -152,12 +167,19 @@ impl Connection<'_> {
                     }
                     self.ask_spoken(said).await?;
                 }
+                () = tokio::time::sleep_until(self.reacting.unwrap_or(setup_deadline)), if self.reacting.is_some() => {
+                    self.reacting = None; // lo que sonó no era una voz: nadie va a contestar
+                    self.tell_own_words().await?;
+                }
                 cmd = rx.recv() => self.command(cmd.ok_or(Outcome::UserClosed)?).await?,
                 incoming = stream.next() => {
                     if let Some(message) = self.read(incoming)? {
                         self.message(&message).await?;
                     }
                 }
+            }
+            if self.turns.between_turns() {
+                self.state.settle_own_words();
             }
         }
     }
@@ -195,15 +217,23 @@ impl Connection<'_> {
     /// Algo que pide la app.
     async fn command(&mut self, cmd: Cmd) -> Result<(), Outcome> {
         if !self.ready {
-            self.state.waiting.keep(cmd, self.state.reconnecting);
+            self.state.keep(cmd);
             return Ok(());
         }
         let message = match cmd {
             Cmd::Audio(bytes) => {
                 self.still_carrying();
+                self.sounds(true);
                 audio_message(Some(&bytes))
             }
-            Cmd::AudioEnd => audio_message(None),
+            Cmd::AudioEnd => {
+                self.sounds(false);
+                audio_message(None)
+            }
+            said @ Cmd::UserSaid(_) => {
+                self.state.keep(said);
+                return self.tell_own_words().await;
+            }
             Cmd::Frame(b64) => frame_message(&b64),
             Cmd::Text {
                 id,
@@ -215,7 +245,7 @@ impl Connection<'_> {
                 self.carried_deadline = None; // lo que se venía diciendo queda como contexto de esta petición
                 let limit = self.reply_limit();
                 self.reply_deadline.get_or_insert(limit);
-                let message = text_message(&text);
+                let message = self.request_message(&text);
                 self.state.waiting.request = Some(Request {
                     id,
                     label,
@@ -229,6 +259,12 @@ impl Connection<'_> {
         self.send_or_drop(message).await
     }
 
+    /// Se envía audio del sistema, o se dejó de enviar.
+    fn sounds(&mut self, on: bool) {
+        self.hearing = on;
+        self.reacting = (!on).then(|| Instant::now() + REACTION_WAIT);
+    }
+
     /// Envía una petición guardada y empieza a esperar su respuesta.
     async fn ask(&mut self, request: &Request) -> Result<(), Outcome> {
         if request.spoken {
@@ -236,8 +272,36 @@ impl Connection<'_> {
         } else {
             self.turns.request(request.id, request.label.clone());
         }
-        self.send_or_drop(text_message(&request.text)).await?;
+        let message = self.request_message(&request.text);
+        self.send_or_drop(message).await?;
         self.reply_deadline = Some(self.reply_limit());
+        Ok(())
+    }
+
+    /// Una petición, con lo que dijo la persona por el micrófono y aún no sabe esta conexión: enviado
+    /// aparte podría llegar después de ella.
+    fn request_message(&mut self, text: &str) -> Value {
+        let own = std::mem::take(&mut self.state.waiting.untold);
+        if own.is_empty() {
+            return text_message(text);
+        }
+        text_message(&format!("{}\n\n{text}", own_words(&own)))
+    }
+
+    /// Cuenta lo que dijo la persona cuando no interrumpe nada: un mensaje así corta la respuesta que se
+    /// esté escribiendo o por empezar. Si no, espera a que acabe el turno.
+    async fn tell_own_words(&mut self) -> Result<(), Outcome> {
+        let listening = self.hearing || self.reacting.is_some();
+        if listening || !self.turns.free() || self.state.waiting.untold.is_empty() {
+            return Ok(());
+        }
+        let model = &self.state.params.model;
+        let message = own_words_message(&self.state.waiting.untold, model);
+        if forgets_open_turns(model) {
+            self.turns.told_own_words();
+        }
+        self.send_or_drop(message).await?;
+        self.state.waiting.untold.clear();
         Ok(())
     }
 
@@ -251,7 +315,7 @@ impl Connection<'_> {
         let request = Request {
             id: next_id(),
             label: said.clone(),
-            text: said,
+            text: from_others(&said),
             frame: None,
             spoken: true,
         };
@@ -311,10 +375,10 @@ impl Connection<'_> {
             }
         }
         // Aviso de cierre: se cambia de conexión cuando no hay nada a medias.
-        if self.leaving && self.turns.idle() && self.turns.pending_speech().is_empty() {
+        if self.leaving && self.turns.between_turns() {
             return Err(Outcome::Rotate);
         }
-        Ok(())
+        self.tell_own_words().await
     }
 
     /// El servidor aceptó la configuración: se envía ahora lo que se pidió sin conexión.
@@ -343,6 +407,7 @@ impl Connection<'_> {
         self.state.waiting.switching = false;
         let speaking = self.state.waiting.held.iter().any(Option::is_some);
         while let Some(audio) = self.state.waiting.held.pop_front() {
+            self.sounds(audio.is_some());
             self.send_or_drop(audio_message(audio.as_deref())).await?;
         }
         // Se retira solo ahora: si un envío falla, la conexión siguiente todavía lo tiene.
@@ -353,7 +418,7 @@ impl Connection<'_> {
             Some(said) => self.ask_spoken(said).await?,
             None => {}
         }
-        Ok(())
+        self.tell_own_words().await
     }
 
     fn server_error(&self, err: &Value) -> Result<(), Outcome> {
@@ -373,6 +438,7 @@ impl Connection<'_> {
     /// al cambiar de clave si el servidor cerró el turno sin contestarlo.
     fn content(&mut self, content: &Value) -> Option<String> {
         self.reply_deadline = None; // el servidor contesta
+        self.reacting = None;
         let text = |path: &str| content.pointer(path).and_then(Value::as_str);
         let flag = |name: &str| content.get(name).and_then(Value::as_bool).unwrap_or(false);
         let mut out = Vec::new();
@@ -418,24 +484,110 @@ impl Connection<'_> {
             }
             self.state.em.status(Status::Listening);
         }
-        self.state
-            .remember_consumed(&before, &self.turns.pending_speech());
-        self.state.deliver(out);
+        let after = self.turns.pending_speech();
+        let asked_again = unanswered.is_some();
+        self.state.close_turn(&before, &after, out, asked_again);
+        if let Ok(mut h) = self.state.heard.lock() {
+            h.set_next(self.turns.next_speech());
+        }
         unanswered
     }
 }
 
 impl State {
+    /// Cierra lo que terminó, con lo oído `before` y `after`: a la memoria, al historial y, detrás, lo que
+    /// dijo la persona, aunque ya se oiga la pregunta siguiente. Lo que se va a preguntar por escrito
+    /// (`asked_again`) aún espera su respuesta, y lo que dijo la persona va detrás de ella.
+    pub fn close_turn(&mut self, before: &str, after: &str, out: Vec<Out>, asked_again: bool) {
+        let consumed = self.remember_consumed(before, after);
+        let answered = out.iter().any(|o| matches!(o, Out::Done { .. }));
+        self.deliver(out);
+        if answered || (consumed && !asked_again) {
+            self.place_own_words();
+        }
+    }
+
     /// A la memoria pasa solo lo que consumió el turno que se cierra; el resto es la pregunta siguiente.
-    pub fn remember_consumed(&self, before: &str, after: &str) {
+    /// Devuelve si consumió algo.
+    fn remember_consumed(&self, before: &str, after: &str) -> bool {
         if after == before {
-            return;
+            return false;
         }
         if let Ok(mut h) = self.heard.lock() {
             h.set_current(before.strip_suffix(after).unwrap_or(before));
             h.finish_turn();
             h.set_current(after);
         }
+        true
+    }
+
+    /// Espera a `wait` sin dejar de atender lo que llega.
+    pub async fn meanwhile<T>(
+        &mut self,
+        rx: &mut UnboundedReceiver<Cmd>,
+        wait: impl std::future::Future<Output = T>,
+    ) -> T {
+        tokio::pin!(wait);
+        let done = loop {
+            tokio::select! {
+                done = &mut wait => break done,
+                Some(cmd) = rx.recv() => self.set_aside(cmd),
+            }
+        };
+        self.catch_up(rx);
+        done
+    }
+
+    /// Atiende lo que ya había llegado.
+    pub fn catch_up(&mut self, rx: &mut UnboundedReceiver<Cmd>) {
+        while let Ok(cmd) = rx.try_recv() {
+            self.set_aside(cmd);
+        }
+    }
+
+    /// Sin conexión, lo que dijo la persona se anota, y las respuestas por HTTP ya cuentan con ello. Lo demás
+    /// espera a que se conecte.
+    fn set_aside(&mut self, cmd: Cmd) {
+        if matches!(cmd, Cmd::UserSaid(_)) {
+            self.keep(cmd);
+            self.settle_own_words();
+        } else {
+            self.unread.push(cmd);
+        }
+    }
+
+    /// Guarda lo que llega para cuando haya conexión, y lo que dijo la persona, para no olvidarlo.
+    pub fn keep(&mut self, cmd: Cmd) {
+        if let Cmd::UserSaid(text) = &cmd {
+            if let Ok(mut h) = self.heard.lock() {
+                h.user_said(text);
+            }
+        }
+        self.waiting.keep(cmd, self.reconnecting);
+    }
+
+    /// Sin nada a medias en la conexión, lo que dijo la persona va al historial al momento. Salvo que la
+    /// siguiente deba contestar algo: ese turno sigue abierto, y va detrás de él.
+    pub fn settle_own_words(&mut self) {
+        let asked = |cmd: &Cmd| matches!(cmd, Cmd::Text { .. });
+        let open = self.waiting.carried.is_some()
+            || self.waiting.request.is_some()
+            || self.unread.iter().any(asked);
+        if !open {
+            self.place_own_words();
+        }
+    }
+
+    /// Lo que dijo la persona durante el turno que acaba de terminar va detrás de él, en el historial y en
+    /// la memoria.
+    pub fn place_own_words(&mut self) {
+        let placed = self.heard.lock().map(|mut h| h.place_own_words());
+        for (at, text) in placed.unwrap_or_default() {
+            self.own.push(text.clone());
+            self.em.emit(Ev::UserSaid { at, text });
+        }
+        let extra = self.own.len().saturating_sub(OWN_KEPT);
+        self.own.drain(..extra); // sin respuestas no hay turno que las recoja
     }
 
     /// Entrega lo que salió de los turnos y recuerda las respuestas terminadas para poder reconectar.
@@ -456,6 +608,7 @@ impl State {
                     }
                     let heard = !said.is_empty();
                     self.history.push(Exchange {
+                        own: std::mem::take(&mut self.own),
                         request,
                         said,
                         answer: answer.clone(),

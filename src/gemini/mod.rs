@@ -7,6 +7,9 @@ mod protocol;
 mod session;
 #[cfg(test)]
 mod session_tests;
+mod transcriber;
+#[cfg(test)]
+mod transcriber_tests;
 mod waiting;
 
 pub use http::{analyze, Analysis, ANALYSIS_LIMIT};
@@ -14,6 +17,7 @@ pub use keyring::Spare;
 pub use models_api::list_models;
 pub use protocol::{audio_message, frame_message, live_url, setup_message, text_message};
 pub use session::{Session, SessionParams, MIN_ROTATE};
+pub use transcriber::{Transcriber, TranscriberParams};
 
 use std::time::Duration;
 
@@ -27,6 +31,8 @@ const HTTP_IDLE: Duration = Duration::from_secs(25);
 pub const FRAME_SETTLE: Duration = Duration::from_millis(1000);
 /// Cuánto se espera a que el servidor conteste por su cuenta lo que se seguía diciendo al cambiar de clave.
 const CARRIED_WAIT: Duration = Duration::from_secs(4);
+/// Cuánto puede tardar el servidor en dar señales de lo que oyó. Un mensaje antes cortaría su respuesta.
+const REACTION_WAIT: Duration = Duration::from_secs(4);
 /// Aviso que acompaña a una respuesta que quedó a medias (clave de texto para `i18n`).
 pub const CUT_NOTE: &str = "(The answer was cut off: the connection was interrupted. Ask again.)";
 

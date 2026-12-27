@@ -24,5 +24,6 @@ Qué se prueba en este proyecto y cómo.
 - Los archivos temporales y los datos de la app salen de `src/testing.rs`: se borran solos y una prueba nunca toca los datos reales.
 - Una prueba nunca escucha el audio, captura la pantalla ni llama a Google: usa `System::fake`.
 - Para cambiar pantallas sin cambiar su aspecto, ejecuta `cargo test every_screen` con `COPIAR_SHAPES=<carpeta>` antes y después, y compara las dos carpetas.
-- El banco de `src/e2e.rs` lee la clave y el modelo guardados por la app, sin escribir nada. Los pasos `corte` y `sin_cuota` cortan de verdad la conexión con Gemini para probar qué pasa al reconectar. `dicho` añade turnos oídos desde un archivo de texto y `cierre` pide el resumen.
+- El banco de `src/e2e.rs` lee la clave y el modelo guardados por la app, sin escribir nada. Los pasos `corte` y `sin_cuota` cortan de verdad la conexión con Gemini para probar qué pasa al reconectar. `microfono` dice un WAV por el micrófono, con otro sonando a la vez (`sounding`) y su eco (`echo`) si se quiere. `dicho` añade turnos oídos desde un archivo de texto (los que empiezan por `[User said]: `, de la persona) y `cierre` pide el resumen, con otro modelo si se indica en `COPIAR_E2E_SUMMARY_MODEL`.
+- Las pruebas con el micrófono real cuentan niveles y bloques, nunca guardan audio. Las voces son sintéticas.
 - Comando: `cargo test`.

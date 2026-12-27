@@ -9,6 +9,7 @@ mod export;
 mod files;
 mod history_edit;
 mod inbox;
+mod microphone;
 mod own_profiles;
 mod saving;
 mod session;
@@ -21,8 +22,8 @@ pub use self::{
     actions::busy_shortcuts_message, demo::sessions as demo_sessions, window::LIVE_MIN_SIZE,
 };
 pub use self::{
-    answers::Answers, audio_test::AudioTest, saving::forget_typed_text, summary::Summarizing,
-    window::MIN_SIZE,
+    answers::Answers, audio_test::AudioTest, microphone::MicrophoneState,
+    saving::forget_typed_text, summary::Summarizing, window::MIN_SIZE,
 };
 
 use crate::{
@@ -70,6 +71,8 @@ pub enum TestState {
 pub struct Live {
     pub session: Session,
     pub capture: Capture,
+    /// Abierto solo si la persona lo activó y no lo apagó durante la sesión.
+    microphone: Option<microphone::Microphone>,
     pub started: Instant,
     /// Ya se dijo si la salida de audio se pudo abrir.
     audio_checked: bool,
@@ -221,6 +224,8 @@ pub struct App {
     pub models: Vec<String>,
     /// Modelos para capturas, por orden: si uno falla se prueba el siguiente.
     pub vision_models: Vec<String>,
+    /// El que pasa a texto lo que se dice por el micrófono.
+    pub transcription_model: Option<String>,
     pub evals: Evaluation,
 
     pub live: Option<Live>,
@@ -255,6 +260,8 @@ pub struct App {
     /// Atajo que se está cambiando.
     pub capturing_keybind: Option<String>,
     pub confirm_delete_all: bool,
+    /// Se está leyendo el aviso previo a activar el micrófono.
+    pub confirm_microphone: bool,
     pub settings_msg: String,
     pub icon_tiles: Vec<(appicon::Style, egui::TextureHandle)>,
     pub header_icon: Option<(appicon::Style, egui::TextureHandle)>,
@@ -300,6 +307,7 @@ impl App {
             test: TestState::Idle,
             models: Vec::new(),
             vision_models: Vec::new(),
+            transcription_model: None,
             evals: Evaluation {
                 results: evals::load(),
                 ..Default::default()
@@ -333,6 +341,7 @@ impl App {
             profile: Default::default(),
             capturing_keybind: None,
             confirm_delete_all: false,
+            confirm_microphone: false,
             settings_msg: String::new(),
             icon_tiles: Vec::new(),
             header_icon: None,
@@ -392,6 +401,7 @@ impl App {
         }
         self.watch_audio();
         self.save_heard();
+        self.watch_microphone();
         self.tick_audio_test(ctx);
     }
 }

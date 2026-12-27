@@ -1,16 +1,18 @@
-//! Captura del audio del sistema. No abre ningún micrófono: solo el dispositivo de salida
-//! predeterminado, en modo loopback.
+//! Captura del audio del sistema: el dispositivo de salida predeterminado, en modo loopback. El
+//! micrófono solo se abre con `start_microphone`, cuando la persona lo activó.
 mod device;
+mod echo;
 mod resampler;
 
-pub use device::start;
+pub use device::{start, start_microphone};
 #[cfg(test)]
 pub use resampler::hangover_chunks;
 pub use resampler::VOICE_RMS;
 
+use self::echo::Reference;
 use crate::clock::now_ms;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// Resultado de la prueba de audio previa a la reunión.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -34,6 +36,18 @@ pub fn check_level(peak: f32) -> AudioCheck {
     }
 }
 
+/// En qué está el dispositivo que se escucha.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Device {
+    #[default]
+    Opening,
+    Open,
+    /// No hay ninguno, o no se deja abrir.
+    Missing,
+    /// Windows no deja que las aplicaciones lo usen.
+    Denied,
+}
+
 /// Lo que se cuentan la captura y su hilo.
 #[derive(Clone)]
 struct Signals {
@@ -45,6 +59,9 @@ struct Signals {
     last_sound: Arc<AtomicU64>,
     /// Si la salida se pudo abrir, cuando se sabe.
     opened: Arc<OnceLock<bool>>,
+    device: Arc<Mutex<Device>>,
+    /// Lo que suena por la salida, para reconocer su eco en el micrófono.
+    output: Reference,
 }
 
 impl Signals {
@@ -56,7 +73,21 @@ impl Signals {
             peak: Default::default(),
             last_sound: Arc::new(AtomicU64::new(now_ms())),
             opened: Default::default(),
+            device: Default::default(),
+            output: Default::default(),
         }
+    }
+    /// Las de un micrófono que acompaña a esta captura: se pausan a la vez.
+    fn for_microphone(&self) -> Self {
+        Self {
+            paused: self.paused.clone(),
+            output: self.output.clone(),
+            ..Self::new()
+        }
+    }
+    fn set_device(&self, device: Device) {
+        *self.device.lock().unwrap_or_else(PoisonError::into_inner) = device;
+        let _ = self.opened.set(device == Device::Open); // solo cuenta la primera vez
     }
     fn set_level(&self, level: f32) {
         self.level.store(level.to_bits(), Ordering::Relaxed);
@@ -66,6 +97,7 @@ impl Signals {
     }
 }
 
+#[cfg_attr(test, derive(Clone))]
 pub struct Capture(Signals);
 
 impl Capture {
@@ -76,15 +108,39 @@ impl Capture {
     }
     #[cfg(test)]
     pub fn opening(result: Option<bool>) -> Self {
-        let signals = Signals::new();
+        let capture = Self(Signals::new());
         if let Some(opened) = result {
-            let _ = signals.opened.set(opened);
+            capture.report(if opened {
+                Device::Open
+            } else {
+                Device::Missing
+            });
         }
-        Self(signals)
+        capture
+    }
+    /// Lo que contaría su hilo sobre el dispositivo.
+    #[cfg(test)]
+    pub fn report(&self, device: Device) {
+        self.0.set_device(device);
+    }
+    /// Un micrófono que no abre ningún dispositivo y acompaña a `system`.
+    #[cfg(test)]
+    pub fn beside(system: &Self) -> Self {
+        let capture = Self(system.0.for_microphone());
+        capture.report(Device::Open);
+        capture
+    }
+    #[cfg(test)]
+    pub fn is_stopped(&self) -> bool {
+        self.0.stop.load(Ordering::SeqCst)
     }
     /// ¿Se pudo abrir la salida de audio? Nada mientras se está abriendo.
     pub fn opened(&self) -> Option<bool> {
         self.0.opened.get().copied()
+    }
+    /// En qué está ahora el dispositivo.
+    pub fn device(&self) -> Device {
+        *self.0.device.lock().unwrap_or_else(PoisonError::into_inner)
     }
     /// Detiene la captura y devuelve el nivel más alto que se oyó.
     pub fn stop(&self) -> f32 {
@@ -111,6 +167,43 @@ impl Capture {
     /// Milisegundos sin detectar sonido en el audio del sistema.
     pub fn silent_for_ms(&self) -> u64 {
         now_ms().saturating_sub(self.0.last_sound.load(Ordering::Relaxed))
+    }
+}
+
+/// Los dos oídos de una sesión sin dispositivos: lo que suena y lo que se dice pasan por el mismo camino
+/// que en la app, a su ritmo real (el banco de `e2e`).
+#[cfg(test)]
+pub struct Ears {
+    system: resampler::Resampler,
+    microphone: resampler::Resampler,
+}
+
+#[cfg(test)]
+impl Ears {
+    pub fn new(
+        system: tokio::sync::mpsc::UnboundedSender<crate::events::Cmd>,
+        microphone: tokio::sync::mpsc::UnboundedSender<crate::events::Cmd>,
+        silence_ms: u32,
+    ) -> Self {
+        let signals = Signals::new();
+        let beside = signals.for_microphone();
+        let mut ears = Self {
+            system: resampler::Resampler::new(system, signals, silence_ms),
+            microphone: resampler::Resampler::microphone(microphone, beside, silence_ms),
+        };
+        ears.system.set_input(1, 24_000.0);
+        ears.microphone.set_input(1, 24_000.0);
+        ears
+    }
+
+    /// 100 ms de cada lado, a 24 kHz. Si no suena nada, como en Windows, no llega ningún dato.
+    pub fn hear(&mut self, sounding: &[f32], said: &[f32]) {
+        if sounding.iter().all(|s| *s == 0.0) {
+            self.system.idle();
+        } else {
+            self.system.process(sounding, |s| s);
+        }
+        self.microphone.process(said, |s| s);
     }
 }
 

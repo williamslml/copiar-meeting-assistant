@@ -111,6 +111,7 @@ impl App {
         self.view = view;
         // Un borrado a medio confirmar no puede seguir esperando al volver.
         self.confirm_delete_all = false;
+        self.confirm_microphone = false;
         self.history.confirm_row = None;
         self.history.confirm_item = None;
         self.profile.confirm_delete = None;

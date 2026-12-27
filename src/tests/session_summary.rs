@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Lo que contesta Gemini cuando todo va bien.
-fn written(title: &str) -> Script {
+pub(super) fn written(title: &str) -> Script {
     let summary = json!({
         "title": title, "text": "Hablaron del precio.", "decisions": ["Contratar el plan Básico"],
         "tasks": ["Enviar el contrato el lunes"], "followUp": "Hola, [nombre]: gracias.",
@@ -218,12 +218,16 @@ fn what_nobody_answers_is_saved_during_the_session_too() {
 
 #[test]
 fn a_session_in_which_nothing_was_heard_is_not_sent() {
+    let noted = |a: &App| {
+        let record = a.meeting.record.as_ref();
+        record.is_some_and(|s| s.conversation_history.len() == 1)
+    };
     let (mut w, google) = open(|_| written("a"));
     let mut ws = start(&mut w, &google);
     w.app.quick_ask("Resumir", "Resume");
     google.live.read(&mut ws);
     google.live.answer(&mut ws, "", "No he oído nada.");
-    w.wait("la respuesta", |a| !a.meeting.answers.is_empty());
+    w.wait("la respuesta guardada", noted);
     w.app.end_session();
     drop(ws);
     // Lo mismo, con un ruido transcrito como un signo suelto.
@@ -232,7 +236,7 @@ fn a_session_in_which_nothing_was_heard_is_not_sent() {
     w.app.quick_ask("Resumir", "Resume");
     google.live.read(&mut ws);
     google.live.answer(&mut ws, "", "No he oído nada.");
-    w.wait("la respuesta", |a| !a.meeting.answers.is_empty());
+    w.wait("la respuesta guardada", noted);
     w.app.end_session();
     drop(ws);
     let _empty = start(&mut w, &google);

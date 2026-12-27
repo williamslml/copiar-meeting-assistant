@@ -78,8 +78,13 @@ pub fn markdown(s: &Session, profiles: &[CustomProfile], lang: Lang) -> String {
         out.push_str(&summary_markdown(summary, lang));
     }
     for t in &s.conversation_history {
-        let (at, heard) = (time(t.timestamp), t.transcription.trim());
-        out.push_str(&format!("## {at}\n\n> {heard}\n\n"));
+        let at = time(t.timestamp);
+        if t.is_own() {
+            let you = lang.tr("You");
+            out.push_str(&format!("## {at} ({you})\n\n{}\n\n", t.user_said));
+            continue;
+        }
+        out.push_str(&format!("## {at}\n\n> {}\n\n", t.transcription.trim()));
         // Lo que nadie contestó no tiene respuesta.
         if !t.ai_response.trim().is_empty() {
             out.push_str(&format!("{}\n\n", t.ai_response.trim()));
@@ -207,7 +212,7 @@ fn said_or_seen(s: &Session, query: &str) -> bool {
     let screens = s.screen_analysis_history.iter();
     let summary = s.summary.iter();
     turns
-        .flat_map(|t| [&t.transcription, &t.ai_response])
+        .flat_map(|t| [&t.transcription, &t.ai_response, &t.user_said])
         .chain(screens.map(|a| &a.response))
         .chain(
             summary
@@ -380,6 +385,20 @@ mod tests {
         s.profile = None;
         s.created_at = 1_700_049_600_000;
         assert_eq!(file_name(&s, &[], Lang::En), format!("{when} Session.md"));
+    }
+
+    #[test]
+    fn what_the_person_said_is_copied_and_found_as_theirs() {
+        let mut s = Session::new("sales", "");
+        s.add_turn("¿Cuánto cuesta?", "Diez");
+        s.add_user_words(s.last_updated, "La instalación va incluida.");
+        let at = time(s.last_updated);
+        let text = markdown(&s, &[], Lang::Es);
+        assert!(
+            text.ends_with(&format!("## {at} (Tú)\n\nLa instalación va incluida.\n\n")),
+            "{text}"
+        );
+        assert_eq!(found(&[s, Session::default()], "INSTALACION"), [0]);
     }
 
     #[test]

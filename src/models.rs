@@ -11,6 +11,27 @@ pub const NO_COMPATIBLE_MODEL: &str =
 pub struct ModelList {
     pub live: Vec<String>,
     pub vision: Vec<String>,
+    /// Los que solo transcriben en vivo: no conversan. Las listas de versiones anteriores no lo traen.
+    #[serde(default)]
+    pub transcription: Vec<String>,
+}
+
+/// ¿Es un modelo en vivo que solo transcribe?
+pub fn only_transcribes(name: &str) -> bool {
+    name.contains("transcribe")
+}
+
+/// El que transcribe el micrófono: de la familia propia ("gemini-transcribe-…", que cuenta sus versiones
+/// desde 1), el más nuevo y estable.
+pub fn transcription_model(models: &[String]) -> Option<String> {
+    let rank = |m: &str| {
+        (
+            m.starts_with("gemini-transcribe-"),
+            is_stable(m),
+            version_of(m),
+        )
+    };
+    models.iter().max_by_key(|m| rank(m)).cloned()
 }
 
 /// Versión que aparece en el nombre ("gemini-3.1-flash-…" → 310). Sin número, 0.
@@ -116,6 +137,23 @@ mod tests {
             Some("gemini-3.1-flash-live-preview")
         );
         assert_eq!(provisional_model(&[]), None);
+    }
+
+    #[test]
+    fn the_microphone_is_transcribed_with_the_newest_model_of_its_family() {
+        let list = v(&[
+            "gemini-3.5-transcribe-live",
+            "gemini-transcribe-live-1",
+            "gemini-transcribe-live-2-preview",
+        ]);
+        assert_eq!(
+            transcription_model(&list).as_deref(),
+            Some("gemini-transcribe-live-1")
+        );
+        assert_eq!(transcription_model(&[]), None);
+        // La lista que guardó una versión anterior no los trae.
+        let old: ModelList = serde_json::from_str(r#"{"live":["a"],"vision":[]}"#).unwrap();
+        assert!(old.transcription.is_empty());
     }
 
     #[test]

@@ -9,6 +9,7 @@ Una decisión por archivo, `NNNN-titulo-en-kebab-case.md`, numerado desde `0001`
 | Número | Decisión | Estado |
 |---|---|---|
 | [0001](0001-modulos-por-capas.md) | Módulos por capas, con dependencias en un solo sentido | Accepted |
+| [0002](0002-microfono-en-su-propia-conexion.md) | El micrófono, en su propia conexión que solo transcribe | Accepted |
 
 ## Reemplazadas
 

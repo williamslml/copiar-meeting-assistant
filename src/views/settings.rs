@@ -14,6 +14,7 @@ impl App {
         self.page_title(ui, self.lang.tr("Settings"), None);
         let cards = [
             Self::capture_card,
+            Self::microphone_card,
             Self::answers_card,
             Self::language_card,
             Self::icon_card,
@@ -53,6 +54,55 @@ impl App {
         });
     }
 
+    /// Apagado de fábrica. Al activarlo se lee antes qué implica.
+    fn microphone_card(&mut self, ui: &mut egui::Ui) {
+        let (pal, lang) = (self.pal, self.lang);
+        card_title(ui, &pal, lang.tr("Microphone"));
+        let just_asked = ui.make_persistent_id("microphone_just_asked");
+        let title = lang.tr("Listen to my microphone too");
+        let about = lang.tr("So the AI also knows what you said. It is only open during a session, and you can turn it off at any time.");
+        setting_row(ui, &pal, title, Some(about), |ui| {
+            let mut on = self.prefs.microphone;
+            let resp = toggle(ui, &pal, &mut on);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, on, title));
+            if resp.changed() {
+                if on {
+                    self.confirm_microphone = !self.confirm_microphone;
+                    ui.data_mut(|d| d.insert_temp(just_asked, true));
+                } else {
+                    self.deactivate_microphone();
+                }
+            }
+        });
+        if !self.confirm_microphone {
+            return;
+        }
+        divider(ui, &pal);
+        ui.add_space(6.0);
+        for text in [
+            "During a session your microphone will be open, and what you say will be sent to Google to turn it into text. Your words, not the audio, are kept in the history.",
+            "Anyone near you can be heard. Follow the rules of your meeting and the law on recording conversations.",
+            "Use headphones: with speakers, the app discards the other person's voice, but it can miss what you say at the same time.",
+        ] {
+            ui.label(RichText::new(lang.tr(text)).size(13.0));
+            ui.add_space(4.0);
+        }
+        ui.horizontal_wrapped(|ui| {
+            let activate = lang.tr("Activate microphone");
+            if button(ui, &pal, Some(ICON_MIC), activate, true, None).clicked() {
+                self.activate_microphone();
+            }
+            let cancel = button(ui, &pal, None, lang.tr("Cancel"), false, None);
+            // En la ventana mínima, los botones quedan por debajo de la vista: se baja hasta ellos.
+            if ui.data_mut(|d| d.remove_temp::<bool>(just_asked)).is_some() {
+                cancel.scroll_to_me(None);
+            }
+            if cancel.clicked() {
+                self.confirm_microphone = false;
+            }
+        });
+    }
+
     fn answers_card(&mut self, ui: &mut egui::Ui) {
         let (pal, lang) = (self.pal, self.lang);
         card_title(ui, &pal, lang.tr("Answers"));
@@ -77,7 +127,7 @@ impl App {
         self.toggle_row(
             ui,
             lang.tr("Summary when a session ends"),
-            Some(lang.tr("Title, decisions, tasks and a follow-up draft, in History. Sends what was heard and what you asked to Google and uses one request of your quota.")),
+            Some(lang.tr("Title, decisions, tasks and a follow-up draft, in History. Sends what was said and what you asked to Google and uses one request of your quota.")),
             |p| &mut p.session_summary,
         );
         divider(ui, &pal);

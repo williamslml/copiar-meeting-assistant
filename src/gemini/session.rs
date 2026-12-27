@@ -14,6 +14,8 @@ use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 pub const MAX_RECONNECTS: u32 = 3;
+/// Frases de la persona que se recuerdan sin que haya habido ninguna respuesta entre medias.
+pub const OWN_KEPT: usize = 20;
 const RETRY_PAUSE: Duration = Duration::from_secs(2);
 /// Una conexión que aguantó esto se considera buena: el siguiente corte vuelve a tener todos los reintentos.
 const STABLE_AFTER: Duration = Duration::from_secs(60);
@@ -87,7 +89,9 @@ impl Session {
             connections: Arc::default(),
             heard,
             history: Vec::new(),
+            own: Vec::new(),
             waiting: Waiting::default(),
+            unread: Vec::new(),
             reconnecting: false,
             attempts: 0,
         };
@@ -112,6 +116,10 @@ impl Session {
     pub fn active_key(&self) -> String {
         self.key.lock().map(|k| k.clone()).unwrap_or_default()
     }
+    /// La misma clave, para quien abre otra conexión de esta sesión.
+    pub fn key_handle(&self) -> Arc<Mutex<String>> {
+        self.key.clone()
+    }
     /// El mismo indicador de `is_ready`, para quien vigila en segundo plano.
     pub fn ready_handle(&self) -> Arc<AtomicBool> {
         self.ready.clone()
@@ -122,6 +130,10 @@ impl Session {
     }
     pub fn sender(&self) -> UnboundedSender<Cmd> {
         self.tx.clone()
+    }
+    /// ¿Terminó, sola o porque se cerró? Ya nadie recibe lo que se le envíe.
+    pub fn is_over(&self) -> bool {
+        self.tx.is_closed()
     }
     /// Cierra ya: aunque esté conectando o esperando para reintentar.
     pub fn close(&self) {
@@ -139,7 +151,12 @@ pub struct State {
     pub heard: SharedHeard,
     /// Preguntas y respuestas terminadas, para contárselas a la conexión siguiente.
     pub history: Vec<Exchange>,
+    /// Lo que dijo la persona desde el último turno terminado.
+    pub own: Vec<String>,
     pub waiting: Waiting,
+    /// Lo que llegó sin conexión, en su orden. Hasta que se conecte no se sabe qué vale: un cambio de clave
+    /// necesita el audio que un corte descarta.
+    pub unread: Vec<Cmd>,
     pub reconnecting: bool,
     keys: Keys,
     /// La clave en uso, a la vista de la app.
@@ -153,7 +170,8 @@ enum Next {
     Connect,
     /// Otra conexión, tras una pausa.
     Retry,
-    End,
+    /// La sesión termina: por qué, si es que ya no se puede seguir, y el estado que queda a la vista.
+    End(Option<SessionEnd>, Status),
 }
 
 impl State {
@@ -165,16 +183,29 @@ impl State {
             // Si se cortó a media respuesta, lo que ya se vio se guarda.
             let before = turns.pending_speech();
             let out = turns.interrupted();
-            self.remember_consumed(&before, &turns.pending_speech());
-            self.deliver(out);
+            self.close_turn(&before, &turns.pending_speech(), out, false);
             // Y lo que se estaba oyendo pasa a la memoria: la conexión siguiente lo pisaría.
             if let Ok(mut h) = self.heard.lock() {
                 h.finish_turn();
             }
-            match self.after(outcome, &turns, started.elapsed()) {
+            // Antes de colocar lo que dijo la persona hay que saber si la pregunta pasa a otra clave.
+            let next = self.after(outcome, &turns, started.elapsed());
+            self.settle_own_words();
+            self.catch_up(&mut rx); // la sesión puede terminar aquí
+            match next {
                 Next::Connect => {}
-                Next::Retry => tokio::time::sleep(RETRY_PAUSE).await,
-                Next::End => return,
+                Next::Retry => {
+                    self.meanwhile(&mut rx, tokio::time::sleep(RETRY_PAUSE))
+                        .await
+                }
+                Next::End(why, status) => {
+                    self.place_own_words(); // ya nadie va a contestar
+                    if let Some(why) = why {
+                        self.em.emit(Ev::ReconnectFailed(why));
+                    }
+                    self.em.status(status);
+                    return;
+                }
             }
         }
     }
@@ -185,8 +216,7 @@ impl State {
         self.attempts = attempts_after(self.attempts, was_ready, lasted);
         let error = match outcome {
             Outcome::UserClosed => {
-                self.em.status(Status::Closed);
-                return Next::End;
+                return Next::End(None, Status::Closed);
             }
             Outcome::Rotate if rotates(was_ready, lasted, self.params.min_rotate) => {
                 self.reconnecting = true;
@@ -215,30 +245,24 @@ impl State {
             if self.switch_key(pause, turns) {
                 return Next::Connect;
             }
-            return self.end(if spent || refused {
+            let why = if spent || refused {
                 SessionEnd::Quota
             } else {
                 SessionEnd::Network
-            });
+            };
+            return Next::End(Some(why), Status::Closed);
         }
         if !was_ready && !self.reconnecting {
-            self.em.status(Status::Error(error_advice(&error)));
-            return Next::End;
+            return Next::End(None, Status::Error(error_advice(&error)));
         }
         if exhausted {
-            return self.end(SessionEnd::Network);
+            return Next::End(Some(SessionEnd::Network), Status::Closed);
         }
         self.attempts += 1;
         self.reconnecting = true;
         let (n, max) = (self.attempts, MAX_RECONNECTS);
         self.em.status(Status::Reconnecting { attempt: n, max });
         Next::Retry
-    }
-
-    fn end(&self, why: SessionEnd) -> Next {
-        self.em.emit(Ev::ReconnectFailed(why));
-        self.em.status(Status::Closed);
-        Next::End
     }
 
     /// Aparta la clave en uso y sigue con otra; `false` si no queda ninguna.

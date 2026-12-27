@@ -1,4 +1,5 @@
 //! La sesión entera contra un servidor local que se comporta mal a propósito.
+mod own_words;
 mod switching;
 
 use super::{session::*, *};
@@ -45,6 +46,16 @@ fn start_params(params: SessionParams, heard: SharedHeard) -> (Session, Receiver
     let (em, rx) = Emitter::for_test();
     let session = Session::start(&tokio::runtime::Handle::current(), em, params, false, heard);
     (session, rx)
+}
+
+const SPENT: &str = "You exceeded your current quota";
+
+fn spare(name: &str, key: &str) -> Spare {
+    Spare {
+        name: name.into(),
+        api_key: key.into(),
+        model: format!("m-{key}"),
+    }
 }
 
 fn ask(session: &Session, what: &str) {

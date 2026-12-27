@@ -48,6 +48,7 @@ impl App {
                 self.click_through = !self.click_through;
                 ctx.request_repaint();
             }
+            Action::ToggleMicrophone => self.toggle_microphone(),
             Action::NextStep => {
                 if self.is_live() {
                     self.analyze_screen();

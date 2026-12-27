@@ -1,5 +1,5 @@
 //! La app en una ventana de prueba y el Gemini local con el que habla.
-use crate::testing::{accept_at, app_data, paint, read, say, AppData, Server};
+use crate::testing::{accept_at, app_data, paint, read, refuse, say, AppData, Server};
 use crate::{app::*, gemini, history, system::System};
 use eframe::egui::{self, Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape, Vec2};
 use serde_json::{json, Value};
@@ -207,6 +207,15 @@ impl Gemini {
             let key = uri.split("key=").nth(1).unwrap_or_default().to_string();
             (ws, key, setup)
         })
+    }
+
+    /// Acepta la conexión y la rechaza por `why` antes de que llegue a servir.
+    pub fn refuse_next(&self, why: &str) {
+        self.rt.block_on(async {
+            let (mut ws, _) = accept_at(&self.listener).await;
+            read(&mut ws).await;
+            refuse(&mut ws, why).await;
+        });
     }
 
     pub fn say(&self, ws: &mut Server, value: Value) {

@@ -8,10 +8,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
+/// Muestras por segundo del audio del micrófono, el que admite el modelo que lo transcribe.
+pub const MICROPHONE_RATE: u32 = 16_000;
+
 pub enum Cmd {
+    /// PCM de 16 bits mono: a 24 kHz lo que suena en el equipo, a `MICROPHONE_RATE` el micrófono.
     Audio(Vec<u8>),
     /// El audio se detuvo (silencio o pausa): avisa al servidor para que cierre el turno.
     AudioEnd,
+    /// Lo que acaba de decir la persona por el micrófono, ya en texto: contexto que no se contesta.
+    UserSaid(String),
     /// Fotograma de la pantalla (JPEG en base64) como contexto visual de la sesión.
     Frame(String),
     /// Petición escrita o de un botón: `label` es lo que ve el usuario; `text`, lo que se envía al modelo.
@@ -69,6 +75,13 @@ pub enum Ev {
         found: Result<ModelList, String>,
     },
     Heard(String),
+    /// Lo que dijo la persona por el micrófono, y su momento en la memoria de lo oído.
+    UserSaid {
+        at: u64,
+        text: String,
+    },
+    /// El micrófono no se puede transcribir: qué pasó y qué hacer (clave de texto para `i18n`).
+    MicrophoneFailed(&'static str),
     /// Se envió un fotograma de la pantalla a la sesión.
     FrameSent,
     /// La sesión terminó sin que la persona lo pidiera.
