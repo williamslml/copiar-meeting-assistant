@@ -128,8 +128,8 @@ pub struct HomeScreen {
 #[derive(Default)]
 pub struct KeysScreen {
     pub show: bool,
-    /// Hasta cuándo se señala que falta la clave.
-    pub missing_until: Option<Instant>,
+    /// Se quiso probar o empezar sin clave: se señala hasta que se escriba algo.
+    pub missing: bool,
     /// Resultado de "Probar" en las claves de repuesto, por clave.
     pub tests: HashMap<String, TestState>,
     /// Clave de repuesto desplegada.

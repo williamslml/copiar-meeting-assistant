@@ -36,7 +36,7 @@ impl App {
             caption(ui, &pal, lang.tr("Gemini API key"));
             ui.add_space(4.0);
             self.key_field(ui);
-            if self.keys.missing_until.is_some() {
+            if self.keys.missing {
                 // El borde rojo solo no dice qué falta.
                 say(ui, lang.tr("Paste your key first."), 12.0, pal.red);
             }
@@ -84,7 +84,9 @@ impl App {
                 .margin(margin)
                 .desired_width(width),
         );
-        if self.keys.missing_until.is_some() {
+        let written = self.creds.api_key.chars().count();
+        paste_menu(&edit, lang.tr("Paste"), written);
+        if self.keys.missing {
             ui.painter().rect_stroke(
                 edit.rect.expand(1.0),
                 9.0,

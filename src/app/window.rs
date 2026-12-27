@@ -99,13 +99,6 @@ impl App {
             self.settings_msg.clear();
         }
         self.keyboard_shortcuts(ctx);
-        if let Some(until) = self.keys.missing_until {
-            if Instant::now() >= until {
-                self.keys.missing_until = None;
-            } else {
-                ctx.request_repaint_after(Duration::from_millis(200));
-            }
-        }
     }
 
     /// Modo compacto durante la sesión; al terminar, la ventana vuelve a como estaba.

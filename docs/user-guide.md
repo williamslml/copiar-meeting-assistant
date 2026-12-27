@@ -14,7 +14,7 @@ Para quien usa copIAr en una reunión, una presentación o una sesión de estudi
 ### Conectar tu clave
 
 1. Abre **Conexión**.
-2. Pega tu clave en **Clave API de Gemini**.
+2. Pega tu clave en **Clave API de Gemini**, con Ctrl+V o con el botón derecho → **Pegar**. Sustituye a la que hubiera.
 3. Pulsa **Probar conexión** y espera a que termine.
 4. Pulsa **Continuar**.
 

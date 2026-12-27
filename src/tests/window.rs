@@ -116,9 +116,15 @@ impl Window {
     }
 
     pub fn click_at(&mut self, pos: Pos2) -> Vec<egui::OutputCommand> {
+        self.press_at(pos, PointerButton::Primary)
+            .platform_output
+            .commands
+    }
+
+    pub fn press_at(&mut self, pos: Pos2, button: PointerButton) -> FullOutput {
         let button = |pressed| Event::PointerButton {
             pos,
-            button: PointerButton::Primary,
+            button,
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
@@ -126,7 +132,7 @@ impl Window {
         self.frame(vec![button(true)]);
         let released = self.frame(vec![button(false)]);
         self.frame(vec![Event::PointerGone]);
-        released.platform_output.commands
+        released
     }
 
     /// Deja pasar fotogramas hasta que se cumpla `done`.
