@@ -98,19 +98,21 @@ impl Heard {
         self.answered(said);
     }
 
-    /// ¿Hay un turno cerrado que dice justo esto?
-    pub fn said(&self, text: &str) -> bool {
-        self.turns.iter().any(|t| t.text == text.trim())
+    /// El momento del último turno cerrado que dice justo esto, si lo hay.
+    pub fn said_at(&self, text: &str) -> Option<u64> {
+        let turn = self.turns.iter().rev().find(|t| t.text == text.trim());
+        turn.map(|t| t.timestamp)
     }
 
     /// Se contestó a `said`: los turnos cerrados que lo formaron ya no quedan sin respuesta. Lo que está en
-    /// curso no se toca: aunque diga lo mismo, es la frase siguiente.
-    pub fn answered(&mut self, said: &str) {
+    /// curso no se toca: aunque diga lo mismo, es la frase siguiente. Devuelve el momento del último de ellos.
+    pub fn answered(&mut self, said: &str) -> Option<u64> {
         /// Lo que une dos frases contestadas a la vez.
         const JOIN: &str = " — ";
         let mut rest = said.trim();
+        let mut at = None;
         if rest.is_empty() {
-            return;
+            return at;
         }
         for turn in self
             .turns
@@ -120,14 +122,16 @@ impl Heard {
         {
             if rest == turn.text {
                 turn.answered = true;
-                return;
+                return at.or(Some(turn.timestamp));
             }
             let before = rest.strip_suffix(turn.text.as_str());
             if let Some(before) = before.and_then(|b| b.strip_suffix(JOIN)) {
                 turn.answered = true;
+                at = at.or(Some(turn.timestamp));
                 rest = before;
             }
         }
+        at
     }
 
     /// Algo que dijo la persona por el micrófono, con su nombre delante: no se confunde con lo demás.
@@ -345,7 +349,7 @@ mod tests {
             h.finish_turn();
             assert_eq!((h.closed(), left(&h)), (2, vec![next]));
             h.answered(next);
-            assert!(left(&h).is_empty() && h.said(next));
+            assert!(left(&h).is_empty() && h.said_at(next).is_some());
         }
     }
 
@@ -394,7 +398,7 @@ mod tests {
             "(User said): pago yo\n[User said]: Yo [no] pago.\n(User said): y firmo"
         );
         // Lo guardado no cambia: el turno se reconoce por su texto tal cual.
-        assert!(h.said("[User said]: pago yo"));
+        assert!(h.said_at("[User said]: pago yo").is_some());
         h.answered("[User said]: pago yo");
         assert!(left(&h).is_empty());
     }

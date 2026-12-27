@@ -96,6 +96,15 @@ impl Session {
         });
     }
 
+    /// El último turno contesta a una pregunta que se oyó en el momento `at`: no puede ser anterior, aunque el
+    /// reloj no haya avanzado.
+    pub fn answered_after(&mut self, at: u64) {
+        if let Some(turn) = self.conversation_history.last_mut() {
+            turn.timestamp = turn.timestamp.max(at);
+            self.last_updated = self.last_updated.max(at);
+        }
+    }
+
     /// Lo que dijo la persona, en el momento `at` de lo oído. Lo ya anotado no se repite.
     pub fn add_user_words(&mut self, at: u64, text: &str) {
         let turns = &mut self.conversation_history;
