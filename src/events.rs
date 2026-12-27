@@ -64,8 +64,8 @@ pub enum Ev {
         id: u64,
         transcription: String,
         response: String,
-        /// Si se oyó algo, o `transcription` es solo lo que se pidió.
-        heard: bool,
+        /// Cuándo se oyó la pregunta; nada si `transcription` es solo lo que se pidió.
+        heard: Option<u64>,
     },
     /// En una práctica: lo que dijo la persona, si algo, y lo que le dijo la IA, si se llegó a oír.
     Exchange {

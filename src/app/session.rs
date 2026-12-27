@@ -303,8 +303,9 @@ fn close_heard(log: &SharedHeard, unsaved: &[(String, String)], session: &mut hi
     let next = heard.take_next();
     for (question, answer) in unsaved {
         heard.close_answered(question);
-        if heard.said(question) {
+        if let Some(at) = heard.said_at(question) {
             session.add_turn(question, answer);
+            session.answered_after(at);
         } else {
             session.add_asked(question, answer);
         }
@@ -401,6 +402,47 @@ mod tests {
         let log = log.lock().unwrap();
         let left: Vec<_> = log.unanswered().map(|(_, text)| text).collect();
         assert_eq!(left, ["Y otra cosa"]);
+    }
+
+    #[test]
+    fn an_answer_goes_after_what_was_heard_before_it_even_in_the_same_instant() {
+        for _ in 0..50 {
+            let log = SharedHeard::default();
+            {
+                let mut heard = log.lock().unwrap();
+                heard.set_current("Buenos días a todos");
+                heard.finish_turn();
+                heard.set_current("¿Cuánto cuesta?");
+            }
+            let mut session = history::Session::default();
+            let half = ("¿Cuánto cuesta?".to_string(), "Diez.".to_string());
+            close_heard(&log, &[half], &mut session);
+            let whole = session.with_unanswered(log.lock().unwrap().unanswered());
+            let turns = whole.conversation_history.iter();
+            let turns: Vec<_> = turns.map(|t| t.transcription.as_str()).collect();
+            assert_eq!(turns, ["Buenos días a todos", "¿Cuánto cuesta?"]);
+        }
+    }
+
+    #[test]
+    fn an_answer_takes_the_moment_of_its_question_not_of_what_came_later() {
+        let mut heard = crate::heard::Heard::default();
+        for text in ["Buenos días", "¿Cuánto cuesta?", "Bien", "Seguimos"] {
+            heard.set_current(text);
+            heard.finish_turn();
+        }
+        let at = heard.answered("¿Cuánto cuesta?").unwrap();
+        let mut session = history::Session::default();
+        session.add_turn("¿Cuánto cuesta?", "Diez.");
+        session.conversation_history[0].timestamp = 0; // el reloj iba por detrás
+        session.answered_after(at);
+        let whole = session.with_unanswered(heard.unanswered());
+        let turns = whole.conversation_history.iter();
+        let turns: Vec<_> = turns.map(|t| t.transcription.as_str()).collect();
+        assert_eq!(
+            turns,
+            ["Buenos días", "¿Cuánto cuesta?", "Bien", "Seguimos"]
+        );
     }
 
     #[test]

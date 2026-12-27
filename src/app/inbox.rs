@@ -25,8 +25,9 @@ impl App {
             } => {
                 self.meeting.saved(id);
                 self.record(|s| {
-                    if heard {
+                    if let Some(at) = heard {
                         s.add_turn(&transcription, &response);
+                        s.answered_after(at);
                     } else {
                         s.add_asked(&transcription, &response);
                     }
