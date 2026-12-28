@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/williamslml/copiar-meeting-assistant/compare/v0.1.4...v0.1.5) (2026-12-28)
+
+
+### Changed
+
+* **deps:** quitar las features de tokio repetidas en las pruebas ([7a1c7f6](https://github.com/williamslml/copiar-meeting-assistant/commit/7a1c7f631d0f390e18687b3a56a10999fec5413d))
+
 ## [0.1.4](https://github.com/williamslml/copiar-meeting-assistant/compare/v0.1.3...v0.1.4) (2026-12-28)
 
 
