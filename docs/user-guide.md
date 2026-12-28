@@ -38,7 +38,7 @@ Dos claves del mismo proyecto de Google comparten cuota. Las condiciones de Goog
 2. Elige **Perfil** e **Idioma de la reunión**.
 3. Pulsa **Probar audio** y reproduce algo para comprobar que se oye.
 4. Pulsa **Siguiente**.
-5. Si quieres, escribe en **Instrucciones personalizadas** y agrega archivos PDF, MD, DOCX o TXT.
+5. Si quieres, escribe en **Instrucciones personalizadas** y agrega archivos PDF, Word, Excel, PowerPoint o de texto (TXT, MD, CSV). La app los convierte a Markdown en tu equipo, con sus títulos y tablas, antes de enviarlos a la IA. De un documento escaneado o de sus imágenes no lee nada. Los comentarios de revisión y el texto borrado no se envían; las notas del orador y las filas o columnas ocultas de una hoja, sí.
 6. Pulsa **Empezar**.
 
 Al terminar, la ventana se reduce y muestra que está escuchando.

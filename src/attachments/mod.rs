@@ -1,7 +1,6 @@
-//! Adjuntos y notas: archivos (PDF, MD, DOCX, TXT y texto en general) que se envían como contexto a la IA.
+//! Adjuntos y notas: archivos (PDF, Word, Excel, PowerPoint y texto en general) que se envían como contexto a la IA.
 //! El texto se extrae al agregarlos y se guarda en %APPDATA%\<slug>-config\attachments.json.
-mod docx;
-pub mod pdf;
+pub mod convert;
 
 use crate::store;
 use serde::{Deserialize, Serialize};
@@ -61,10 +60,9 @@ const MAX_FILE_BYTES: u64 = 30 * 1024 * 1024;
 // Errores que ve la persona: claves en inglés, se traducen al mostrarlos (`i18n`).
 pub const TOO_BIG: &str = "The file is too large (30 MB maximum).";
 pub const NO_TEXT: &str = "No text was found in the file.";
-pub const UNSUPPORTED: &str = "Unsupported file: save it as UTF-8 text, PDF or DOCX.";
-pub const BAD_PDF: &str = "The PDF could not be read.";
-pub const LOCKED_PDF: &str = "The PDF has a password: save a copy without it.";
-pub const BAD_DOCX: &str = "The DOCX file is not valid. Open it and save it again as DOCX.";
+pub const UNSUPPORTED: &str = "Unsupported file: use PDF, Word, Excel, PowerPoint or UTF-8 text.";
+pub const BAD_FILE: &str = "The file is damaged or not valid. Open it and save it again.";
+pub const LOCKED: &str = "The file has a password: save a copy without it.";
 pub const IS_FOLDER: &str = "That is a folder: add its files one by one.";
 pub const NO_ACCESS: &str = "No permission to read the file.";
 pub const IN_USE: &str = "The file could not be read. Close the program using it and try again.";
@@ -87,7 +85,7 @@ pub fn save(list: &[Attachment]) {
     store::write_private(FILE, list);
 }
 
-/// Lee un archivo y devuelve su texto. Admite PDF, DOCX y cualquier archivo de texto (MD, TXT, CSV, JSON...).
+/// Lee un archivo y devuelve su texto. Admite PDF, Office (los dos, en Markdown) y cualquier archivo de texto (MD, TXT, CSV, JSON...).
 pub fn add_from_path(path: &Path) -> Result<Attachment, &'static str> {
     let name = path
         .file_name()
@@ -106,8 +104,7 @@ pub fn add_from_path(path: &Path) -> Result<Attachment, &'static str> {
         return Err(TOO_BIG);
     }
     let text = match ext.as_str() {
-        "pdf" => pdf::text(path)?,
-        "docx" => docx::text(path)?,
+        ext if convert::KINDS.contains(&ext) => convert::markdown(path)?,
         _ => text_file(path, &ext)?,
     };
     let text = text.trim().to_string();
@@ -269,16 +266,16 @@ mod tests {
         let folder = temp_file("una-carpeta");
         std::fs::create_dir_all(&folder).unwrap();
         let broken = temp_file("roto2.docx");
-        std::fs::write(&broken, b"PK nada").unwrap();
+        std::fs::write(&broken, b"PK\x03\x04 nada").unwrap();
         let binary = temp_file("foto.png");
         std::fs::write(&binary, [0x89, 0x50, 0x00, 0xff]).unwrap();
         for (path, expected) in [
             (folder, "That is a folder: add its files one by one."),
             (temp_file("no-existe.txt"), "The file no longer exists."),
-            (broken, BAD_DOCX),
+            (broken, BAD_FILE),
             (
                 binary,
-                "Unsupported file: save it as UTF-8 text, PDF or DOCX.",
+                "Unsupported file: use PDF, Word, Excel, PowerPoint or UTF-8 text.",
             ),
         ] {
             let error = add_from_path(&path).err().map(|e| e.to_string());

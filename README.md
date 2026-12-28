@@ -120,4 +120,4 @@ El mapa de módulos está en [architecture.md](docs/architecture.md).
 
 Para contribuir, lee [CONTRIBUTING.md](.github/CONTRIBUTING.md); para un problema de seguridad, [SECURITY.md](.github/SECURITY.md).
 
-**Licencia:** [MIT](LICENSE).
+**Licencia:** [MIT](LICENSE). Los avisos de lo que incluyen [unpdf](https://github.com/iyulab/unpdf) y [undoc](https://github.com/iyulab/undoc), que convierten los adjuntos, van con cada versión en `avisos-de-terceros.txt`.

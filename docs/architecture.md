@@ -279,7 +279,7 @@ flowchart LR
 | `tests` | Pruebas de los flujos y las pantallas completas |
 | `testing` | Carpetas, datos y servidores simulados para las pruebas |
 | `secure` | Escritura segura y cifrado |
-| `attachments` | Archivos adjuntos |
+| `attachments` | Archivos adjuntos y su conversión a Markdown |
 | `profiles` | Perfiles propios |
 | `prompts` | Instrucciones para la IA en una reunión, y para resumirla o repasar una práctica |
 | `platform` | Funciones de Windows |
