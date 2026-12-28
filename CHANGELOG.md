@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/williamslml/copiar-meeting-assistant/compare/v0.1.3...v0.1.4) (2026-12-28)
+
+
+### Added
+
+* **attachments:** convertir a Markdown PDF, Word, Excel y PowerPoint ([c4dc578](https://github.com/williamslml/copiar-meeting-assistant/commit/c4dc578bd78e76933f52c46726206650b078a285)), refs [#25](https://github.com/williamslml/copiar-meeting-assistant/issues/25)
+
 ## [0.1.3](https://github.com/williamslml/copiar-meeting-assistant/compare/v0.1.2...v0.1.3) (2026-12-27)
 
 
