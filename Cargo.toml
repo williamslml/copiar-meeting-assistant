@@ -34,7 +34,7 @@ features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win
 [dev-dependencies]
 cfb = "0.17.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
-tokio = { version = "1.54.2", features = ["net", "rt", "macros", "time"] }
+tokio = { version = "1.54.2", features = ["net"] }
 
 [profile.release]
 opt-level = "z"
